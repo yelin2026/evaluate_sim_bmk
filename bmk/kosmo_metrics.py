@@ -1,0 +1,176 @@
+"""Kosmo 任务卡 K01–K03 的一回合成绩：成功、部分得分（子任务）、扣分标签、连续指标。
+
+CompositeJudge 的判定记录只在失败时写 failure_tags，也没有连续指标；BMK 报告要的是“不论成败都扣分”和
+“门开到几度、壶离目标桌多远、车里几瓶”。这里在同一个判定器跑完之后补上，判定本身不改：
+
+  report = score_episode("K03", bindings, states, contract)
+  report = {"task", "layout", "success", "progress", "end_reason", "end_t",
+            "subtasks": {检查点: 达成时刻或 None},
+            "partial": {任务相关的部分得分},           # 见 PARTIAL
+            "penalties": [卡里 failure_tags 中此刻成立的名字（不论成败）+ 致命违规类型],
+            "push_events": n, "metrics": {连续指标}, "judge": 判定记录原文}
+
+离线重判一段录像（工作站，容器或宿主机都行）：
+  python -m bmk.kosmo_metrics <回合目录（含 states.jsonl）> <任务 USD 或 bindings.json> [--contract contracts/kosmo_g1.yaml]
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional
+
+from .composite import CompositeJudge, load_any_spec
+from .contract import AssetContract
+from .predicates import EvalContext, ExprError, eval_expr
+from .spec import ROOT
+from .state import WorldState, state_from_dict
+
+CONTRACT_PATH = ROOT / "contracts/kosmo_g1.yaml"
+DRINKS = ("d1", "d2", "d3")
+
+
+def _spec(task: str) -> dict:
+    return load_any_spec(ROOT / f"specs/tasks/{task}.yaml")
+
+
+def _val(ctx: EvalContext, expr: dict, default=None):
+    try:
+        return eval_expr(expr, ctx)
+    except (ExprError, KeyError, TypeError, ValueError):
+        return default
+
+
+def _over_history(ctx: EvalContext, expr: dict, agg: Callable[[Iterable[float]], float], since=None):
+    """在历史每一帧上求连续值后聚合（max / min）；帧都求不出时为 None。"""
+    vals = []
+    saved = ctx._now
+    try:
+        for s in ctx.history:
+            if since is not None and s.t < since - 1e-9:
+                continue
+            ctx._now = s
+            v = _val(ctx, expr)
+            if v is not None:
+                vals.append(float(v))
+    finally:
+        ctx._now = saved
+    return round(agg(vals), 4) if vals else None
+
+
+def _r(v, n=4):
+    return None if v is None else round(float(v), n)
+
+
+# ---------------- 每个任务的部分得分与连续指标 ----------------
+def _k01(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
+    door = {"joint_deg": {"joint": "$mw.door"}}
+    t0 = ctx.initial.t if ctx.initial else None
+    partial = {"touched": j.trackers["touch"].first_t is not None,
+               "door_max_deg": _over_history(ctx, door, max, t0)}
+    metrics = {"door_final_deg": _r(_val(ctx, door)),
+               "mw_disp_cm": _r(_val(ctx, {"start_disp_cm": {"obj": "$mw"}}), 2)}
+    return {"partial": partial, "metrics": metrics}
+
+
+def _k02(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
+    tr = j.trackers
+    th = "$thermos"
+    t0 = ctx.initial.t if ctx.initial else None
+    partial = {k: tr[k].first_t is not None for k in ("grasp", "lifted", "carried", "placed")}
+    partial["max_lift_cm"] = _over_history(ctx, {"lift_cm": {"obj": th}}, max, t0)
+    o = ctx.now.objects.get(ctx.obj(th))
+    gap = None
+    top = ctx.bindings.get("geo", {}).get("goal_top_z") if isinstance(ctx.bindings.get("geo"), dict) else None
+    if o is not None and top is not None:
+        gap = (o.aabb.lo[2] - float(top)) * 100
+    metrics = {"goal_dist_m": _r(_val(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}), 3),
+               "min_goal_dist_m": _over_history(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}, min, t0),
+               "final_tilt_deg": _r(_val(ctx, {"up_tilt_deg": {"obj": th}}), 1),
+               "bottom_gap_cm": _r(gap, 2)}
+    return {"partial": partial, "metrics": metrics}
+
+
+def _k03(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
+    tr = j.trackers
+    geo = "$geo"
+    t0 = ctx.initial.t if ctx.initial else None
+    box = {"frame": "$cart", "lo": f"{geo}.basket_lo", "hi": f"{geo}.basket_hi"}
+    objs = [f"${d}" for d in DRINKS]
+    partial = {"cart_held": tr["cart_held"].first_t is not None,
+               "cart_at_counter": tr["cart_at_counter"].first_t is not None,
+               "drinks_grasped": sum(tr[f"grasp_{k}"].first_t is not None for k in (1, 2, 3)),
+               "drinks_lifted": sum(tr[f"lifted_{k}"].first_t is not None for k in (1, 2, 3)),
+               "drinks_placed": sum(tr[f"in_cart_{k}"].first_t is not None for k in (1, 2, 3)),
+               "drinks_in_cart": _val(ctx, {"local_box_count": {"objs": objs, **box}})}
+    metrics = {"cart_counter_gap_cm": _r(_val(ctx, {"footprint_gap_cm": {"obj": "$cart", "lo": f"{geo}.cart_lo",
+                                                                         "hi": f"{geo}.cart_hi",
+                                                                         "polygon": f"{geo}.counter_polygon"}}), 1),
+               "cart_max_tilt_deg": _over_history(ctx, {"up_tilt_deg": {"obj": "$cart"}}, max, t0),
+               "cart_max_speed_mps": _over_history(ctx, {"speed_mps": {"obj": "$cart"}}, max, t0)}
+    return {"partial": partial, "metrics": metrics}
+
+
+PARTIAL = {"K01": _k01, "K02": _k02, "K03": _k03}
+
+
+# ---------------- 主入口 ----------------
+def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldState],
+                  contract: Optional[AssetContract] = None, spec: Optional[dict] = None) -> Dict[str, Any]:
+    spec = spec or _spec(task)
+    contract = contract or AssetContract.load(CONTRACT_PATH)
+    j = CompositeJudge(spec, bindings, contract)
+    for s in states:
+        if j.step(s):
+            break
+    rec = j.result()
+    ctx = j.ctx
+    penalties: List[str] = []
+    if ctx.history and ctx.settled:
+        for name, tag in (spec.get("failure_tags") or {}).items():
+            if j._eval(f"failure_tags.{name}", tag["when"], ctx):
+                penalties.append(name)
+    for v in rec["violations"]:
+        if f"violation:{v['type']}" not in penalties:
+            penalties.append(f"violation:{v['type']}")
+    extra = PARTIAL[task](j, ctx) if ctx.history and ctx.settled else {"partial": {}, "metrics": {}}
+    geo = bindings.get("geo") if isinstance(bindings.get("geo"), dict) else {}
+    return {"task": task, "layout": geo.get("layout"), "success": rec["success"], "progress": rec["progress"],
+            "end_reason": rec["end_reason"], "end_t": rec["end_t"],
+            "subtasks": {c["id"]: c["achieved_t"] for c in rec["checkpoints"]},
+            "partial": extra["partial"], "penalties": penalties, "push_events": rec["push_events"],
+            "metrics": extra["metrics"], "judge": rec}
+
+
+def load_states(path) -> List[WorldState]:
+    """states.jsonl（或 .jsonl.gz，或含 states.jsonl 的回合目录）→ WorldState 列表。"""
+    import gzip
+    p = Path(path)
+    if p.is_dir():
+        p = p / "states.jsonl"
+    text = gzip.decompress(p.read_bytes()).decode("utf-8") if p.suffix == ".gz" else p.read_text(encoding="utf-8")
+    return [state_from_dict(json.loads(line)) for line in text.splitlines() if line.strip()]
+
+
+def main(argv: List[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    contract = AssetContract.load(argv[argv.index("--contract") + 1]) if "--contract" in argv else None
+    src = argv[1]
+    if src.endswith((".usda", ".usd")):
+        from .kosmo_layout import TASK_SPEC, bindings_for_usda
+        b = bindings_for_usda(src)
+        task, bindings = TASK_SPEC[b["task"]], b["bindings"]
+    else:
+        b = json.loads(Path(src).read_text(encoding="utf-8"))
+        task, bindings = b["spec_id"], b["bindings"]
+    rep = score_episode(task, bindings, load_states(argv[0]), contract)
+    rep.pop("judge")
+    print(json.dumps(rep, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

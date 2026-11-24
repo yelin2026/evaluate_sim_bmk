@@ -1,0 +1,83 @@
+# Kosmo 家电店任务卡 K01：open_microwave（G1 + Dex1，tools/g1/run_episode.py --task open_microwave）
+# 指令：打开微波炉门。5 个 layout（L0 水吧台原位、L1–L4 卡座桌上，门朝向不同）+ BMK3 随机变体共用这张卡。
+# 绑定由 layout JSON 生成：python -m bmk.kosmo_layout bindings <tasks/open_microwave/L*.usda>
+#   {"mw": "Microwave", "geo": {"mw_front": [fx, fy], "support": "<台面名>", "furniture": [[[x, y], ...]]}}
+# 关节角读契约 Microwave.door（door_hinge，0–106°）。
+id: K01
+version: "0.1.0"
+level: task
+kind: basic
+name_zh: 打开微波炉门（Kosmo · G1）
+capabilities: [DEX, PHY, SPA]
+params:
+  mw: {type: object_ref, category: [microwave]}
+  geo: {type: text}           # layout 几何（dict），见 bmk/kosmo_layout.py
+related: [$mw]
+init: []
+# 检查点 = 部分得分（进度分 = 达成数 / 4）：碰到微波炉 → 门开过 20° → 开过 45° → 开到 60° 并保持 1 s
+steps:
+  - id: touch
+    expr: {not: {released: {obj: $mw}}}          # 夹爪指面碰到微波炉（把手或门）
+  - id: door_20
+    expr: {joint_ge: {joint: $mw.door, deg: 20}}
+  - id: door_45
+    expr: {joint_ge: {joint: $mw.door, deg: 45}}
+  - id: door_60
+    expr: {joint_ge: {joint: $mw.door, deg: 60}}
+    hold_s: 1.0
+    keep_until: end                              # 开够之后不能再关回去
+# 成功 = 门 ≥ 60° 连续保持 1 s（门只有阻尼、没有回弹弹簧，松不松手都会停在原角度，所以不要求松手）
+goal: {joint_ge: {joint: $mw.door, deg: 60}}
+t_max: 60          # 机器人开局就站在操作位；脚本参考解约 10–15 s，取 4 倍左右，等 BMK2 参考解出来再按示范时长校准
+t_hold: 1.0
+violations:
+  - knock_over                 # 无关物体倾斜 > 30° 或下落 > 5 cm：致命
+  - {push: {push_cm: 2.0}}     # 无关物体被推动 > 2 cm：只计数（push_events）
+  - fallen                     # G1 跌倒：致命
+# 失败归因与扣分标签（失败时写进 failure_tags；bmk/kosmo_metrics.py 不论成败都会求一遍，写进 penalties）
+failure_tags:
+  never_touched:
+    desc: 夹爪从没碰到微波炉
+    when: {not: {step_done: {id: touch}}}
+  insufficient_opening:
+    desc: 门开过（≥ 5°）但没开到 60°
+    when:
+      all:
+        - ever: {joint_ge: {joint: $mw.door, deg: 5}}
+        - not: {ever: {joint_ge: {joint: $mw.door, deg: 60}}}
+  door_closed_again:
+    desc: 开到过 60°，后来又被关回去（< 60°）
+    when:
+      all:
+        - ever: {joint_ge: {joint: $mw.door, deg: 60}}
+        - not: {joint_ge: {joint: $mw.door, deg: 60}}
+  microwave_moved:
+    desc: 微波炉机身被拖动 ≥ 5 cm（柜体 10.5 kg、没固定在台面上，拉门方向不对会把整台拖走）
+    # 不用 2 cm：G1 运行器录像 20261124-112042（自检直接把门从 0° 转到 85°，机器人没碰）里柜体自己滑了 2.3 cm、
+    # 转了 5.5°（门甩出去的反作用），正常开门也会有这么多
+    when: {ever: {moved_from_start: {obj: $mw, min_cm: 5.0}}}
+  microwave_tipped:
+    desc: 微波炉机身倾斜 ≥ 10°（被拉翻 / 拖下台面）
+    when: {ever: {tilted: {obj: $mw, min_deg: 10}}}
+  others_disturbed:
+    desc: 其他物体被碰动 ≥ 2 cm
+    when: {ever: {others_moved: {exclude: [$mw], min_cm: 2.0}}}
+  robot_hit_furniture:
+    desc: 机器人骨盆压进了放微波炉的台面 / 桌子投影 10 cm 以内（撞台）
+    when: {ever: {robot_in_polygons: {polygons: $geo.furniture, radius_m: 0.10}}}
+  blocked_by_robot:
+    desc: 碰过微波炉、但站在门扫过的区域里，门始终没开够（门朝向按 layout，不用契约写死的 -x）
+    # 要求碰过：机器人一直不动时门没开是 never_touched，不算被挡（G1 空跑录像里旧站位 0.70 m 正好在扫过区边上）
+    when:
+      all:
+        - step_done: {id: touch}
+        - ever: {in_door_swing: {obj: $mw, front: $geo.mw_front, radius_m: 0.10}}
+        - not: {ever: {joint_ge: {joint: $mw.door, deg: 60}}}
+  robot_fell:
+    desc: 机器人跌倒
+    when: {event: {type: fallen}}
+instructions:
+  - 把微波炉的门打开
+  - 打开微波炉
+  - 帮我开一下微波炉门
+body: {embodiments: [biped]}

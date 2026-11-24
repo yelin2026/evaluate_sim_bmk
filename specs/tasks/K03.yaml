@@ -1,0 +1,142 @@
+# Kosmo 家电店任务卡 K03：cart_drinks_to_cart（G1 + Dex1）
+# 指令：把购物车推到吧台边，再把葡萄汁、橙汁、可乐一瓶一瓶放进购物车。柜台（水吧台 / 岛台）、饮料位置随 layout 变：
+#   python -m bmk.kosmo_layout bindings <tasks/cart_drinks_to_cart/L*.usda>
+#   {"cart": "ShoppingCart", "d1": .., "d2": .., "d3": .., "geo": {"basket_lo", "basket_hi", "cart_lo", "cart_hi",
+#    "counter", "counter_polygon", "drinks_xy", "furniture"}}
+# “在车里”按购物车 entity 局部系（y 朝上）的车筐内腔判，车怎么转都对；饮料 / 购物车的 prim 在契约里指向 entity 刚体。
+id: K03
+version: "0.1.0"
+level: task
+kind: long_horizon
+name_zh: 推购物车到吧台并装入三瓶饮料（Kosmo · G1）
+capabilities: [MOB, DEX, SPA, PLN, LHZ]
+ops: {items: 3, kind: 装车}
+params:
+  cart: {type: object_ref, category: [shopping_cart]}
+  # 三瓶饮料按 layout 里的顺序（L0 葡萄汁、橙汁、可乐；其他 layout 顺序不同）。不用 object_list + foreach：
+  # related 只认单个物体参数，列表里的饮料进不了 related，躺进车里会被 knock_over 当成碰倒
+  d1: {type: object_ref, category: [beverage_bottle]}
+  d2: {type: object_ref, category: [beverage_bottle]}
+  d3: {type: object_ref, category: [beverage_bottle]}
+  geo: {type: text}           # layout 几何（dict），见 bmk/kosmo_layout.py
+related: [$cart, $d1, $d2, $d3]
+init: []
+# 检查点 = 部分得分（进度分 = 达成数 / 11）：
+#   握住购物车 → 购物车停到柜台边（外形离柜台 ≤ 30 cm、车心离饮料中心 ≤ 0.9 m）
+#   每瓶：抓住 → 抬起 ≥ 3 cm → 在车筐里且已松手（0–3 瓶）
+steps:
+  - id: cart_held
+    expr: {not: {released: {obj: $cart}}}
+  - id: cart_at_counter
+    expr:
+      all:
+        - footprint_near: {obj: $cart, lo: $geo.cart_lo, hi: $geo.cart_hi, polygon: $geo.counter_polygon, max_cm: 30}
+        - near_point: {obj: $cart, xy: $geo.drinks_xy, dist_m: 0.9}
+        - not: {tilted: {obj: $cart, min_deg: 15, absolute: true}}
+    hold_s: 1.0
+  - id: grasp_1
+    expr: {holding: {obj: $d1}}
+    keep_until: in_cart_1
+    keep: {holding: {obj: $d1}}
+  - id: lifted_1
+    expr:
+      all:
+        - holding: {obj: $d1}
+        - lifted: {obj: $d1, min_cm: 3}
+  - id: in_cart_1
+    expr:
+      all:
+        - in_local_box: {obj: $d1, frame: $cart, lo: $geo.basket_lo, hi: $geo.basket_hi}
+        - released: {obj: $d1}
+    hold_s: 1.0
+    keep_until: end              # 放进去之后不能再掉出来
+  - id: grasp_2
+    expr: {holding: {obj: $d2}}
+    keep_until: in_cart_2
+    keep: {holding: {obj: $d2}}
+  - id: lifted_2
+    expr:
+      all:
+        - holding: {obj: $d2}
+        - lifted: {obj: $d2, min_cm: 3}
+  - id: in_cart_2
+    expr:
+      all:
+        - in_local_box: {obj: $d2, frame: $cart, lo: $geo.basket_lo, hi: $geo.basket_hi}
+        - released: {obj: $d2}
+    hold_s: 1.0
+    keep_until: end              # 放进去之后不能再掉出来
+  - id: grasp_3
+    expr: {holding: {obj: $d3}}
+    keep_until: in_cart_3
+    keep: {holding: {obj: $d3}}
+  - id: lifted_3
+    expr:
+      all:
+        - holding: {obj: $d3}
+        - lifted: {obj: $d3, min_cm: 3}
+  - id: in_cart_3
+    expr:
+      all:
+        - in_local_box: {obj: $d3, frame: $cart, lo: $geo.basket_lo, hi: $geo.basket_hi}
+        - released: {obj: $d3}
+    hold_s: 1.0
+    keep_until: end              # 放进去之后不能再掉出来
+# 成功 = 三瓶都在车筐里且已松手、购物车没翻（倾斜 < 15°），连续 2 s
+goal:
+  all:
+    - step_ok: {id: in_cart_1}
+    - step_ok: {id: in_cart_2}
+    - step_ok: {id: in_cart_3}
+    - not: {tilted: {obj: $cart, min_deg: 15, absolute: true}}
+t_max: 300         # 推车约 1.5–1.9 m + 3 次抓放；按估计给，等 BMK2 参考解后按示范时长 ×2 校准
+t_hold: 2.0
+violations:
+  - knock_over                 # 无关物体倾斜 > 30° 或下落 > 5 cm：致命
+  - {push: {push_cm: 2.0}}     # 无关物体被推动 > 2 cm：只计数
+  - drop_outside               # 饮料掉到地上（或购物车被抬起后落地）：致命
+  - fallen
+failure_tags:
+  cart_not_at_counter:
+    desc: 购物车没推到柜台边
+    when: {not: {step_done: {id: cart_at_counter}}}
+  cart_tipped:
+    desc: 购物车倾斜 ≥ 15°（翻车 / 被抬起一侧）
+    when: {ever: {tilted: {obj: $cart, min_deg: 15, absolute: true}}}
+  cart_hit_counter:
+    desc: 购物车撞上柜台（外形贴到柜台投影 2 cm 内时水平速度 ≥ 0.3 m/s）
+    when: {ever: {hit_polygon: {obj: $cart, lo: $geo.cart_lo, hi: $geo.cart_hi, polygon: $geo.counter_polygon,
+                                contact_cm: 2.0, min_speed: 0.3}}}
+  drink_on_floor:
+    desc: 有饮料掉到地上
+    when: {event: {type: drop_outside}}
+  drink_dropped_in_transit:
+    desc: 有饮料抓起后、放进车前掉了
+    when:
+      any:
+        - step_lost: {id: "grasp_1"}
+        - step_lost: {id: "grasp_2"}
+        - step_lost: {id: "grasp_3"}
+  drink_fell_out:
+    desc: 放进车里的饮料后来又不在车筐里了
+    when:
+      any:
+        - all: [{step_done: {id: "in_cart_1"}}, {not: {step_ok: {id: "in_cart_1"}}}]
+        - all: [{step_done: {id: "in_cart_2"}}, {not: {step_ok: {id: "in_cart_2"}}}]
+        - all: [{step_done: {id: "in_cart_3"}}, {not: {step_ok: {id: "in_cart_3"}}}]
+  not_all_in_cart:
+    desc: 回合结束时车筐里不到 3 瓶
+    when: {not: {local_box_count_ge: {objs: [$d1, $d2, $d3], frame: $cart, lo: $geo.basket_lo, hi: $geo.basket_hi, n: 3}}}
+  others_disturbed:
+    desc: 其他物体被碰动 ≥ 2 cm
+    when: {ever: {others_moved: {exclude: [$cart, $d1, $d2, $d3], min_cm: 2.0}}}
+  robot_hit_furniture:
+    desc: 机器人骨盆压进柜台投影 10 cm 以内（撞台）
+    when: {ever: {robot_in_polygons: {polygons: $geo.furniture, radius_m: 0.10}}}
+  robot_fell:
+    desc: 机器人跌倒
+    when: {event: {type: fallen}}
+instructions:
+  - 把购物车推到吧台边，然后把葡萄汁、橙汁和可乐一瓶一瓶放进购物车
+  - 推着购物车去吧台，把台上的三瓶饮料装进车里
+body: {embodiments: [biped]}

@@ -1,0 +1,42 @@
+# Kosmo 家电店 3 个任务的判定（K01–K03，BMK 4）
+
+卡片：`specs/tasks/K01.yaml`（open_microwave）、`K02.yaml`（move_thermos_to_table）、`K03.yaml`（cart_drinks_to_cart）。
+CompositeJudge 照常判成功 / 进度；`bmk/kosmo_metrics.py` 在同一判定器跑完后补“不论成败都记的扣分标签”和连续指标。
+阈值只改卡片；几何参数全部来自 layout JSON（`bmk/kosmo_layout.py`），5 个 layout 和 BMK3 的随机变体共用一张卡。
+
+## 怎么跑
+```bash
+# 绑定：从任务 USD（含变体）的 layout_json 生成
+python -m bmk.kosmo_layout bindings <kosmo>/tasks/move_thermos_to_table/L2.usda
+# → {"task": ..., "spec": "specs/tasks/K02.yaml", "bindings": {"thermos": ..., "goal_table": ..., "geo": {...}}}
+# 在线判定：BMK_SPEC=<spec> BMK_BINDINGS='<bindings>' 交给 tools/g1/run_episode.py（runner 不改）
+# 离线重判一段录像（成功 / 进度 / 部分得分 / 扣分 / 指标）
+python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>
+```
+
+## 成功、部分得分、扣分
+
+| | K01 开微波炉 | K02 移保温壶 | K03 推车装饮料 |
+|---|---|---|---|
+| 成功（goal，连续保持） | 门 ≥ 60°，1 s | 壶在目标桌多边形内、底面离台面 ≤ 2 cm、倾斜 < 15°、已松手，2 s | 3 瓶都在车筐内腔（车的局部系）且已松手、车倾斜 < 15°，2 s |
+| 检查点（进度分 = 达成数 / 总数） | 碰到微波炉 → 门 ≥ 20° → ≥ 45° → ≥ 60°（保持 1 s，到结束不能关回） | 抓住（到放下前不能掉）→ 抬起 ≥ 5 cm → 拿着到目标桌 0.5 m 内 → 放好（1 s） | 握住车 → 车停到柜台边（外形 ≤ 30 cm、离饮料中心 ≤ 0.9 m、1 s）→ 每瓶：抓住 → 抬起 ≥ 3 cm → 进车筐并松手（1 s，到结束不能掉出） |
+| 部分得分（kosmo_metrics.partial） | touched、door_max_deg | grasp / lifted / carried / placed、max_lift_cm | cart_held、cart_at_counter、drinks_grasped / lifted / placed / in_cart（0–3） |
+| 连续指标（metrics） | door_final_deg、mw_disp_cm | goal_dist_m、min_goal_dist_m、final_tilt_deg、bottom_gap_cm | cart_counter_gap_cm、cart_max_tilt_deg、cart_max_speed_mps |
+| 致命违规（当帧判失败） | knock_over、fallen | knock_over、drop_outside、fallen | knock_over、drop_outside、fallen |
+| 计数违规 | push（其他物体 > 2 cm） | 同左 | 同左 |
+| 扣分标签（penalties） | never_touched、insufficient_opening、door_closed_again、microwave_moved（≥ 5 cm）、microwave_tipped、others_disturbed（≥ 2 cm）、robot_hit_furniture、blocked_by_robot、robot_fell | never_grasped、dropped_in_transit、thermos_on_floor、wrong_place、thermos_tipped、still_holding、others_disturbed、robot_hit_furniture、robot_fell | cart_not_at_counter、cart_tipped（≥ 15°）、cart_hit_counter（贴边时 ≥ 0.3 m/s）、drink_on_floor、drink_dropped_in_transit、drink_fell_out、not_all_in_cart、others_disturbed、robot_hit_furniture、robot_fell |
+| 时限 t_max | 60 s | 180 s | 300 s |
+
+时限是估计值（开局站位、行走 0.3–0.5 m/s、抓放次数），等 BMK2 参考解出来按“示范时长 × 2”校准。
+
+## 几何从哪来
+- 台面多边形 `specs/kosmo/surfaces.json`：卡座桌 T07–T11 取 `tasks/free_space.json` 空闲格最大连通块的凸包（外扩半格）；水吧台、岛台取 collision.usdc 支撑面的水平范围。重新生成：`python -m bmk.kosmo_layout surfaces <free_space.json>`。
+- 微波炉门朝向按 layout 的 yaw（`mw_front`），挡门判据 `in_door_swing` 用它，不用契约里写死的 front: -x。
+- 车筐内腔：购物车 entity 局部系（y 朝上）x ±0.359、y 0.06–0.46、z ±0.189（collision 立方体内缩 1 cm，上沿放宽到车沿上方 5 cm）。
+
+## 已知限制 / 依赖
+- **饮料和购物车的 prim 必须指向 `<名>/entity`**（已写进 `contracts/kosmo_g1.yaml`）：根是不动的 Xform，旁边还有不动的 lowpoly 方块，指向根时位姿永远是初始值、包围盒会并上 lowpoly。场景里其他带 entity 的物体（扫描布景的盒子等）若也是这种结构，`others_moved` / push 看不到它们被碰动。
+- 机器人撞台只看骨盆离台面投影 < 10 cm：G1 runner 没填 `robot_scene_impulse`，机身碰的是整块扫描网格 `Collision/Mesh`，接触分不出是柜台还是地面。手臂伸到台面上方不算。
+- 购物车撞台按“外形贴到柜台投影 2 cm 内时水平速度 ≥ 0.3 m/s”判，速度由相邻两帧（20 Hz）差分。
+- 真实录像（tests/data/kosmo/）：门被转到 85° 时，微波炉柜体被反作用带着滑了 2.3 cm、转了 5.5°，所以 microwave_moved 取 5 cm。
+- 抓取用 `holding`（夹爪闭合且指面接触），Dex1 开合标定由 runner 给（BMK_GRIP_OPEN / DELTA）。

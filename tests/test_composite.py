@@ -254,6 +254,8 @@ def test_every_card_evaluates(path):
             bind[k] = [f"{k}_{i}" for i in range(p.get("count", 2))]
         elif p["type"] == "enum":
             bind[k] = p["values"][0]
+        elif p["type"] == "text":
+            bind[k] = {}        # K0x 卡的 geo（layout 几何 dict）：缺键按求值出错处理，不中断
     bind["difficulty"] = {a: v[0] for a, v in (spec.get("difficulty") or {}).items()}
     j = CompositeJudge(spec, bind, CONTRACT)
     text = open(path, encoding="utf-8").read() + "".join(

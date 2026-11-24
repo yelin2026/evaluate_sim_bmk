@@ -768,3 +768,4 @@ def _scan(kind: str, v: Any, ctx: EvalContext) -> bool:
 # 补充谓词（原“先人工标注”的失败模式）在单独模块里定义，导入时注册进 PREDICATES
 from . import signals  # noqa: E402,F401
 from . import step_predicates  # noqa: E402,F401  子任务 / 任务卡引用检查点的谓词
+from . import kosmo_predicates  # noqa: E402,F401  Kosmo 家电店任务卡 K01–K03 的几何谓词

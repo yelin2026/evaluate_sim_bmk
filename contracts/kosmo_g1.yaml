@@ -51,3 +51,18 @@ categories:
         prim: /World/Aligned/Collision/WallCounterSurface
         parts:
           top: {derive: world_box, lo: [-3.839, -3.584, 0.816], hi: [-3.236, 1.863, 0.846]}
+  # ---- K03 cart_drinks_to_cart（BMK4 追加，2026-11-24）----
+  # 这三瓶饮料和购物车的根 /World/Objects/<名> 是不动的 Xform，刚体是根下的 entity（旁边还有一个不动的 lowpoly/bbox 方块）。
+  # prim 必须指向 entity：指向根时，钩子读到的位姿永远是初始位姿，包围盒还会并上不动的 lowpoly 方块。
+  # 物体系 y 朝上（entity 带 +90° 绕 x 的旋转），所以 up.normal = [0, 1, 0]。
+  beverage_bottle:
+    default_max_extra_force_n: 60
+    force_source: "PET 瓶顶压 53–85 N（同 placeholder_geniesim 的 beverage_bottle 类别默认）"
+    instances:
+      - {id: GrapeJuice, name_zh: 葡萄汁, prim: /World/Objects/GrapeJuice/entity, parts: {up: {normal: [0, 1, 0]}}}
+      - {id: OrangeJuice, name_zh: 橙汁, prim: /World/Objects/OrangeJuice/entity, parts: {up: {normal: [0, 1, 0]}}}
+      - {id: Cola, name_zh: 可乐, prim: /World/Objects/Cola/entity, parts: {up: {normal: [0, 1, 0]}}}
+  shopping_cart:
+    instances:
+      # 车筐内腔（entity 局部系，y 朝上）：x ±0.369、y 0.07–0.41、z ±0.199；判定卡用绑定 $geo.basket_lo/hi（bmk/kosmo_layout.py）
+      - {id: ShoppingCart, name_zh: 购物车, prim: /World/Objects/ShoppingCart/entity, parts: {up: {normal: [0, 1, 0]}}}
