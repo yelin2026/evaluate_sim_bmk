@@ -12,7 +12,10 @@
    - 开 enhanced determinism 后分叉最多 6 mm、17°。
    - base 不加抖动时，葡萄汁恰好是躺倒的结果，也就是说它处在分叉点附近。
    - 两组的成功都是 3/3（n 很小，只作为选择设置的参考）。
-5. **GPU 动力学不能用在现在的脚本上。** 设备默认是 CPU，脚本用 numpy 后端。把 `enableGPUDynamics` 打开后，读回的手掌位姿错约 0.37 m，抓取全部失败（0/3）。传 `device="cuda:0"` 会让后端切到 torch，脚本直接报错。
+5. **跨机器同样逐位一致。** 工作站（AMD Ryzen 9 9900X，24 线程，RTX 5090）和 P110（AMD EPYC 9A75，256 线程，RTX PRO 6000）运行同一份脚本：base 和 det 的最终位姿、47 个轨迹采样点、PhysX 步数（5656）全部相同（`~/bmk6/WS2.json` 对 `~/bmk6/P110.json`）。两台机器上 manifest 校验都通过，Isaac 版本都是 6.2.0-rc.15。
+   - 结论：在两台机器上，CPU 线程数和 GPU 型号都没有影响结果。
+   - 但**回合代码本身一改，结果就变**：`render_task3.py` 在 799f892/28efe95 之后，同样的设置下落点变了。所以每条评测结果都要记录代码 commit，manifest 里也记了 commit。
+6. **GPU 动力学不能用在现在的脚本上。** 设备默认是 CPU，脚本用 numpy 后端。把 `enableGPUDynamics` 打开后，读回的手掌位姿错约 0.37 m，抓取全部失败（0/3）。传 `device="cuda:0"` 会让后端切到 torch，脚本直接报错。
 
 ## 测量表
 
@@ -51,11 +54,17 @@
 | 渲染开/关 | 都可复现，但两者不同 | 偏移 132 mm，PhysX 步数翻倍 | 根因见结论 2 |
 | 每帧子步数 | 是 | 同“固定物理 dt” | |
 
-## 推荐的规范设置（`bmk/sim_settings.py` → `CANONICAL`）
+## 推荐的规范设置（`bmk/sim_settings.py` → `canonical(base)`）
+
+dt 跟机器人和策略走：
+- 固定底座 G1（render_task*.py，run_episode 的 fixed 模式）用 `canonical("fixed")`，dt = 1/120；
+- 行走 G1 用 `canonical("floating")`，dt = 1/200，这是行走策略的训练频率。
+
+两套设置只有 dt 不同。如果运行器自己设 dt，就调用 `apply_physics_settings(stage, canonical(), set_dt=False)`，只写求解器和确定性相关的项。注意：可复现性只在 1/120 下测过；行走策略在 CPU PhysX 下的速度和稳定性要由「G1 行走策略接入评测运行器」会话确认。
 
 | 项 | 值 | 理由 |
 |---|---|---|
-| physics_dt | 1/120，每个控制 tick 1 步 | 与现有脚本和 run_episode.py 一致；dt 减半几乎不改变结果，却慢 30% |
+| physics_dt | fixed 1/120、floating 1/200，每个控制 tick 1 步 | 与脚本和行走策略的训练频率一致；1/120 下 dt 减半几乎不改变结果，却慢 30% |
 | device | CPU（MBP broadphase，GPU dynamics 关） | 逐位可复现；与 numpy 后端的运行器兼容 |
 | enhanced determinism | 开 | 不增加耗时；PhysX 文档说明它让结果不依赖场景插入顺序；本次实测对微小扰动明显更稳 |
 | solver | TGS | Isaac 默认值 |
@@ -65,7 +74,7 @@
 
 使用方法有两种：
 - 在 physics 开始前调用 `from bmk.sim_settings import apply_physics_settings; apply_physics_settings(stage)`；
-- 或者把 `configs/bmk_physics_settings.usda` 作为任务 USD 的第一个 subLayer。这个文件由 `python -m bmk.sim_settings --write-layer` 生成，它是 `over /World/PhysicsScene`。
+- 或者把 `configs/bmk_physics_settings.usda` 作为任务 USD 的第一个 subLayer。这个文件由 `python -m bmk.sim_settings --write-layer` 生成，它是 `over /World/PhysicsScene`，不含 dt。注意 `SimulationContext` 的构造函数会改写场景的 GPU 和 CCD 属性，所以用它的运行器应在构造之后调用 `apply_physics_settings()`。
 
 ## 每个 (task, layout, seed) 需要重复几次
 
@@ -95,7 +104,7 @@
 - 当前快照 `configs/bmk_manifest.json`：18 个任务 USD（3 个顶层 + 15 个 layout），99 个文件，659.8 MB。
 - 校验：`tools/bmk6/manifest.sh verify [--task <相对路径>]`，在宿主机上用普通 python3 运行，退出码 0 表示一致。也可以在代码里调用 `bmk.manifest.verify(...)`。
   - 哈希按 (路径, 大小, mtime) 缓存。整套校验首次约 1 s，因为盘快。
-  - 资产缺失或内容改变、Isaac 版本或镜像变化都算失败。代码 commit 不同只报告，不算失败，因为每条评测结果都应该记录自己的 commit。
+  - 资产缺失或内容改变、Isaac 版本或镜像变化都算失败。代码 commit 不同只报告，不算失败，因为每条评测结果都应该记录自己的 commit。machine（CPU、GPU 型号）也是只报告、不算失败，`--strict-machine` 可以把它变成失败。
 - 评测开始时：评测运行器（`tools/g1/run_episode.py` 或 `bmk_bench`，归「仿真测评代码迁移方案」窗口）应在加载 stage 之前调用 `verify(manifest, assets_root, tasks=[该任务 USD])`，不一致就拒绝运行，或在结果里打上标记。
 - 场景或资产有意更新后，重新生成 manifest 并提交。注意：cart_drinks_to_cart 的 L3/L4 在快照时还没有 `_plan.json`。
 
@@ -111,6 +120,7 @@ python3 tools/bmk6/analyze.py ~/bmk6/*.json
 ## 未覆盖 / 后续
 
 - 只测了 task 3 的 L0。另外两个任务（微波炉门的关节、保温壶）没有单独测。物理设置相同，结论 1–3 预计同样成立，但对扰动的敏感度要各自测。
-- 没有测 CPU 线程数（`/persistent/physics/numThreads`）的影响，所以要求评测使用同一台机器、同一个镜像。镜像已经记录在 manifest 里。
-- 跨机器、跨 GPU 型号的可复现性没有测。CPU PhysX 理论上与 GPU 无关，但没有验证。
+- 跨机器只比较了这两台机器，而且两台都是 AMD CPU。Intel CPU 没有测。manifest 记录了机器信息（CPU、GPU），不一致时只报告；需要严格时用 `--strict-machine`。
+- 1/200（行走模式）下的可复现性没有单独测。
+- G2（Genie Sim 路径，`bmk_bench.sh`）的物理由 Genie Sim 的 app.py 建立，用的是 GPU PhysX。没有接入这套设置，因为改成 CPU 会改变已有 G2 基线的行为，需要用户决定。
 - 策略推理（GPU）的确定性属于 BMK 7/运行器的范围，这里没有覆盖。

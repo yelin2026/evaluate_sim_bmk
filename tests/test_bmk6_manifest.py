@@ -84,3 +84,13 @@ def test_committed_manifest_is_well_formed():
     assert m["schema"] == M.SCHEMA and m["environment"].get("isaac_sim_version")
     for t, deps in m["tasks"].items():
         assert t in deps and all(d in m["files"] for d in deps)
+
+
+def test_machine_diff_reported_not_fatal(tmp_path, monkeypatch):
+    m = _manifest(tmp_path)
+    m["machine"] = {"hostname": "ws", "cpu": "Some Other CPU 9000"}
+    monkeypatch.setattr(M, "machine", lambda: {"hostname": "p110", "cpu": "This CPU"})
+    ok, rep = M.verify(m, str(tmp_path))
+    assert ok and rep["machine"] == {"cpu": {"manifest": "Some Other CPU 9000", "now": "This CPU"}}
+    ok, _ = M.verify(m, str(tmp_path), strict_machine=True)
+    assert not ok

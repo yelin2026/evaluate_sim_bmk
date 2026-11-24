@@ -98,6 +98,26 @@ def _git(repo: str, *a: str) -> str:
         return ""
 
 
+def machine() -> dict:
+    """Host facts that may matter for cross-machine reproducibility (see docs/bmk6_reproducibility.md)."""
+    import platform
+    m = {"hostname": os.environ.get("BMK_HOSTNAME") or platform.node(), "arch": platform.machine()}
+    try:
+        for line in open("/proc/cpuinfo"):
+            if line.startswith("model name"):
+                m["cpu"] = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        out = subprocess.check_output(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+                                      stderr=subprocess.DEVNULL, text=True, timeout=10)
+        m["gpus"] = sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
+    except Exception:
+        pass
+    return m
+
+
 def environment(repo: str | None = None) -> dict:
     env = {}
     for f in ISAAC_VERSION_FILES:
@@ -142,6 +162,7 @@ def generate(assets_root: str, tasks: list[str], repo: str | None = None, extra:
         "created": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
         "assets_root_at_creation": root,
         "environment": environment(repo),
+        "machine": machine(),
         "tasks": {rel(t): sorted(rel(p) for p in deps[t]) for t in task_files},
         "files": files,
         "total_bytes": sum(f["size"] for f in files.values()),
@@ -149,7 +170,7 @@ def generate(assets_root: str, tasks: list[str], repo: str | None = None, extra:
 
 
 def verify(manifest, assets_root: str, check_env: bool = True, repo: str | None = None,
-           tasks: list[str] | None = None) -> tuple[bool, dict]:
+           tasks: list[str] | None = None, strict_machine: bool = False) -> tuple[bool, dict]:
     """Return (ok, report). `tasks` limits the check to the files those task USDs need."""
     m = json.load(open(manifest)) if isinstance(manifest, str) else manifest
     root = os.path.realpath(assets_root)
@@ -181,7 +202,15 @@ def verify(manifest, assets_root: str, check_env: bool = True, repo: str | None 
                 rep["env"][k] = {"manifest": v, "now": now[k]}
         if repo and m.get("environment", {}).get("code_commit"):
             rep["code_commit"] = {"manifest": m["environment"]["code_commit"], "now": now.get("code_commit")}
+    if check_env and m.get("machine"):
+        now_m = machine()
+        diff = {k: {"manifest": v, "now": now_m.get(k)} for k, v in m["machine"].items()
+                if k not in ("hostname",) and now_m.get(k) is not None and now_m.get(k) != v}
+        if diff:
+            rep["machine"] = diff     # reported, not fatal (strict_machine=True makes it fatal)
     ok = not rep["missing"] and not rep["changed"] and not rep["env"]
+    if strict_machine and rep.get("machine"):
+        ok = False
     return ok, rep
 
 
@@ -200,6 +229,7 @@ def main(argv=None):
     v.add_argument("--task", action="append", help="only check files of this task USD (rel. path); repeatable")
     v.add_argument("--no-env", action="store_true")
     v.add_argument("--repo", default=None)
+    v.add_argument("--strict-machine", action="store_true", help="fail when CPU/GPU model differs from the manifest")
     a = ap.parse_args(argv)
     if a.cmd == "generate":
         m = generate(a.assets_root, a.tasks, repo=a.repo, extra=a.extra)
@@ -208,7 +238,8 @@ def main(argv=None):
         print(f"[manifest] {len(m['tasks'])} tasks, {len(m['files'])} files, {m['total_bytes'] / 1e6:.1f} MB -> {a.out}")
         print(f"[manifest] environment {m['environment']}")
         return 0
-    ok, rep = verify(a.manifest, a.assets_root, check_env=not a.no_env, repo=a.repo, tasks=a.task)
+    ok, rep = verify(a.manifest, a.assets_root, check_env=not a.no_env, repo=a.repo, tasks=a.task,
+                     strict_machine=a.strict_machine)
     print(json.dumps(rep, indent=1, ensure_ascii=False))
     print("[manifest] OK" if ok else "[manifest] MISMATCH")
     return 0 if ok else 1
