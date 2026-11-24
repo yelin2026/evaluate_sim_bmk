@@ -91,7 +91,13 @@ class EvalContext:
             if box is not None:
                 return box
             raise KeyError(oid)
-        derived = self.contract.derive_part(oid, part, s.objects[oid].aabb)
+        box = s.objects[oid].aabb
+        if self.contract.part_attr(oid, part, "derive") == "door_swing" and self.initial is not None \
+                and oid in self.initial.objects:
+            # 门扫过区域按回合开始（门关着）时的包围盒推：门一打开，实时包围盒就把门板包进去、正面往外长
+            # （kosmo 微波炉开到 85° 时前沿外移 0.34 m），区域跟着外移会罩住站在门外的机器人（2026-11-24 BMK7 报的误报）
+            box = self.initial.objects[oid].aabb
+        derived = self.contract.derive_part(oid, part, box)
         if derived is None:
             raise ExprError(f"部位 {key} 既没有引擎标注，也没有契约 derive 规则")
         return derived

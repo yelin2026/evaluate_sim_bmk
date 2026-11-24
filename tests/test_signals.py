@@ -478,3 +478,37 @@ def test_optional_parts_not_required_for_sampling():
     assert "door_swing" not in required_parts(SPECS["ART.HINGE.OPEN"]).get("appliance", set())
     assert "work_zone" not in required_parts(SPECS["DEX.HOLD"]).get("obj", set())
     assert "door" in required_parts(SPECS["ART.HINGE.OPEN"])["appliance"]
+
+
+def test_door_swing_uses_closed_door_box():
+    """门扫过区域按回合开始（门关着）时的包围盒推，不跟着打开的门板往外长（2026-11-24 kosmo 微波炉误报）。
+    几何取自 G1 录像 20261124-112042：微波炉关门时包围盒前沿 x=-3.646，门开到 85° 时外移到 -3.986。"""
+    from bmk.state import GripperState, RobotState, WorldState
+    contract = AssetContract(load_yaml((ROOT / "contracts/kosmo_g1.yaml").read_text(encoding="utf-8")))
+    closed = AABB((-3.646, -2.967, 0.832), (-3.232, -2.505, 1.100))
+    opened = AABB((-3.986, -2.967, 0.832), (-3.232, -2.501, 1.100))
+
+    def frames(robot_x):
+        out = []
+        for k in range(0, 121):                  # 6 s，20 Hz；门 1 s 后开始开，开到 50°（不够 75°）
+            t = k * 0.05
+            deg = min(50.0, max(0.0, (t - 1.0) * 25.0))
+            box = closed if deg < 1.0 else opened
+            out.append(WorldState(t=round(t, 3), objects={"Microwave": ObjState(box.center(), box)},
+                                  grippers={"left": GripperState(False, set()), "right": GripperState(False, set())},
+                                  joints={"Microwave.door": deg}, robot=RobotState(base=(robot_x, -2.75, 0.0)), step=k))
+        return out
+
+    def run(robot_x):
+        spec = SPECS["ART.HINGE.OPEN"]
+        j = AtomJudge(spec, {"appliance": "Microwave", "difficulty": {k: v[0] for k, v in spec["difficulty"].items()}},
+                      contract)
+        for s in frames(robot_x):
+            if j.step(s):
+                break
+        return j.result()
+
+    # 底座离关着的门正面 0.82 m：门板最远扫到 0.35 m，机身半径 0.25 m，没挡门
+    assert "blocked_by_robot" not in tags(run(-3.646 - 0.82))
+    # 底座离正面 0.45 m：站进了门扫过的区域（0.35 + 0.25 > 0.45）
+    assert "blocked_by_robot" in tags(run(-3.646 - 0.45))

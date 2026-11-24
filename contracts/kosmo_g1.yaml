@@ -12,8 +12,8 @@ floor_z: 0.0
 # Dex1 steady grip force not measured yet: 0 = no baseline subtracted (damage judged on the raw force).
 # TODO: measure with a closed-loop grasp like the G2 omnipicker calibration.
 grip_nominal_n: 0
-# G1 footprint (circumscribed radius, m): shoulders ~0.45 m wide, feet ~0.35 m deep.
-robot_radius_m: 0.30
+# G1 footprint around the pelvis (m): shoulders ~0.45 m wide, so 0.25; with arms folded nothing sticks out further.
+robot_radius_m: 0.25
 
 categories:
   microwave:
@@ -27,7 +27,7 @@ categories:
         parts:
           door: {joint_index: 0, open_deg: 75}
           handle: {}
-          door_swing: {derive: door_swing, front: -x}
+          door_swing: {derive: door_swing, front: -x, width_m: 0.35}   # door leaf 0.347 m (door link AABB, closed and at 85 deg)
   thermos:
     default_max_extra_force_n: 60
     force_source: "no public crush data for the thermos shell; beverage-bottle default (60 N) until the asset owner measures it"
