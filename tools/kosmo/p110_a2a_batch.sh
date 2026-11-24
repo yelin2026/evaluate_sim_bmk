@@ -40,13 +40,16 @@ for m in man:
         continue
     json.dump(m["bindings"], open(f"{outb}/{m['task']}.bind.json", "w"), ensure_ascii=False)
     gf = 15 if m["kosmo_task"] == "move_thermos_to_table" else 4    # 保温壶：28 N 时捏把手会转动掉落（见 kosmo 报告）
-    rows.append(f"{m['task']} {m['spec']} {gf}")
+    # genie_sim 每段检查器的 StepOut 加起来（保温壶 100 s、装饮料 210 s）短于 K02 / K03 的 t_max（180 / 300 s），
+    # 任何一段超时 genie_sim 就结束回合；放大 2 倍，让时限由判定卡决定。开微波炉的 1800 步正好等于 K01 的 60 s
+    sc = 1 if m["kosmo_task"] == "open_microwave" else 2
+    rows.append(f"{m['task']} {m['spec']} {gf} {sc}")
 open(f"{outb}/episodes.txt", "w").write("\n".join(rows) + "\n")
 PY
 chown 1234:1234 "$OUTB"/*.bind.json
 
-run_one() {   # $1 任务 $2 判定卡 $3 夹爪力
-  local task=$1 spec=$2 gf=$3
+run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数
+  local task=$1 spec=$2 gf=$3 sc=$4
   while true; do
     for g in $GPUS; do
       used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
@@ -70,8 +73,8 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力
             --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
             --cwd /tmp "$ROOTFS" "a2a_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
-            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $DEADLINE" \
-            > "$OUTB/$task.ctr.log" 2>&1
+            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $DEADLINE $sc" \
+            > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           exec {fd}>&-
           return
@@ -84,10 +87,10 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力
   done
 }
 
-while read -r task spec gf; do
+while read -r task spec gf sc <&3; do
   [ -n "$task" ] || continue
-  run_one "$task" "$spec" "$gf" &
+  run_one "$task" "$spec" "$gf" "$sc" < /dev/null &
   sleep 45     # 错开启动：着色器缓存、assets 加载不要 15 个同时抢
-done < "$OUTB/episodes.txt"
+done 3< "$OUTB/episodes.txt"
 wait
 echo "[batch] 全部结束 $(date +%T)"

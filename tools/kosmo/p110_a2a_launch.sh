@@ -14,5 +14,5 @@ ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out -
 ssh "$WS" "tar -C $KOSMO_WS -cf - tasks genie_g2" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances"
 ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source | grep -v __pycache__ | tar -cf - -T -" \
   | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim/source"
-ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_batch.sh $RUN_ID '$DEADLINE' '$FILTER' > /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
+ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && SLOTS_PER_GPU=${SLOTS_PER_GPU:-3} nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_batch.sh $RUN_ID '$DEADLINE' '$FILTER' > /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
 echo "$RUN_ID"

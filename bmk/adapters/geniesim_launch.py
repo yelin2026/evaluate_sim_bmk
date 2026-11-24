@@ -9,7 +9,7 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
   bmk_python <其他>              → 原样交给 python3.12（Genie Sim 的子进程也会继承 GENIESIM_PY_CMD）
 
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
-BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）。
+BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）。
 """
 import importlib.abc
 import importlib.machinery
@@ -61,6 +61,33 @@ def _patch(mod):
         _soft_ik(os.environ["BMK_SOFT_IK"])
     if os.environ.get("BMK_SETTLE_TIMEOUT"):
         _settle_timeout(float(os.environ["BMK_SETTLE_TIMEOUT"]))
+    if os.environ.get("BMK_WALL_DEADLINE"):
+        _wall_deadline(float(os.environ["BMK_WALL_DEADLINE"]))
+
+
+def _wall_deadline(deadline):
+    """BMK_WALL_DEADLINE=<epoch 秒>：墙钟到点后让所有正在计时的 StepOut 判超时，Genie Sim 照常结束回合
+    （录像收尾、frames.json、判定记录都会写出）。外面用 timeout 硬杀进程时这些都写不出来（2026-11-24 P110 实测：
+    timeout 退出码 124 的回合没有 video/、frames.json、result.json）。慢模型（Opus + Agent2Act）整夜批跑用。不设时行为不变。"""
+    import time
+    from geniesim_benchmark.plugins.ader.action import common_actions as ca
+
+    orig = ca.StepOut.update
+    note = []
+    hhmm = time.strftime("%H:%M:%S", time.localtime(deadline))
+    full = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(deadline))
+
+    def update(self, delta_time):
+        if self.is_running() and time.time() >= deadline and not self._done_flag:
+            self._done_flag = True
+            self.progress_info["SCORE"] = 0
+            if not note:
+                note.append(1)
+                print(f"[bmk] 墙钟到 BMK_WALL_DEADLINE（{hhmm}），StepOut 判超时，回合正常结束", flush=True)
+        return orig(self, delta_time)
+
+    ca.StepOut.update = update
+    print(f"[bmk] 墙钟截止 {full}：到点 StepOut 判超时", flush=True)
 
 
 def _workaround_trash_pickup():

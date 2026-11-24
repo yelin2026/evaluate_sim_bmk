@@ -1,0 +1,199 @@
+"""Opus 5.5 + Agent2Act × kosmo G2 15 回合 → 五层报告的数据（在 P110 上跑，容器里的 python3.12）。
+
+每个回合按 K01–K03 卡离线重判（bmk.kosmo_metrics.score_episode，用 states.jsonl；到截止时间被 timeout 截断的回合
+没有 result.json，也照样判），再摘 Agent2Act / 本机桥 / genie_sim 自带检查的记录，汇总成：
+  episodes.jsonl   每回合一行（字段对齐 docs/kosmo_tasks/eval_report_template.md §2）
+  summary.json     Task 层（scoring.task_report）、Subtask 层（检查点达成率、链式条件成功率）、Capability 层
+                   （capability.capability_report）、Diagnosis 层（首个失败检查点、失败标签、Agent2Act 行为统计）、时间消耗
+  python3 a2a_report_data.py <输出目录> <run 输出目录>...
+"""
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+CODE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(CODE))
+from bmk.kosmo_metrics import score_episode   # noqa: E402
+from bmk.contract import AssetContract        # noqa: E402
+from bmk.state import state_from_dict         # noqa: E402
+from bmk import scoring, capability           # noqa: E402
+
+OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+RUNS = [Path(p) for p in sys.argv[2:]]
+CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if hasattr(AssetContract, "load") \
+    else AssetContract(CODE / "contracts/placeholder_geniesim.yaml")
+MAN = {m["task"]: m for m in json.load(open(CODE / "configs/kosmo_g2/manifest.json"))}
+KIND = {"K01": "basic", "K02": "basic", "K03": "long_horizon"}
+
+
+def states_of(path):
+    out = []
+    for line in open(path, encoding="utf-8"):
+        try:
+            out.append(state_from_dict(json.loads(line)))
+        except Exception:          # 截止时被杀，最后一行可能写了一半
+            break
+    return out
+
+
+def a2a_stats(ep):
+    """Agent2Act server.log：规划请求次数 / 用时、下发的动作段数、模型宣布完成、规划耗尽、IK 问题。"""
+    s = {"inference_ok": 0, "inference_s": 0.0, "inference_err": 0, "issued": 0, "issued_steps": 0,
+         "complete_claims": 0, "replans": 0, "planning_exhausted": 0, "last_instruction": None}
+    log = ep / "server.log"
+    if not log.exists():
+        return s
+    for line in open(log, encoding="utf-8", errors="ignore"):
+        m = re.search(r"phase_finished phase=inference_request outcome=(\w+) duration_s=([\d.]+)", line)
+        if m:
+            if m.group(1) == "ok":
+                s["inference_ok"] += 1; s["inference_s"] += float(m.group(2))
+            else:
+                s["inference_err"] += 1
+        m = re.search(r" issued sequence=\d+ .*?issued_steps=(\d+).*?instruction=(.*?) reason=", line)
+        if m:
+            s["issued"] += 1; s["issued_steps"] += int(m.group(1)); s["last_instruction"] = m.group(2)[:200]
+        if re.search(r"complete|task_done|declare[sd]? (the )?task", line, re.I) and "issued" not in line:
+            s["complete_claims"] += 1
+        if "replan" in line.lower():
+            s["replans"] += 1
+        if "exhaust" in line.lower():
+            s["planning_exhausted"] += 1
+    s["inference_s"] = round(s["inference_s"], 1)
+    return s
+
+
+def geniesim_checks(ep):
+    out = []
+    for f in sorted((ep / "geniesim").rglob("evaluate_ret*.json")):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        out.append(d)
+    return out[-1] if out else None
+
+
+records, rows = [], []
+for run in RUNS:
+    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith("g2op_manip_kosmo_")):
+        task = ep.name
+        m = MAN.get(task)
+        if m is None:
+            continue
+        hooks = sorted((ep / "hook").glob("*/states.jsonl"))
+        if not hooks:
+            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": "没有 states.jsonl（仿真没起来）"})
+            continue
+        hd = hooks[-1].parent
+        states = states_of(hooks[-1])
+        if len(states) < 20:
+            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": f"只有 {len(states)} 帧"})
+            continue
+        kid = Path(m["spec"]).stem
+        rep = score_episode(kid, m["bindings"], states, CONTRACT)
+        judge = rep.get("judge") or {}
+        meta = json.load(open(hd / "meta.json")) if (hd / "meta.json").exists() else {}
+        online = None
+        if (hd / "result.json").exists():
+            try:
+                online = json.load(open(hd / "result.json")).get("result")
+            except Exception:
+                online = None
+        t0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else None
+        t1 = int((ep / "end_epoch").read_text()) if (ep / "end_epoch").exists() else None
+        rc = (ep / "sim_rc").read_text().strip() if (ep / "sim_rc").exists() else None
+        ik = sum(1 for _ in open(ep / "ik_events.jsonl")) if (ep / "ik_events.jsonl").exists() else 0
+        a2a = a2a_stats(ep)
+        row = {
+            "task": task, "kosmo_task": m["kosmo_task"], "layout": m["layout"], "spec": kid, "run": run.name,
+            "instruction": m.get("instruction") or ("Open the microwave door." if kid == "K01" else None),
+            "valid": True, "success": bool(rep.get("success")), "end_reason": rep.get("end_reason"),
+            "progress": rep.get("progress"), "subtasks": rep.get("subtasks"), "partial": rep.get("partial"),
+            "penalties": rep.get("penalties"), "metrics": rep.get("metrics"), "push_events": rep.get("push_events"),
+            "first_failed_step": judge.get("first_failed_step"), "failure_tags": judge.get("failure_tags"),
+            "violations": judge.get("violations"), "safety_event": judge.get("safety_event"),
+            "steps_used": judge.get("steps_used"), "t_max_steps": judge.get("t_max_steps"),
+            "sim_s": round(states[-1].t, 2), "frames": len(states), "control_hz": meta.get("control_hz"),
+            "wall_s": (t1 or None) and t0 and (t1 - t0), "sim_rc": rc,
+            "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
+            "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),
+            "robot": m["robot"], "note": m.get("note"),
+        }
+        rows.append(row)
+        if judge:
+            records.append({**judge, "id": kid, "level": "task"})
+
+with open(OUT / "episodes.jsonl", "w", encoding="utf-8") as f:
+    for r in rows:
+        f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")
+
+valid = [r for r in rows if r.get("valid")]
+summary = {"n_episodes": len(rows), "n_valid": len(valid),
+           "invalid": [{k: r.get(k) for k in ("task", "invalid_reason")} for r in rows if not r.get("valid")]}
+# Task 层
+try:
+    summary["task_layer"] = scoring.task_report(records, KIND)
+except Exception as e:
+    summary["task_layer_error"] = repr(e)
+by_task = defaultdict(list)
+for r in valid:
+    by_task[r["spec"]].append(r)
+summary["by_layout"] = {k: {r["layout"]: {"success": r["success"], "progress": r["progress"], "end_reason": r["end_reason"],
+                                          "sim_s": r["sim_s"], "first_failed_step": r["first_failed_step"]}
+                            for r in rs} for k, rs in by_task.items()}
+# Subtask 层：检查点达成率；链式条件成功率 = 达成该检查点 / 达成前一个检查点
+sub = {}
+for k, rs in by_task.items():
+    keys = list((rs[0].get("subtasks") or {}).keys())
+    rates, prev_n = [], len(rs)
+    for key in keys:
+        n = sum(1 for r in rs if (r.get("subtasks") or {}).get(key) is not None)
+        rates.append({"checkpoint": key, "achieved": n, "n": len(rs), "rate": n / len(rs),
+                      "chain_cond": (n / prev_n) if prev_n else None})
+        prev_n = n
+    sub[k] = rates
+summary["subtask_layer"] = sub
+# Capability 层
+try:
+    cap = capability.capability_report(records)
+    summary["capability_layer"] = cap
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title="Opus 5.5 + Agent2Act · kosmo G2"))
+except Exception as e:
+    summary["capability_layer_error"] = repr(e)
+# Diagnosis 层
+diag = {}
+for k, rs in by_task.items():
+    fails = [r for r in rs if not r["success"]]
+    diag[k] = {
+        "first_failed_step": Counter(r["first_failed_step"] for r in fails if r["first_failed_step"]).most_common(),
+        "end_reason": Counter(r["end_reason"] for r in rs).most_common(),
+        "failure_tags": Counter(t for r in fails for t in (r.get("failure_tags") or [])).most_common(),
+        "penalties": Counter(t for r in rs for t in (r.get("penalties") or [])).most_common(),
+        "truncated_by_deadline": sum(r["truncated_by_deadline"] for r in rs),
+        "ik_events": sum(r["ik_events"] for r in rs),
+    }
+summary["diagnosis_layer"] = diag
+# 时间消耗
+summary["time"] = {
+    "sim_s_total": round(sum(r["sim_s"] for r in valid), 1),
+    "wall_s_total": sum(r["wall_s"] or 0 for r in valid),
+    "inference_calls": sum(r["agent2act"]["inference_ok"] for r in valid),
+    "inference_s_total": round(sum(r["agent2act"]["inference_s"] for r in valid), 1),
+    "per_episode": {r["task"]: {"sim_s": r["sim_s"], "wall_s": r["wall_s"], "decisions": r["agent2act"]["inference_ok"],
+                                "inference_s": r["agent2act"]["inference_s"]} for r in valid},
+}
+bridge = []
+for run in RUNS + [RUNS[0].parent / "a2a_20261124_212736"]:
+    f = run / "bridge_calls.jsonl"
+    if f.exists():
+        bridge += [json.loads(l) for l in open(f) if l.strip()]
+summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
+                     "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
+                     "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2)}
+json.dump(summary, open(OUT / "summary.json", "w"), ensure_ascii=False, indent=1, default=str)
+print(json.dumps({"episodes": len(rows), "valid": len(valid),
+                  "tasks": {k: [(r["layout"], r["success"], r["progress"], r["end_reason"], r["sim_s"]) for r in rs] for k, rs in by_task.items()}},
+                 ensure_ascii=False, default=str))
