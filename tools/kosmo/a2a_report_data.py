@@ -76,19 +76,63 @@ def geniesim_checks(ep):
     return out[-1] if out else None
 
 
-records, rows = [], []
+def states_raw(path):
+    out = []
+    for line in open(path, encoding="utf-8"):
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            break
+    return out
+
+
+# 同一个任务可能分在几个 run 里：额度用完被打断后，看门狗从存档续跑（第二段目录里有 restore_from）。
+# 按开始时间排好，后一段从 restore_from 的秒数接上：前一段只取到该秒，后一段的 t / step 加上偏移
+parts = defaultdict(list)
 for run in RUNS:
     for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith("g2op_manip_kosmo_")):
-        task = ep.name
-        m = MAN.get(task)
-        if m is None:
-            continue
+        st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
+        parts[ep.name].append((st0, run, ep))
+
+records, rows = [], []
+for task, plist in sorted(parts.items()):
+    plist.sort(key=lambda x: x[0])
+    m = MAN.get(task)
+    if m is None:
+        continue
+    merged, segs = [], []
+    for st0, run, ep in plist:
         hooks = sorted((ep / "hook").glob("*/states.jsonl"))
         if not hooks:
+            continue
+        raw = states_raw(hooks[-1])
+        rf = ep / "restore_from"
+        if merged and rf.exists():
+            t_r = float(rf.read_text().strip().rsplit("@", 1)[1])
+            merged = [d for d in merged if d.get("t", 0) <= t_r]
+            step_off = merged[-1].get("step", 0) if merged else 0
+            for d in raw:
+                d["t"] = d.get("t", 0) + t_r
+                if "step" in d and d["step"] is not None:
+                    d["step"] = d["step"] + step_off
+            segs.append({"run": run.name, "restore_at_s": t_r})
+        else:
+            merged = []
+            segs = [{"run": run.name, "restore_at_s": None}]
+        merged += raw
+    run, ep = plist[-1][1], plist[-1][2]
+    if True:
+        hooks = sorted((ep / "hook").glob("*/states.jsonl"))
+        if not merged or not hooks:
             rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": "没有 states.jsonl（仿真没起来）"})
             continue
         hd = hooks[-1].parent
-        states = states_of(hooks[-1])
+        states = []
+        for d in merged:
+            try:
+                states.append(state_from_dict(d))
+            except Exception:
+                break
         if len(states) < 20:
             rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": f"只有 {len(states)} 帧"})
             continue
@@ -102,11 +146,20 @@ for run in RUNS:
                 online = json.load(open(hd / "result.json")).get("result")
             except Exception:
                 online = None
-        t0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else None
-        t1 = int((ep / "end_epoch").read_text()) if (ep / "end_epoch").exists() else None
+        wall = 0
+        for _, _, e2 in plist:
+            a0 = int((e2 / "start_epoch").read_text()) if (e2 / "start_epoch").exists() else None
+            a1 = int((e2 / "end_epoch").read_text()) if (e2 / "end_epoch").exists() else None
+            if a0 and a1:
+                wall += a1 - a0
+        t0, t1 = (0, wall) if wall else (None, None)
         rc = (ep / "sim_rc").read_text().strip() if (ep / "sim_rc").exists() else None
         ik = sum(1 for _ in open(ep / "ik_events.jsonl")) if (ep / "ik_events.jsonl").exists() else 0
         a2a = a2a_stats(ep)
+        for _, _, e2 in plist[:-1]:
+            b2 = a2a_stats(e2)
+            for kk in ("inference_ok", "inference_s", "inference_err", "issued", "issued_steps", "complete_claims", "replans", "planning_exhausted"):
+                a2a[kk] = round(a2a[kk] + b2[kk], 1)
         row = {
             "task": task, "kosmo_task": m["kosmo_task"], "layout": m["layout"], "spec": kid, "run": run.name,
             "instruction": m.get("instruction") or ("Open the microwave door." if kid == "K01" else None),
@@ -120,7 +173,7 @@ for run in RUNS:
             "wall_s": (t1 or None) and t0 and (t1 - t0), "sim_rc": rc,
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),
-            "robot": m["robot"], "note": m.get("note"),
+            "robot": m["robot"], "note": m.get("note"), "segments": segs,
         }
         rows.append(row)
         if judge:
@@ -186,7 +239,7 @@ summary["time"] = {
                                 "inference_s": r["agent2act"]["inference_s"]} for r in valid},
 }
 bridge = []
-for run in RUNS + [RUNS[0].parent / "a2a_20261124_212736"]:
+for run in RUNS:
     f = run / "bridge_calls.jsonl"
     if f.exists():
         bridge += [json.loads(l) for l in open(f) if l.strip()]
