@@ -4,19 +4,29 @@ Runs with plain python3 (pxr) inside geniesim4:
     python3 build_tasks.py /geniesim_assets/background/kosmo_appliances
 Writes <root>/tasks/{open_microwave,move_thermos_to_table}.usda
 """
+import json
 import math
+import os
 import sys
 from pathlib import Path
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layouts import KETTLE_OFF, TASKS as LAYOUTS, WALL_Z  # noqa: E402
+
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "/geniesim_assets/background/kosmo_appliances")
-ROBOT_USD = "../../../robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
+ROBOT_USD_FROM_ROOT = "../../robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
 ROBOT_ROOT_JOINT = "root_joint"  # fixed joint world->pelvis (base-fix variant)
 PELVIS_Z = 0.793  # feet (ankle_roll bottom) at z=0 when pelvis is here
 
-# Unitree G1 29DoF + Dex3: legs straight, arms in a forward "ready" pose (radians -> stored in degrees).
-INIT_JOINTS_DEG = {
+# Unitree G1 29DoF + Dex3 initial arm poses (degrees).
+# READY (arms forward) is used for pushing the cart; at the counter it put both hands on the counter edge
+# (reported by the G1 eval runner), so tasks that start at the counter use TUCKED (forearms folded up at the chest).
+TUCKED_DEG = {f"{s}_{j}_joint": v * (sg if j == "shoulder_roll" else 1) for s, sg in (("left", 1), ("right", -1))
+              for j, v in (("shoulder_pitch", 8.6), ("shoulder_roll", 6.9), ("shoulder_yaw", 0.0), ("elbow", 83.1),
+                           ("wrist_roll", 0.0), ("wrist_pitch", 0.0), ("wrist_yaw", 0.0))}
+READY_DEG = {
     "left_shoulder_pitch_joint": -40.0, "left_shoulder_roll_joint": 12.0, "left_shoulder_yaw_joint": 0.0,
     "left_elbow_joint": 45.0, "left_wrist_roll_joint": 0.0, "left_wrist_pitch_joint": 0.0, "left_wrist_yaw_joint": 0.0,
     "right_shoulder_pitch_joint": -40.0, "right_shoulder_roll_joint": -12.0, "right_shoulder_yaw_joint": 0.0,
@@ -51,17 +61,7 @@ TASKS = {
     },
 }
 
-COUNTER_Z = 0.837  # wall counter (水吧台) top near y=-0.4, from the scene's SimReady report (T01)
-OBJ = "../../../objects/"
-EXTRA_OBJECTS = {
-    "cart_drinks_to_cart": [
-        # name, asset, (x, y, z_center), yaw_deg, mass_kg
-        ("GrapeJuice", OBJ + "genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda", (-3.70, -0.24, COUNTER_Z + 0.0855), 0.0, 0.55),
-        ("OrangeJuice", OBJ + "genie/juice/Aligned.usda", (-3.70, -0.44, COUNTER_Z + 0.0855), 0.0, 0.55),
-        ("Cola", OBJ + "benchmark/beverage_bottle/benchmark_beverage_bottle_001/Aligned.usda", (-3.70, -0.64, COUNTER_Z + 0.0580), 0.0, 0.35),
-        ("ShoppingCart", OBJ + "benchmark/shopping_cart/benchmark_shopping_cart_000/Aligned.usda", (-4.15, 0.54, 0.4135), 90.0, 12.0),
-    ],
-}
+CART_L0 = LAYOUTS["cart_drinks_to_cart"][0]
 
 
 def add_cart_colliders(stage, ent_path):
@@ -88,22 +88,46 @@ def add_cart_colliders(stage, ent_path):
         UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
 
 
-def build(name, cfg):
-    out = ROOT / "tasks" / f"{name}.usda"
+def rel(path_from_root, out):
+    """path (relative to the kosmo_appliances root) as seen from the layer file `out`"""
+    return os.path.relpath(str(ROOT / path_from_root), str(out.parent))
+
+
+def xform_pose(prim, x, y, z, yaw):
+    o = UsdGeom.Xformable(prim)
+    o.ClearXformOpOrder()
+    m = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 0, 1), yaw)) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(x, y, z))
+    o.AddTransformOp(opSuffix="pose").Set(m)
+
+
+OBJ_ASSETS = {
+    "GrapeJuice": ("objects/genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda", 0.55),
+    "OrangeJuice": ("objects/genie/juice/Aligned.usda", 0.55),
+    "Cola": ("objects/benchmark/beverage_bottle/benchmark_beverage_bottle_001/Aligned.usda", 0.35),
+    "ShoppingCart": ("objects/benchmark/shopping_cart/benchmark_shopping_cart_000/Aligned.usda", 12.0),
+}
+CART_AHEAD = 0.66  # cart centre ahead of the pelvis while pushing (handle at the hands)
+
+
+def build(name, cfg, out=None, layout=None):
+    out = out or ROOT / "tasks" / f"{name}.usda"
+    if layout:
+        cfg = dict(cfg, robot_xy=layout["robot_xy"], robot_yaw_deg=layout["robot_yaw_deg"], layout=layout["name"],
+                   layout_note=layout["note"])
     out.parent.mkdir(parents=True, exist_ok=True)
     layer = Sdf.Layer.CreateNew(str(out)) if not out.exists() else Sdf.Layer.FindOrOpen(str(out))
     layer.Clear()
-    layer.subLayerPaths.append("../scene.usda")
+    layer.subLayerPaths.append(rel("scene.usda", out))
     stage = Usd.Stage.Open(layer)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     stage.SetDefaultPrim(stage.OverridePrim("/World"))
 
     task = stage.DefinePrim("/World/Task", "Scope")
-    task.SetCustomDataByKey("task", {k: (str(v) if isinstance(v, tuple) else v) for k, v in cfg.items()})
+    task.SetCustomDataByKey("task", {k: (str(v) if isinstance(v, (tuple, list, dict)) else v) for k, v in cfg.items()})
 
     robot = UsdGeom.Xform.Define(stage, "/World/Robot")
-    robot.GetPrim().GetReferences().AddReference(ROBOT_USD)
+    robot.GetPrim().GetReferences().AddReference(rel(ROBOT_USD_FROM_ROOT, out))
     x, y = cfg["robot_xy"]
     yaw = float(cfg["robot_yaw_deg"])
     robot.ClearXformOpOrder()  # the referenced asset carries translate/orient/scale ops; replace them
@@ -114,7 +138,8 @@ def build(name, cfg):
     rj.CreateLocalPos0Attr().Set(Gf.Vec3f(x, y, PELVIS_Z))
     q = Gf.Rotation(Gf.Vec3d(0, 0, 1), yaw).GetQuat()
     rj.CreateLocalRot0Attr().Set(Gf.Quatf(q.GetReal(), *[float(v) for v in q.GetImaginary()]))
-    for jn, deg in INIT_JOINTS_DEG.items():
+    init_deg = READY_DEG if name == "cart_drinks_to_cart" else TUCKED_DEG
+    for jn, deg in init_deg.items():
         j = stage.OverridePrim(f"/World/Robot/joints/{jn}")
         j.CreateAttribute("drive:angular:physics:targetPosition", Sdf.ValueTypeNames.Float).Set(float(deg))
     # head camera on the D435 mount (link +X forward, +Z up)
@@ -123,21 +148,40 @@ def build(name, cfg):
     cam.CreateHorizontalApertureAttr(20.955)
     cam.CreateClippingRangeAttr(Gf.Vec2f(0.02, 50))
     cam.AddTransformOp().Set(Gf.Matrix4d(0, -1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1))
-    for oname, asset, (ox, oy, oz), oyaw, mass in EXTRA_OBJECTS.get(name, []):
+
+    objs = []  # (name, x, y, z, yaw)
+    if name == "cart_drinks_to_cart":
+        L = layout or CART_L0
+        objs = [(n, dx, dy, dz, dyaw) for n, dx, dy, dz, dyaw in L["drinks"]]
+        wy = math.radians(L["walk_yaw"])
+        cx, cy = L["start"][0] + CART_AHEAD * math.cos(wy), L["start"][1] + CART_AHEAD * math.sin(wy)
+        objs.append(("ShoppingCart", cx, cy, 0.4135, L["walk_yaw"] + 180.0))  # handle towards the robot
+    for oname, ox, oy, oz, oyaw in objs:
+        asset, mass = OBJ_ASSETS[oname]
         o = UsdGeom.Xform.Define(stage, f"/World/Objects/{oname}")
-        o.GetPrim().GetReferences().AddReference(asset)
-        o.ClearXformOpOrder()
-        m = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 0, 1), oyaw)) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(ox, oy, oz))
-        o.AddTransformOp(opSuffix="pose").Set(m)
+        o.GetPrim().GetReferences().AddReference(rel("../../" + asset, out))
+        xform_pose(o.GetPrim(), ox, oy, oz, oyaw)
         ent = stage.OverridePrim(f"/World/Objects/{oname}/entity")
         ent.CreateAttribute("physics:mass", Sdf.ValueTypeNames.Float).Set(float(mass))
         if oname == "ShoppingCart":
             add_cart_colliders(stage, f"/World/Objects/{oname}/entity")
-    layer.customLayerData = {"init_joint_positions_deg": INIT_JOINTS_DEG}
+    if layout and name == "open_microwave":
+        m = layout["microwave"]
+        xform_pose(stage.OverridePrim("/World/Objects/Microwave"), m["xy"][0], m["xy"][1], m["z"], m["yaw"])
+    if layout and name == "move_thermos_to_table" and layout["thermos_xy"]:
+        kx, ky = layout["thermos_xy"]
+        xform_pose(stage.OverridePrim(f"/World/Objects/{layout['thermos']}"), kx, ky, WALL_Z + KETTLE_OFF, 15.6)
+    layer.customLayerData = {"init_joint_positions_deg": init_deg,
+                             "layout_json": json.dumps(layout or {}, ensure_ascii=False)}
     layer.Save()
     print("wrote", out)
 
 
 if __name__ == "__main__":
+    only = sys.argv[2:]  # optional task names
     for n, c in TASKS.items():
+        if only and n not in only:
+            continue
         build(n, c)
+        for L in LAYOUTS[n]:
+            build(n, c, out=ROOT / "tasks" / n / f"{L['name']}.usda", layout=L)

@@ -83,9 +83,38 @@ def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
     print("wrote", out_json)
 
 
-cur_drinks = {"GrapeJuice": (-3.70, -0.24, 0.922), "OrangeJuice": (-3.70, -0.44, 0.922), "Cola": (-3.70, -0.64, 0.894)}
-cur_slots = [(-4.12, -0.84), (-4.22, -0.92), (-4.12, -1.00)]
+CART_AHEAD = 0.66
+SLOT_AB = [(-0.26, 0.03), (-0.18, -0.07), (-0.10, 0.03)]  # (along walk dir, along its left normal) from cart centre
+
+
+def plan_layout(task_usda, out_json):
+    """keyframes for a layout USD: robot at L['final'] facing L['face_yaw']; slots in the parked cart"""
+    import json
+    import math
+    from pxr import Usd
+    stage = Usd.Stage.Open(task_usda)  # keep a reference: the layer dies with a temporary stage
+    L = json.loads(stage.GetRootLayer().customLayerData["layout_json"])
+    fy, wy = math.radians(L["face_yaw"]), math.radians(L["walk_yaw"])
+    u = np.array([math.cos(wy), math.sin(wy)])
+    v = np.array([-u[1], u[0]])
+    cart = np.array(L["goal"]) + CART_AHEAD * u
+    slots = [cart + a * u + b * v for a, b in SLOT_AB]
+    W2P = np.array([[math.cos(fy), math.sin(fy)], [-math.sin(fy), math.cos(fy)]])  # world xy -> pelvis xy
+    base = np.array(L["final"])
+    drinks_p = {}
+    for n, x, y, z, _ in L["drinks"]:
+        pxy = W2P @ (np.array([x, y]) - base)
+        drinks_p[n] = (pxy[0], pxy[1], z)
+    slots_p = [tuple(W2P @ (s_ - base)) for s_ in slots]
+    # plan() works in a frame where the base is at the origin with yaw 0
+    plan((0.0, 0.0), drinks_p, slots_p, out_json)
+    P = json.load(open(out_json))
+    P["base"], P["face_yaw"], P["slots_world"] = list(L["final"]), L["face_yaw"], [list(map(float, s_)) for s_ in slots]
+    json.dump(P, open(out_json, "w"), indent=1)
+
+
 if len(sys.argv) > 3:
-    plan((-4.05, -0.44), cur_drinks, cur_slots, sys.argv[3])
+    plan_layout(sys.argv[2], sys.argv[3])
 else:
-    run((-4.05, -0.44), cur_drinks, cur_slots)
+    cur_drinks = {"GrapeJuice": (-3.70, -0.24, 0.922), "OrangeJuice": (-3.70, -0.44, 0.922), "Cola": (-3.70, -0.64, 0.894)}
+    run((-4.05, -0.44), cur_drinks, [(-4.12, -0.84), (-4.22, -0.92), (-4.12, -1.00)])

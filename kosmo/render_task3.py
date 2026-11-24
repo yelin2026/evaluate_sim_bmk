@@ -42,6 +42,19 @@ for _ in range(30):
     app.update()
 stage = omni.usd.get_context().get_stage()
 RB = "/World/Robot"
+import json  # noqa: E402
+import sys  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layouts import CART_DRINKS  # noqa: E402
+LAYOUT = json.loads(stage.GetRootLayer().customLayerData.get("layout_json", "{}")) or CART_DRINKS[0]
+DRINK_ORDER = [d[0] for d in LAYOUT["drinks"]]
+FACE_YAW, WALK_YAW = float(LAYOUT["face_yaw"]), float(LAYOUT["walk_yaw"])
+PLAN_PATH = os.path.splitext(args.task_usda)[0] + "_plan.json"
+
+
+def in_face_frame(origin, dx, dy, z):
+    a = math.radians(FACE_YAW)
+    return (origin[0] + dx * math.cos(a) - dy * math.sin(a), origin[1] + dx * math.sin(a) + dy * math.cos(a), z)
 PELVIS_Z = 0.793
 
 # ------------------------------------------------------------------ FK / IK from the USD joints
@@ -125,7 +138,9 @@ def look_at_cam(path, eye, target, focal=18.0):
 
 
 CAMS = {
-    "third": look_at_cam("/World/ShowCams/third", (-5.55, -1.55, 1.95), (-3.95, -0.15, 0.85), focal=16.0),
+    # behind the final stance, to the robot's right (cart side): sees aisle, cart and counter
+    "third": look_at_cam("/World/ShowCams/third", in_face_frame(LAYOUT["final"], -1.5, -1.11, 1.95),
+                         in_face_frame(LAYOUT["final"], 0.1, 0.29, 0.85 + (LAYOUT["drinks"][0][3] - 0.92)), focal=16.0),
     "head": f"{RB}/d435_link/head_cam",
 }
 if args.mode == "check":
@@ -168,7 +183,7 @@ FINGERS_CLOSED = {"right_hand_index_0_joint": 0.9, "right_hand_index_1_joint": 0
                   "right_hand_middle_0_joint": 0.9, "right_hand_middle_1_joint": 0.9,
                   "right_hand_thumb_0_joint": 0.0, "right_hand_thumb_1_joint": -0.5, "right_hand_thumb_2_joint": -0.9}
 
-state = dict(base=np.array([-4.15, 1.20]), yaw=-90.0, cart_follow=True, held=None, rel=None, frame=0,
+state = dict(base=np.array(LAYOUT["start"], dtype=float), yaw=WALK_YAW, cart_follow=True, held=None, rel=None, frame=0,
              palm_off=np.zeros(3))
 CART_AHEAD = 0.66  # cart centre ahead of pelvis while pushing
 
@@ -314,7 +329,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from g1_kin import TUCK  # noqa: E402
 R_GRASP = np.eye(3)   # palm frame in pelvis frame for a side grasp: fingers +X (forward), palm normal +Y, Z up
 G_NOM = np.array([0.075, 0.045, 0.0])  # drink centre in palm frame when grasped
-FINAL_BASE = np.array([-4.05, -0.44])
+FINAL_BASE = np.array(LAYOUT["final"], dtype=float)
 SLOTS = [np.array([-4.12, -0.84]), np.array([-4.22, -0.92]), np.array([-4.12, -1.00])]
 apply_robot()
 for _ in range(30):
@@ -347,7 +362,7 @@ else:
     frames(45)
     # 1) push the cart along the aisle
     start = state["base"].copy()
-    goal = np.array([-4.15, -0.44])
+    goal = np.array(LAYOUT["goal"], dtype=float)
     n = 165
 
     def walk(t, k):
@@ -357,8 +372,10 @@ else:
     legs_stand()
     log("pushed")
     frames(15)
-    # 2) let go of the cart, tuck both arms, turn to the counter and step in, arms back to ready
+    # 2) let go of the cart (parked: held still / kinematic), tuck both arms, turn to the counter and step in
     state["cart_follow"] = False
+    stage.GetPrimAtPath("/World/Objects/ShoppingCart/entity").CreateAttribute(
+        "physics:kinematicEnabled", Sdf.ValueTypeNames.Bool).Set(True)
     TUCK_BOTH = {f"{s}_{j}_joint": v for s, sg in (("left", 1), ("right", -1)) for j, v in
             (("shoulder_pitch", 0.15), ("shoulder_roll", 0.12 * sg), ("shoulder_yaw", 0.0), ("elbow", 1.45),
              ("wrist_roll", 0.0), ("wrist_pitch", 0.0), ("wrist_yaw", 0.0))}
@@ -373,7 +390,7 @@ else:
     b0 = state["base"].copy()
 
     def turn(t, k):
-        state["yaw"] = -90.0 + 90.0 * smooth(t)
+        state["yaw"] = WALK_YAW + (FACE_YAW - WALK_YAW) * smooth(t)
         state["base"] = b0 + (FINAL_BASE - b0) * smooth(t)
         gait(k * 2 * math.pi / 22, amp=min(1.0, 4 * t, 4 * (1 - t)) * 0.7)
     frames(75, turn)
@@ -381,7 +398,7 @@ else:
     frames(10)
     log("at_counter")
     import json
-    PLAN = json.load(open(os.path.join(os.path.dirname(args.task_usda), "cart_drinks_plan.json")))
+    PLAN = json.load(open(PLAN_PATH))
     assert np.allclose(PLAN["base"], FINAL_BASE), "plan was made for another robot base"
     HOME = dict(TUCK)
     HOME.update({"waist_yaw_joint": 0.0})
@@ -400,12 +417,9 @@ else:
         frames(n, f)
         check_disturb()
 
-    # the parked cart is held still (kinematic) while the arm works next to it
-    stage.GetPrimAtPath("/World/Objects/ShoppingCart/entity").CreateAttribute(
-        "physics:kinematicEnabled", Sdf.ValueTypeNames.Bool).Set(True)
     cart0 = cart.get_world_pose()[0].copy()
     prev = {j: HOME[j] for j in HOME}
-    for name in ("GrapeJuice", "OrangeJuice", "Cola"):
+    for name in DRINK_ORDER:
         kf = PLAN["drinks"][name]
         state["cur"] = name
         joint_move(prev, PLAN["home_up"], 25, tag="raise")
@@ -420,8 +434,11 @@ else:
         joint_move(kf["lift"], kf["above"], 45, tag="carry")
         joint_move(kf["above"], kf["place"], 20, tag="lower")
         log(f"over_cart_{name}")
+        # open the fingers while the drink is still attached (it sits ~2 cm inside the fingers' collision
+        # after the grasp; detaching first made PhysX de-penetrate and fling it), then let it drop
+        joint_move(kf["place"], kf["place"], 18, fingers="open", tag="open_fingers")
         state["held"] = None
-        joint_move(kf["place"], kf["place"], 18, fingers="open", tag="release")
+        frames(6)
         frames(20)
         joint_move(kf["place"], kf["above"], 20, tag="retreat")
         joint_move(kf["above"], PLAN["home_up"], 35, tag="back_up")

@@ -32,6 +32,8 @@ from isaacsim.core.api import SimulationContext  # noqa: E402
 from isaacsim.core.prims import SingleArticulation, SingleXFormPrim  # noqa: E402
 
 TASK = os.path.splitext(os.path.basename(args.task_usda))[0]
+if TASK.startswith("L") and TASK[1:].isdigit():  # tasks/<task>/L<k>.usda
+    TASK = os.path.basename(os.path.dirname(args.task_usda))
 os.makedirs(args.out_dir, exist_ok=True)
 
 omni.usd.get_context().open_stage(args.task_usda)
@@ -39,6 +41,10 @@ for _ in range(30):
     app.update()
 stage = omni.usd.get_context().get_stage()
 init_deg = stage.GetRootLayer().customLayerData.get("init_joint_positions_deg", {})
+import json  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from layouts import TASKS as LAYOUTS  # noqa: E402
+LAYOUT = json.loads(stage.GetRootLayer().customLayerData.get("layout_json", "{}")) or LAYOUTS[TASK][0]
 
 
 def look_at_cam(path, eye, target, focal=18.0):
@@ -60,11 +66,23 @@ def set_look(path, eye, target):
 # ---------------------------------------------------------------- cameras
 CAMS = {}
 if TASK == "open_microwave":
-    MW = (-3.427, -2.745, 0.968)
-    CAMS["third"] = look_at_cam("/World/ShowCams/third", (-4.95, -1.75, 1.75), (-3.55, -2.85, 0.95))
+    MW = (*LAYOUT["microwave"]["xy"], LAYOUT["microwave"]["z"])
+    _dx, _dy = LAYOUT["robot_xy"][0] - MW[0], LAYOUT["robot_xy"][1] - MW[1]
+    _n = math.hypot(_dx, _dy)
+    D = (_dx / _n, _dy / _n)        # microwave -> robot
+    SIDE = (-D[1], D[0])
+
+    def mw_pt(a, b, z):            # a along D, b along SIDE, from the microwave centre
+        return (MW[0] + a * D[0] + b * SIDE[0], MW[1] + a * D[1] + b * SIDE[1], z)
+    CAMS["third"] = look_at_cam("/World/ShowCams/third", mw_pt(1.52, -1.0, MW[2] + 0.78), mw_pt(0.12, 0.105, MW[2] - 0.02))
 else:
-    CAMS["third"] = look_at_cam("/World/ShowCams/third", (-5.0, -2.0, 1.8), (-3.6, -3.2, 0.9))
-    CAMS["table"] = look_at_cam("/World/ShowCams/table", (-4.30, -5.75, 1.55), (-4.28, -7.2, 0.72))
+    TH = LAYOUT["thermos"]
+    _k = LAYOUT["thermos_xy"] or {"KettleFrontLeft": (-3.494, -3.113), "KettleFrontRight": (-3.479, -3.248),
+                                  "KettleRearLeft": (-3.339, -3.110), "KettleRearRight": (-3.326, -3.261)}[TH]
+    GOAL = (*LAYOUT["goal_xy"], LAYOUT["goal_z"])
+    CAM0 = ((-5.0, _k[1] + 1.11, 1.8), (_k[0] - 0.1, _k[1] - 0.09, 0.9))
+    CAM1 = (tuple(LAYOUT["table_cam"]), (GOAL[0], GOAL[1] - 0.15 * np.sign(GOAL[1] - LAYOUT["table_cam"][1]), GOAL[2]))
+    CAMS["third"] = look_at_cam("/World/ShowCams/third", *CAM0)
 head = "/World/Robot/d435_link/head_cam"
 if stage.GetPrimAtPath(head).IsValid():
     CAMS["head"] = head
@@ -129,6 +147,8 @@ def step(nframes, save=True, on_frame=None):
 def log_state(tag):
     base = SingleXFormPrim("/World/Robot/pelvis").get_world_pose()[0]
     msg = f"[{tag}] robot base {np.round(base, 3)}"
+    for h in ("left_hand_palm_link", "right_hand_palm_link"):
+        msg += f" {h[:1]}palm {np.round(SingleXFormPrim(f'/World/Robot/{h}').get_world_pose()[0], 3)}"
     if door.IsValid():
         mw = SingleArticulation("/World/Objects/Microwave/Model/Links/cabinet")
         try:
@@ -136,7 +156,7 @@ def log_state(tag):
             msg += f" door_deg={np.degrees(mw.get_joint_positions()).round(1)}"
         except Exception as e:  # noqa: BLE001
             msg += f" door? {e}"
-    for k in ("KettleFrontLeft",):
+    for k in ([LAYOUT["thermos"]] if TASK != "open_microwave" else []):
         p = stage.GetPrimAtPath(f"/World/Objects/{k}/Model/Links/vessel")
         if p.IsValid():
             pos, quat = SingleXFormPrim(str(p.GetPath())).get_world_pose()
@@ -168,8 +188,7 @@ else:
         def orbit(k):
             a = math.radians(-35 + 70 * k / 180)
             r = 1.6
-            eye = (MW[0] - r * math.cos(a), MW[1] + r * math.sin(a), 1.55)
-            set_look(cam_path, eye, (MW[0], MW[1], 0.95))
+            set_look(cam_path, mw_pt(r * math.cos(a), -r * math.sin(a), MW[2] + 0.58), mw_pt(0, 0, MW[2] - 0.02))
 
         step(180, on_frame=orbit)  # 6 s orbit around open microwave
         log_state("end")
@@ -179,16 +198,17 @@ else:
         third = CAMS["third"]
 
         def pan(k):  # camera travels from the counter to the target table
-            t = k / 150
-            eye = (-5.0 + 0.2 * t, -2.0 - 3.4 * t, 1.8 - 0.1 * t)
-            tgt = (-3.6 - 0.65 * t, -3.2 - 4.0 * t, 0.9 - 0.18 * t)
+            t = k / 149
+            t = t * t * (3 - 2 * t)
+            eye = tuple(a + (b - a) * t for a, b in zip(CAM0[0], CAM1[0]))
+            tgt = tuple(a + (b - a) * t for a, b in zip(CAM0[1], CAM1[1]))
             set_look(third, eye, tgt)
 
         step(150, on_frame=pan)
         # goal-state physics check: drop the thermos 1 cm above the table and let PhysX settle it
-        th = SingleArticulation("/World/Objects/KettleFrontLeft/Model/Links/vessel")
+        th = SingleArticulation(f"/World/Objects/{TH}/Model/Links/vessel")
         th.initialize()
-        th.set_world_pose(position=np.array([-4.28, -7.05, 0.723 + 0.008]),
+        th.set_world_pose(position=np.array([GOAL[0], GOAL[1], GOAL[2] + 0.008]),
                           orientation=np.array([1.0, 0.0, 0.0, 0.0]))
         step(150)
         log_state("on_table")
