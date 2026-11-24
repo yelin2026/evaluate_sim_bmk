@@ -198,6 +198,7 @@ categories:
         name_zh: 购物车
         prim: /Workspace/Objects/ShoppingCart
         parts:
+          up: {normal: [0, 1, 0]}     # 资产 entity 带 y-up→z-up 旋转，物体系 +Y 朝上；不标时 K03 的 cart_tipped 误判（车没动却算倾倒 88°，2026-11-25 实测）
           cavity: {derive: world_box, lo: [-4.27, -1.52, 0.484], hi: [-3.87, -0.78, 0.824]}
   thermos:
     default_max_extra_force_n: 60
