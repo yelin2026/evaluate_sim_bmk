@@ -1,0 +1,274 @@
+"""P110 宿主机上的看门狗（python3.11，不调模型）：管 Opus 5.5 + Agent2Act 夜间批跑的剩余部分，不依赖 Mac 和 Claude 会话。
+
+  nohup python3.11 p110_a2a_watchdog.py <初始 run_id> --deadline "2026-11-25 07:00" --reset "2026-11-25 02:10" --par-after 6 &
+
+每分钟一轮：
+1. 额度用完：本机桥最近连续 3 次调用出错，再用 claude -p 试一句确认（回复里有 limit / 额度字样，或连这句也失败）。
+   → 停掉调度（不再起新回合），等 5 分钟让正在跑的回合自己结束（Agent2Act 规划失败会结束回合，录像和判定都会写出），
+     还没结束的直接杀掉；每个被打断的回合记下最后一份存档（hook 每仿真秒存一份 snapshots.jsonl）。
+2. 暂停期间每 10 分钟试一次 claude -p；恢复后起新的调度：被打断的回合从存档续跑（BMK_RESTORE），再跑还没起的回合。
+3. 到 --reset 时刻（Claude Code 额度重置）还没暂停过：把并行数加到 --par-after（新起一个调度跑还没起的回合，正在跑的不动）。
+4. 过了 --deadline 10 分钟：在容器里跑 tools/kosmo/a2a_report_data.py 汇总所有 run → /mnt/data/yelin/sim/report/final，
+   给每个回合剪最后 11 s 的评测视频（tools/eval_video.py + ffmpeg，480p）→ report/final/clips/。
+日志：/mnt/data/yelin/sim/out/watchdog_<初始 run_id>.log，状态 watchdog_<初始 run_id>.json。
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+
+ap = argparse.ArgumentParser()
+ap.add_argument("run_id")
+ap.add_argument("--deadline", required=True)
+ap.add_argument("--reset", required=True)
+ap.add_argument("--par-before", type=int, default=3)
+ap.add_argument("--par-after", type=int, default=6)
+ap.add_argument("--code", default="", help="看门狗起调度、汇总用的代码目录（缺省 runs/<初始 run>/code）；初始批跑之后脚本有更新时指向新同步的一份")
+a = ap.parse_args()
+
+SIM = Path("/mnt/data/yelin/sim")
+OUT = SIM / "out"
+ROOTFS = "/mnt/data/yelin/geniesim4/rootfs"
+CODE = Path(a.code).resolve() if a.code else (SIM / "runs" / a.run_id / "code").resolve()
+DEADLINE = datetime.strptime(a.deadline, "%Y-%m-%d %H:%M").timestamp()
+RESET = datetime.strptime(a.reset, "%Y-%m-%d %H:%M").timestamp()
+LOG = OUT / f"watchdog_{a.run_id}.log"
+STATEF = OUT / f"watchdog_{a.run_id}.json"
+TOKEN = Path.home() / ".config/robodojo/claude-experiment.token"
+T0 = time.time()
+
+st = {"runs": [a.run_id], "paused": False, "quota_out_at": None, "interrupted": {}, "scaled": False,
+      "last_probe": 0, "final_done": False, "events": []}
+if STATEF.exists():
+    st.update(json.load(open(STATEF)))
+
+
+def log(msg):
+    line = f"{datetime.now():%m-%d %H:%M:%S} {msg}"
+    print(line, flush=True)
+    with open(LOG, "a") as f:
+        f.write(line + "\n")
+    st["events"].append(line)
+
+
+def save():
+    json.dump(st, open(STATEF, "w"), ensure_ascii=False, indent=1)
+
+
+def sh(cmd, timeout=600):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+
+
+MANIFEST = json.load(open(CODE / "configs/kosmo_g2/manifest.json"))
+ALL = [m["task"] for m in MANIFEST]
+ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart": 2}
+ALL.sort(key=lambda t: (next(m["layout"] for m in MANIFEST if m["task"] == t),
+                        ORDER[next(m["kosmo_task"] for m in MANIFEST if m["task"] == t)]))
+LINE = {}
+for m in MANIFEST:
+    gf = 15 if m["kosmo_task"] == "move_thermos_to_table" else 4
+    sc = 1 if m["kosmo_task"] == "open_microwave" else 2
+    LINE[m["task"]] = f"{m['task']} {m['spec']} {gf} {sc}"
+
+
+def ep_dirs(task):
+    return [OUT / r / task for r in st["runs"] if (OUT / r / task).is_dir()]
+
+
+def running_containers():
+    r = sh("ctr -n default task ls 2>/dev/null")
+    return [l.split()[0] for l in r.stdout.splitlines()[1:] if l.startswith("a2a_")]
+
+
+def bridge_calls(since):
+    out = []
+    for f in glob.glob(str(OUT / "a2a_*" / "bridge_calls.jsonl")):
+        for l in open(f):
+            try:
+                c = json.loads(l)
+            except Exception:
+                continue
+            if (c.get("wall") or 0) >= since or ("wall" not in c and os.path.getmtime(f) >= since):
+                out.append(c)
+    out.sort(key=lambda c: c.get("wall") or 0)
+    return out
+
+
+def probe():
+    """claude -p 试一句；返回 (ok, 文本)。"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_"))}
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = TOKEN.read_text().strip()
+    env["CLAUDE_CONFIG_DIR"] = "/tmp/watchdog_claude_home"
+    os.makedirs("/tmp/watchdog_claude_home", exist_ok=True)
+    try:
+        p = subprocess.run([str(Path.home() / ".local/bin/claude"), "-p", "Reply with exactly: ok", "--model", "claude-opus-5-5",
+                            "--output-format", "json"], capture_output=True, text=True, timeout=180, env=env, cwd="/tmp")
+        r = json.loads(p.stdout)
+        txt = (r.get("result") or "")[:300]
+        return (not r.get("is_error")) and "ok" in txt.lower(), txt
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"[:300]
+
+
+def last_snapshot(ep):
+    snaps = sorted(ep.glob("hook/*/snapshots.jsonl"))
+    if not snaps:
+        return None
+    t = None
+    for l in open(snaps[-1]):
+        try:
+            t = json.loads(l).get("t", t)
+        except Exception:
+            break
+    if t is None:
+        return None
+    rel = snaps[-1].relative_to(OUT)
+    return f"/runs/{rel}@{t}"
+
+
+def stop_schedulers():
+    sh("pkill -f '[p]110_a2a_batch.sh'")
+
+
+def launch(tasks_with_restore, par):
+    """新起一个调度（新 run id，代码用初始 run 的那份），跑给定回合。"""
+    rid = f"{a.run_id}_w{len(st['runs'])}"
+    od = OUT / rid
+    od.mkdir(parents=True, exist_ok=True)
+    rd = SIM / "runs" / rid
+    rd.mkdir(parents=True, exist_ok=True)
+    if not (rd / "code").exists():
+        os.symlink(CODE, rd / "code")
+    lines = []
+    for task, rs in tasks_with_restore:
+        for r in st["runs"]:
+            b = OUT / r / f"{task}.bind.json"
+            if b.exists():
+                (od / b.name).write_text(b.read_text())
+                break
+        lines.append(LINE[task] + (f" {rs}" if rs else ""))
+    (od / "episodes.in").write_text("\n".join(lines) + "\n")
+    sh(f"chown -R 1234:1234 {od}")
+    dl = datetime.fromtimestamp(DEADLINE).strftime("%Y-%m-%d %H:%M")
+    cmd = (f"cd /tmp && EPISODES_FILE={od}/episodes.in MAX_PARALLEL={par} SLOTS_PER_GPU=3 A2A_CONFIG=g2_opus55_low.json "
+           f"nohup bash {rd}/code/tools/kosmo/p110_a2a_batch.sh {rid} '{dl}' . > {od}/batch.log 2>&1 < /dev/null &")
+    sh(cmd)
+    st["runs"].append(rid)
+    log(f"起调度 {rid}：并行 {par}，{len(lines)} 个回合：" + "；".join(f"{t}{'（续跑）' if r else ''}" for t, r in tasks_with_restore))
+
+
+def not_started():
+    return [t for t in ALL if not ep_dirs(t)]
+
+
+def finalize():
+    log("截止时间已过：汇总数据、剪视频")
+    rep = SIM / "report" / "final"
+    (rep / "clips").mkdir(parents=True, exist_ok=True)
+    runs = " ".join(f"/runs/{r}" for r in st["runs"])
+    base = (f"ctr -n default run --rm --rootfs --mount type=bind,src={CODE},dst=/code,options=rbind:ro "
+            f"--mount type=bind,src={OUT},dst=/runs,options=rbind:ro --mount type=bind,src={SIM}/report,dst=/report,options=rbind:rw "
+            f"--mount type=bind,src={SIM}/fonts,dst=/fonts,options=rbind:ro {ROOTFS}")
+    r = sh(f"{base} wd_agg_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report_data.py /report/final {runs} < /dev/null", timeout=3600)
+    log("汇总：" + (r.stdout.strip().splitlines() or [""])[-1][:600] + (" 错误：" + r.stderr[-300:] if r.returncode else ""))
+    # 每个回合（取最后一段）剪最后 11 s 的评测视频
+    for task in ALL:
+        eps = sorted(ep_dirs(task), key=lambda p: p.stat().st_mtime)
+        if not eps:
+            continue
+        ep = eps[-1]
+        hooks = sorted(ep.glob("hook/*/frames.json"))
+        vids = sorted(ep.glob("video/*/head.webm"))
+        if not hooks or not vids:
+            log(f"{task}：没有录像（{'无 frames.json' if not hooks else '无 webm'}），不剪")
+            continue
+        hd = hooks[-1].parent
+        m = next(x for x in MANIFEST if x["task"] == task)
+        bind = json.dumps(m["bindings"], ensure_ascii=False)
+        (rep / "clips" / f"{task}.bind.json").write_text(bind)
+        rel = lambda p: "/runs/" + str(p.relative_to(OUT))
+        full = f"/report/final/clips/{task}_full.mp4"
+        r = sh(f"{base} wd_vid_{int(time.time())} /usr/bin/python3.12 /code/tools/eval_video.py {rel(hd)} {rel(vids[-1].parent)} {full} "
+               f"--spec /code/{m['spec']} \"$(cat {rep}/clips/{task}.bind.json)\" --contract /code/contracts/placeholder_geniesim.yaml "
+               f"--font /fonts/NotoSansCJK-Regular.ttc --cams head,hand_right --title '{m['spec']} {m['layout']} · Opus 5.5 + Agent2Act' < /dev/null", timeout=3600)
+        src = rep / "clips" / f"{task}_full.mp4"
+        if not src.exists():
+            log(f"{task}：评测视频没生成：{r.stderr[-200:]}")
+            continue
+        sh(f"{base} wd_ff_{int(time.time())} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i /report/final/clips/{task}_full.mp4 "
+           f"-vf scale=854:-2 -c:v libx264 -crf 32 -preset veryfast -an /report/final/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
+        log(f"{task}：剪好 clips/{task}_last11s.mp4")
+    st["final_done"] = True
+    log("全部完成，数据在 /mnt/data/yelin/sim/report/final")
+
+
+log(f"看门狗启动：初始 run {a.run_id}，截止 {a.deadline}，额度重置 {a.reset}，并行 {a.par_before} → {a.par_after}")
+save()
+while True:
+    now = time.time()
+    try:
+        if now > DEADLINE + 600:
+            if not st["final_done"]:
+                finalize(); save()
+            break
+        calls = bridge_calls(T0)
+        last3 = calls[-3:]
+        recent_err = len(last3) == 3 and all(c.get("is_error") or c.get("error") for c in last3)
+        if not st["paused"] and recent_err:
+            ok, txt = probe()
+            log(f"本机桥最近 3 次都出错，试探 claude -p：{'通' if ok else '不通'}（{txt}）")
+            if not ok:
+                st["paused"] = True; st["quota_out_at"] = now
+                stop_schedulers()
+                log("判定额度用完：停调度，等 5 分钟让在跑的回合自己结束")
+                running_at = running_containers()
+                time.sleep(300)
+                for c in running_containers():
+                    sh(f"ctr -n default task kill -s SIGKILL {c}")
+                    log(f"杀掉还在跑的 {c}")
+                time.sleep(10)
+                # 记下被打断的回合：额度用完时还在跑的
+                for c in running_at:
+                    task = re.sub(r"^a2a_.*?_(g2op_manip_kosmo_\w+_l\d)$", r"\1", c)
+                    eps = sorted(ep_dirs(task), key=lambda p: p.stat().st_mtime)
+                    if eps:
+                        rs = last_snapshot(eps[-1])
+                        if rs:
+                            st["interrupted"][task] = rs
+                            log(f"{task} 被打断，存档点 {rs}")
+                st["last_probe"] = time.time()
+                save()
+        if st["paused"] and now - st["last_probe"] > 600:
+            st["last_probe"] = now
+            ok, txt = probe()
+            log(f"暂停中，试探 claude -p：{'通' if ok else '不通'}（{txt[:120]}）")
+            if ok:
+                todo = [(t, rs) for t, rs in st["interrupted"].items()] + [(t, None) for t in not_started()]
+                st["interrupted"] = {}
+                st["paused"] = False
+                par = a.par_after if now >= RESET else a.par_before
+                st["scaled"] = st["scaled"] or now >= RESET
+                if todo and now < DEADLINE - 1800:
+                    launch(todo, par)
+                else:
+                    log("额度恢复，但没有要跑的回合或离截止不到 30 分钟")
+            save()
+        if not st["paused"] and not st["scaled"] and now >= RESET:
+            st["scaled"] = True
+            ns = not_started()
+            run_n = len(running_containers())
+            if ns and now < DEADLINE - 1800:
+                stop_schedulers()
+                launch([(t, None) for t in ns], max(1, a.par_after - run_n))
+                log(f"额度已重置，并行加到 {a.par_after}（在跑 {run_n} 个不动）")
+            else:
+                log("额度已重置，没有没起的回合了")
+            save()
+    except Exception as e:
+        log(f"看门狗这一轮出错：{type(e).__name__}: {e}")
+    time.sleep(60)

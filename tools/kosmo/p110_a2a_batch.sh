@@ -31,7 +31,11 @@ if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
 fi
 (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
 
-# 每个回合的绑定 JSON、判定卡、夹爪力
+# 每个回合的绑定 JSON、判定卡、夹爪力。EPISODES_FILE 给了就直接用（看门狗续跑 / 加并行时用：
+# 每行 "任务 判定卡 夹爪力 StepOut倍数 [恢复点]"，恢复点 = 容器里的 /runs/<旧 run>/<任务>/hook/<目录>/snapshots.jsonl@<秒>，绑定 JSON 已拷进 $OUTB）
+if [ -n "${EPISODES_FILE:-}" ]; then
+  cp "$EPISODES_FILE" "$OUTB/episodes.txt"
+else
 /usr/bin/python3.11 - "$CODE_HOST/configs/kosmo_g2/manifest.json" "$OUTB" "$FILTER" <<'PY'
 import json, re, sys
 man, outb, flt = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
@@ -50,10 +54,11 @@ order = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart":
 rows.sort(key=lambda r: (r[0], order[r[1]]))
 open(f"{outb}/episodes.txt", "w").write("\n".join(r[2] for r in rows) + "\n")
 PY
+fi
 chown 1234:1234 "$OUTB"/*.bind.json
 
-run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch
-  local task=$1 spec=$2 gf=$3 sc=$4 dl=$5
+run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
+  local task=$1 spec=$2 gf=$3 sc=$4 dl=$5 rs=${6:-}
   while true; do
     for g in $GPUS; do
       used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
@@ -73,11 +78,12 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
             --mount "type=bind,src=$OUTB,dst=/out,options=rbind:rw" \
+            --mount "type=bind,src=$SIM/out,dst=/runs,options=rbind:ro" \
             --mount "type=bind,src=$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
             --cwd /tmp "$ROOTFS" "a2a_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
-            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $dl $sc $A2A_CONFIG" \
+            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $dl $sc $A2A_CONFIG $rs" \
             > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           exec {fd}>&-
@@ -97,7 +103,7 @@ PAR=${MAX_PARALLEL:-3}
 mapfile -t EPS < "$OUTB/episodes.txt"
 n=${#EPS[@]}
 for ((i = 0; i < n; i++)); do
-  read -r task spec gf sc <<< "${EPS[$i]}"
+  read -r task spec gf sc rs <<< "${EPS[$i]}"
   [ -n "$task" ] || continue
   while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
   now=$(date +%s)
@@ -105,7 +111,7 @@ for ((i = 0; i < n; i++)); do
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
   echo "[batch] 第 $((i + 1))/$n 个：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
-  run_one "$task" "$spec" "$gf" "$sc" "$dl" < /dev/null &
+  run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}" < /dev/null &
   sleep 30     # 错开启动
 done
 wait
