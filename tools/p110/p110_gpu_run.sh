@@ -7,6 +7,9 @@
 #   (< 2 GB used) and not locked by another of our runs; waits if none is free
 # - mounts: assets -> /geniesim_assets, genie_sim checkout -> /workspace (as on the workstation),
 #   this run's repo copy -> /code, outputs -> /out (= .../sim/out/<run_id>)
+# - the command goes through the image's geniesim-entrypoint (ROS Jazzy env, geniesim packages
+#   installed as isaac-sim, runs as isaac-sim uid 1234), exactly like the workstation container;
+#   our P110 dirs (genie_sim, genie_sim_assets, out, cache) are owned by 1234 for that
 # - inside the command: $P110_GPU = the GPU id (containers share the host network: derive per-run
 #   ports from it, e.g. Agent2Act 18900+10*GPU, bridge tunnel 19900+GPU, ROS_DOMAIN_ID=GPU+1);
 #   $CODE=/code, $KOSMO=/geniesim_assets/background/kosmo_appliances, $OUT=/out
@@ -16,6 +19,8 @@ SIM=/mnt/data/yelin/sim
 ROOTFS=/mnt/data/yelin/geniesim4/rootfs
 GPUS=${P110_GPUS:-"0 2 3 6 7"}
 mkdir -p "$SIM/out/$RUN_ID" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
+# the image's entrypoint runs the command as isaac-sim (uid 1234), like the workstation container
+chown 1234:1234 "$SIM/out/$RUN_ID" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
 while true; do
   for g in $GPUS; do
     used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
@@ -30,15 +35,14 @@ while true; do
       # `ctr --gpus` needs CDI specs in /etc/cdi, which this host doesn't have and we don't install
       ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
         "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
-        --env HOME=/root --env OMNI_KIT_ALLOW_ROOT=1 \
         --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
         --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
         --mount "type=bind,src=$SIM/runs/$RUN_ID/code,dst=/code,options=rbind:ro" \
         --mount "type=bind,src=$SIM/out/$RUN_ID,dst=/out,options=rbind:rw" \
         --mount "type=bind,src=$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \
-        --mount "type=bind,src=$SIM/cache/ov,dst=/root/.cache/ov,options=rbind:rw" \
-        --mount "type=bind,src=$SIM/cache/nv,dst=/root/.nv,options=rbind:rw" \
-        --cwd /tmp "$ROOTFS" "sim_${RUN_ID}" bash -lc "$*"
+        --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
+        --cwd /tmp "$ROOTFS" "sim_${RUN_ID}" /usr/local/bin/geniesim-entrypoint bash -lc "$*"
       rc=$?
       exit $rc
     fi

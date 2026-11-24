@@ -12,14 +12,15 @@ WS=${WS_HOST:-gpu}; P=${P110_HOST:-P110}
 REPO=/home/yelin/codes/maxinsights_sim_self
 KOSMO_WS=/home/yelin/codes/genie_sim_assets/background/kosmo_appliances
 RUN_ID=$(date +%Y%m%d_%H%M%S)_$RANDOM
-ssh "$WS" "tar -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - ." \
+# other sessions keep writing in the repo: tolerate "file changed as we read it" (tar exit 1)
+ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
   | ssh "$P" "mkdir -p /mnt/data/yelin/sim/runs/$RUN_ID/code && tar -C /mnt/data/yelin/sim/runs/$RUN_ID/code -xf -"
 # task USDs / plans / layout data are regenerated on the workstation; mirror them (small)
-ssh "$WS" "tar -C $KOSMO_WS -cf - tasks" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf -"
+ssh "$WS" "tar -C $KOSMO_WS -cf - tasks genie_g2" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances"
 # genie_sim: P110 has a clean checkout of the same commit; mirror the workstation's local changes
 # (modified + untracked files under source/, e.g. the kosmo G2 task configs)
 ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source | grep -v __pycache__ | tar -cf - -T -" \
-  | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim -xf -"
+  | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim/source"
 echo "[run_on_p110] run id $RUN_ID" >&2
 set +e
 ssh "$P" "bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/p110/p110_gpu_run.sh $RUN_ID $(printf '%q' "$*")"
