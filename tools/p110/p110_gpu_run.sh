@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# ON P110: run one command in the geniesim4 environment (Isaac Sim 6.2) on one free GPU.
+#   p110_gpu_run.sh <run_id> '<command>'
+# - rootfs: /mnt/data/yelin/geniesim4/rootfs (unpacked from Docker Hub yonhdee/genie_sim:geniesim4 by
+#   pull_image_rootfs.py; docker is not installed here and containerd's store is on the small system disk)
+# - picks a GPU from P110_GPUS (default 0 2 3 6 7: 1/4/5 run other people's training) that is idle
+#   (< 2 GB used) and not locked by another of our runs; waits if none is free
+# - mounts: assets -> /geniesim_assets, genie_sim checkout -> /workspace (as on the workstation),
+#   this run's repo copy -> /code, outputs -> /out (= .../sim/out/<run_id>)
+# - inside the command: $P110_GPU = the GPU id (containers share the host network: derive per-run
+#   ports from it, e.g. Agent2Act 18900+10*GPU, bridge tunnel 19900+GPU, ROS_DOMAIN_ID=GPU+1);
+#   $CODE=/code, $KOSMO=/geniesim_assets/background/kosmo_appliances, $OUT=/out
+set -uo pipefail
+RUN_ID=$1; shift
+SIM=/mnt/data/yelin/sim
+ROOTFS=/mnt/data/yelin/geniesim4/rootfs
+GPUS=${P110_GPUS:-"0 2 3 6 7"}
+mkdir -p "$SIM/out/$RUN_ID" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
+while true; do
+  for g in $GPUS; do
+    used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
+    [ "${used:-99999}" -lt 2000 ] || continue
+    exec 9>"$SIM/locks/gpu$g.lock"
+    if flock -n 9; then
+      echo "[p110] run $RUN_ID on GPU $g" >&2
+      ENVS=()
+      while IFS= read -r e; do ENVS+=(--env "$e"); done < <(/mnt/data/conda/bin/python3.10 -c \
+        "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
+      # GPU via nvidia-container-runtime as the runc binary (legacy/auto mode reads NVIDIA_VISIBLE_DEVICES);
+      # `ctr --gpus` needs CDI specs in /etc/cdi, which this host doesn't have and we don't install
+      ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
+        "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
+        --env HOME=/root --env OMNI_KIT_ALLOW_ROOT=1 \
+        --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/runs/$RUN_ID/code,dst=/code,options=rbind:ro" \
+        --mount "type=bind,src=$SIM/out/$RUN_ID,dst=/out,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/cache/ov,dst=/root/.cache/ov,options=rbind:rw" \
+        --mount "type=bind,src=$SIM/cache/nv,dst=/root/.nv,options=rbind:rw" \
+        --cwd /tmp "$ROOTFS" "sim_${RUN_ID}" bash -lc "$*"
+      rc=$?
+      exit $rc
+    fi
+    exec 9>&-
+  done
+  sleep 20
+done
