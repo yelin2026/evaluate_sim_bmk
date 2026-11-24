@@ -1,0 +1,53 @@
+# Asset contract for the Kosmo appliance-store task scenes with the Unitree G1 (tools/g1/run_episode.py).
+# Scene: genie_sim_assets/background/kosmo_appliances (scene.usda + tasks/<task>/<L0..L4>.usda, kosmo/build_tasks.py).
+# Instance ids equal the prim names under /World/Objects: the hook tracks every child of /World/Objects by name,
+# so a different id would track the same prim twice.
+#
+# World boxes (derive: world_box) are measured on layout L0. Levels L1..L4 move the microwave / robot
+# (kosmo/layouts.py), so geometry that depends on the layout must not be a world box; door_swing is derived
+# from the live AABB, but its "front" direction is L0's (-x). TODO: per-level front once L1..L4 are evaluated.
+version: kosmo-g1-0.1
+source: "kosmo_20261122_150152_appliances + Unitree G1 29DoF Dex1 (unitree_sim_isaaclab_usds), 2026-11-24"
+floor_z: 0.0
+# Dex1 steady grip force not measured yet: 0 = no baseline subtracted (damage judged on the raw force).
+# TODO: measure with a closed-loop grasp like the G2 omnipicker calibration.
+grip_nominal_n: 0
+# G1 footprint (circumscribed radius, m): shoulders ~0.45 m wide, feet ~0.35 m deep.
+robot_radius_m: 0.30
+
+categories:
+  microwave:
+    instances:
+      # Articulation root Model/Links/cabinet (10.5 kg, not fixed to the counter); door_hinge vertical, 0-106 deg,
+      # damping only. L0: door faces -x (towards the robot), hinge on the +y side, handle silver_pull is the
+      # vertical bar on the free edge. Values from the G2 integration of the same asset (2026-11-24).
+      - id: Microwave
+        name_zh: 微波炉
+        prim: /World/Objects/Microwave
+        parts:
+          door: {joint_index: 0, open_deg: 75}
+          handle: {}
+          door_swing: {derive: door_swing, front: -x}
+  thermos:
+    default_max_extra_force_n: 60
+    force_source: "no public crush data for the thermos shell; beverage-bottle default (60 N) until the asset owner measures it"
+    instances:
+      # Four white thermoses on the wall counter (water bar). Articulation root vessel (0.47 kg) + flip lid
+      # (lid_hinge 0-103 deg). Object frame +Z is up. The task moves KettleFrontLeft to table T11.
+      - id: KettleFrontLeft
+        name_zh: 保温壶
+        prim: /World/Objects/KettleFrontLeft
+        parts:
+          up: {normal: [0, 0, 1]}
+          handle: {}
+      - {id: KettleFrontRight, name_zh: 保温壶（前右）, prim: /World/Objects/KettleFrontRight, parts: {up: {normal: [0, 0, 1]}}}
+      - {id: KettleRearLeft, name_zh: 保温壶（后左）, prim: /World/Objects/KettleRearLeft, parts: {up: {normal: [0, 0, 1]}}}
+      - {id: KettleRearRight, name_zh: 保温壶（后右）, prim: /World/Objects/KettleRearRight, parts: {up: {normal: [0, 0, 1]}}}
+  counter:
+    instances:
+      # Wall counter / water bar (background collider WallCounterSurface, top 0.829-0.846 m).
+      - id: kosmo_wall_counter
+        name_zh: 水台
+        prim: /World/Aligned/Collision/WallCounterSurface
+        parts:
+          top: {derive: world_box, lo: [-3.839, -3.584, 0.816], hi: [-3.236, 1.863, 0.846]}
