@@ -389,20 +389,23 @@ else:
     arms_to(READY, TUCK_BOTH, 25)
     b0 = state["base"].copy()
 
+    PLAN = json.load(open(PLAN_PATH))
+    HIGH = bool(PLAN.get("high_counter"))
+    # high counter (island, 1.09 m): the tucked hands would be inside the counter at the final stance,
+    # so turn 0.18 m further back, raise the hands above the counter, then step in
+    fyr = math.radians(FACE_YAW)
+    TURN_END = FINAL_BASE - (0.18 * np.array([math.cos(fyr), math.sin(fyr)]) if HIGH else 0.0)
+
     def turn(t, k):
         state["yaw"] = WALK_YAW + (FACE_YAW - WALK_YAW) * smooth(t)
-        state["base"] = b0 + (FINAL_BASE - b0) * smooth(t)
+        state["base"] = b0 + (TURN_END - b0) * smooth(t)
         gait(k * 2 * math.pi / 22, amp=min(1.0, 4 * t, 4 * (1 - t)) * 0.7)
     frames(75, turn)
     legs_stand()
     frames(10)
     log("at_counter")
     import json
-    PLAN = json.load(open(PLAN_PATH))
     assert np.allclose(PLAN["base"], FINAL_BASE), "plan was made for another robot base"
-    HOME = dict(TUCK)
-    HOME.update({"waist_yaw_joint": 0.0})
-
     def joint_move(qa, qb, n, fingers=None, tag=""):
         """smooth joint-space interpolation between two keyframes (arm + waist yaw)"""
         keys = [k for k in qb if k in IDX and k != "waist_roll_joint" and k != "waist_pitch_joint"]
@@ -417,6 +420,41 @@ else:
         frames(n, f)
         check_disturb()
 
+    from scipy.spatial.transform import Slerp
+
+    def cart_move(qa, qb, n, tag=""):
+        """straight-line palm motion between two keyframes (IK every frame, waist held at qb's value):
+        joint-space interpolation curved the approach enough to hit the can on the high island counter"""
+        Ta, Tb = fk(qa), fk(qb)
+        rots = Slerp([0, 1], Rot.from_matrix(np.stack([Ta[:3, :3], Tb[:3, :3]])))
+        cur = dict(qa)
+        cur["waist_yaw_joint"] = qb.get("waist_yaw_joint", 0.0)
+
+        def f(t, k):
+            s_ = smooth(t)
+            p = Ta[:3, 3] + (Tb[:3, 3] - Ta[:3, 3]) * s_
+            q, res = ik(pose_m(p, R=rots([s_]).as_matrix()[0]), cur, iters=30)
+            cur.update(q)
+            set_q({j: v for j, v in q.items() if j in IDX})
+            state["res"] = res
+        set_phase(f"{state.get('cur', '')}:{tag}")
+        frames(n, f)
+        check_disturb()
+
+    HOME = dict(TUCK)
+    HOME.update({"waist_yaw_joint": 0.0})
+    if HIGH:
+        b1 = state["base"].copy()
+        joint_move(HOME, PLAN["home_up"], 30, tag="raise_above_counter")
+
+        def step_in(t, k):
+            state["base"] = b1 + (FINAL_BASE - b1) * smooth(t)
+            gait(k * 2 * math.pi / 22, amp=min(1.0, 4 * t, 4 * (1 - t)) * 0.5)
+        frames(30, step_in)
+        legs_stand()
+        frames(5)
+        HOME = dict(PLAN["home_up"])
+
     cart0 = cart.get_world_pose()[0].copy()
     prev = {j: HOME[j] for j in HOME}
     for name in DRINK_ORDER:
@@ -425,7 +463,7 @@ else:
         joint_move(prev, PLAN["home_up"], 25, tag="raise")
         joint_move(PLAN["home_up"], kf["pre_high"], 30, tag="to_pre_high")
         joint_move(kf["pre_high"], kf["pre"], 20, tag="descend_pre")
-        joint_move(kf["pre"], kf["grasp"], 25, tag="approach")
+        cart_move(kf["pre"], kf["grasp"], 25, tag="approach")
         joint_move(kf["grasp"], kf["grasp"], 18, fingers="close", tag="close")
         state["rel"] = np.linalg.inv(palm_world()) @ rigid_world(drinks[name])
         state["held"] = name

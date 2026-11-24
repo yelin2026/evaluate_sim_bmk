@@ -99,7 +99,8 @@ CART_DRINKS = [
                 [("GrapeJuice", -5.56, 0.70, 0), ("OrangeJuice", -5.56, 0.50, 20), ("Cola", -5.56, 0.30, 0)],
                 (-5.10, -1.10), (-5.10, 0.50), 90.0, 180.0, (-5.20, 0.50)),
     cart_layout("L4", "岛台水槽侧另一段，饮料顺序打乱", ISLAND_Z,
-                [("Cola", -5.58, 2.10, 0), ("GrapeJuice", -5.55, 1.90, -60), ("OrangeJuice", -5.57, 1.68, 0)],
+                # 0.24 m spacing: at 0.20 m the hand closing on the cola hit the grape juice (dry run)
+                [("Cola", -5.58, 2.16, 0), ("GrapeJuice", -5.55, 1.92, -60), ("OrangeJuice", -5.57, 1.68, 0)],
                 (-5.10, 0.25), (-5.10, 1.89), 90.0, 180.0, (-5.20, 1.89)),
 ]
 
