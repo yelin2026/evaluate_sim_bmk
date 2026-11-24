@@ -6,6 +6,7 @@
 # 推理服务：tools/scripted_server.py（两臂保持不动，夹爪张开；开合值按构型选）。端口 $PORT（缺省 18995），Genie Sim 输出目录 /workspace/output/bmk_kosmo，
 # 录像 out/videos/<时间>_kosmo_probe_<任务>/。打印：读到的物体、夹爪关节与限位、底盘、回合长度、钩子错误、Genie Sim 报错。
 set -euo pipefail
+. "$(dirname "$0")/../_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 TASK=${1:?用法：tools/kosmo/probe.sh <任务名>}
 PORT=${PORT:-18995}   # kosmo 接入专用端口，避开 18999 / 18998
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,15 +21,15 @@ case $TASK in
   g2crsb90d_*) GOPEN=0.0;    GCLOSE=-0.91 ;;
   *)           GOPEN=-0.785; GCLOSE=0.0 ;;
 esac
-docker exec -u isaac-sim -d geniesim4 bash -lc "python3 /maxinsight_sim/tools/scripted_server.py --port ${PORT} --close-at 999 --open-at 999 --end-at 600 --closed $GCLOSE --open $GOPEN > /tmp/kosmo_probe_srv_${PORT}.log 2>&1"
+docker exec -u isaac-sim -d geniesim4 bash -lc "python3 $MSS_CTR/tools/scripted_server.py --port ${PORT} --close-at 999 --open-at 999 --end-at 600 --closed $GCLOSE --open $GOPEN > /tmp/kosmo_probe_srv_${PORT}.log 2>&1"
 sleep 2
 if ! docker exec geniesim4 bash -c "ps -eo args | grep -qE '$PAT'"; then echo "推理服务没起来"; exit 3; fi
-VID=/maxinsight_sim/out/videos/${STAMP}_kosmo_probe_${TASK}
-ENV="BMK_OUT=/maxinsight_sim/$OUTREL"
+VID=$MSS_CTR/out/videos/${STAMP}_kosmo_probe_${TASK}
+ENV="BMK_OUT=$MSS_CTR/$OUTREL"
 for v in BMK_SPEC BMK_BINDINGS BMK_SELFTEST BMK_INIT BMK_CONTRACT BMK_PRIMS BMK_FIND_PRIMS BMK_TEST_BASE_SHIFT BMK_SELFTEST_CLEAR BMK_CONTACTS BMK_STEPOUT_SCALE; do
   [ -n "${!v:-}" ] && ENV="$ENV $v='${!v}'"
 done
-docker exec -u isaac-sim geniesim4 bash -lc "$ENV timeout 900 /maxinsight_sim/tools/bmk_bench.sh $TASK --infer-host localhost:${PORT} -- \
+docker exec -u isaac-sim geniesim4 bash -lc "$ENV timeout 900 $MSS_CTR/tools/bmk_bench.sh $TASK --infer-host localhost:${PORT} -- \
   --benchmark.instance_ids=0 --benchmark.record=true --benchmark.record_video_dir=$VID \
   --benchmark.output_dir=/workspace/output/bmk_kosmo --benchmark.pause_physics_during_inference=${PAUSE:-true} \
   --app.headless=true > /tmp/kosmo_probe_sim_${PORT}.log 2>&1" || true

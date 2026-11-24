@@ -1,6 +1,6 @@
 """离线可达性：G2 右臂（Genie Sim HardIK + 腰部链），夹爪中心按 move_thermos 的姿态，
 从抓把手的位姿出发、每步 2 cm 以上一步解为初值走到候选点，能走到即可达（与运行时 EEF_ABS 同一套逆解）。
-在 geniesim4 容器里：python3 /maxinsight_sim/tools/kosmo/reach.py"""
+在 geniesim4 容器里：python3 $MSS_CTR/tools/kosmo/reach.py（先在宿主机 mss_sync）"""
 import io, contextlib, sys, json
 import numpy as np
 from scipy.spatial.transform import Rotation as R
