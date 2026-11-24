@@ -66,8 +66,10 @@ def th_layout(name, kettle, table, note, move_to=None):
 MOVE_THERMOS = [
     th_layout("L0", "KettleFrontLeft", "T11", "前排左侧保温杯 → 沿墙卡座右桌 T11"),
     th_layout("L1", "KettleFrontRight", "T10", "前排右侧保温杯 → 沿墙卡座中桌 T10"),
-    th_layout("L2", "KettleRearLeft", "T09", "后排左侧保温杯 → 沿墙卡座左桌 T09"),
-    th_layout("L3", "KettleRearRight", "T07", "后排右侧保温杯 → 独立卡座桌 T07"),
+    # rear-row kettles sit behind the front ones and are out of G1 reach (BMK2 offline IK + collision
+    # search), so L2/L3 move them to free counter spots in front of the robot (checked in free_space.json)
+    th_layout("L2", "KettleRearLeft", "T09", "后排左侧保温杯挪到水吧台微波炉左侧 → 沿墙卡座左桌 T09", move_to=(-3.66, -2.32)),
+    th_layout("L3", "KettleRearRight", "T07", "后排右侧保温杯挪到水吧台中段 → 独立卡座桌 T07", move_to=(-3.66, -0.80)),
     th_layout("L4", "KettleFrontLeft", "T08", "保温杯挪到水吧台中段 → 独立卡座桌 T08", move_to=(-3.68, 0.30)),
 ]
 
