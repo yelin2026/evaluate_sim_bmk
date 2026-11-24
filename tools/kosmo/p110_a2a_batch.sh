@@ -13,6 +13,7 @@ ROOTFS=/mnt/data/yelin/geniesim4/rootfs
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
 GPUS=${P110_GPUS:-"0 2 3 6 7"}
+A2A_CONFIG=${A2A_CONFIG:-g2_opus55_low.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
 SLOTS=${SLOTS_PER_GPU:-3}
 MAX_USED_MB=${MAX_USED_MB:-70000}
 DEADLINE=$(date -d "$DEADLINE_STR" +%s)
@@ -43,13 +44,16 @@ for m in man:
     # genie_sim 每段检查器的 StepOut 加起来（保温壶 100 s、装饮料 210 s）短于 K02 / K03 的 t_max（180 / 300 s），
     # 任何一段超时 genie_sim 就结束回合；放大 2 倍，让时限由判定卡决定。开微波炉的 1800 步正好等于 K01 的 60 s
     sc = 1 if m["kosmo_task"] == "open_microwave" else 2
-    rows.append(f"{m['task']} {m['spec']} {gf} {sc}")
-open(f"{outb}/episodes.txt", "w").write("\n".join(rows) + "\n")
+    rows.append((m["layout"], m["kosmo_task"], f"{m['task']} {m['spec']} {gf} {sc}"))
+# 交错排：开微波炉 L0、移保温壶 L0、装饮料 L0、开微波炉 L1……——额度或时间不够时三个任务都有数据
+order = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart": 2}
+rows.sort(key=lambda r: (r[0], order[r[1]]))
+open(f"{outb}/episodes.txt", "w").write("\n".join(r[2] for r in rows) + "\n")
 PY
 chown 1234:1234 "$OUTB"/*.bind.json
 
-run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数
-  local task=$1 spec=$2 gf=$3 sc=$4
+run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch
+  local task=$1 spec=$2 gf=$3 sc=$4 dl=$5
   while true; do
     for g in $GPUS; do
       used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
@@ -73,7 +77,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数
             --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
             --cwd /tmp "$ROOTFS" "a2a_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
-            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $DEADLINE $sc" \
+            "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $dl $sc $A2A_CONFIG" \
             > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           exec {fd}>&-
@@ -87,10 +91,22 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数
   done
 }
 
-while read -r task spec gf sc <&3; do
+# 最多 MAX_PARALLEL 个回合同时跑（2026-11-24 用户定 3：15 个并行一小时就把 Claude Code 额度用掉一半）。
+# 每起一个回合，按“剩余时间 × 并行数 ÷ 还没起的回合数”给它分墙钟，回合到点正常结束（BMK_WALL_DEADLINE），轮到后面的回合
+PAR=${MAX_PARALLEL:-3}
+mapfile -t EPS < "$OUTB/episodes.txt"
+n=${#EPS[@]}
+for ((i = 0; i < n; i++)); do
+  read -r task spec gf sc <<< "${EPS[$i]}"
   [ -n "$task" ] || continue
-  run_one "$task" "$spec" "$gf" "$sc" < /dev/null &
-  sleep 45     # 错开启动：着色器缓存、assets 加载不要 15 个同时抢
-done 3< "$OUTB/episodes.txt"
+  while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
+  now=$(date +%s)
+  budget=$(( (DEADLINE - 600 - now) * PAR / (n - i) ))
+  dl=$(( now + budget + 600 ))
+  [ $dl -le $DEADLINE ] || dl=$DEADLINE
+  echo "[batch] 第 $((i + 1))/$n 个：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
+  run_one "$task" "$spec" "$gf" "$sc" "$dl" < /dev/null &
+  sleep 30     # 错开启动
+done
 wait
 echo "[batch] 全部结束 $(date +%T)"

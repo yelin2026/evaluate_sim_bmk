@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # 在 P110 的 geniesim4 容器里跑（由 tools/kosmo/p110_a2a_batch.sh 用 ctr 启动）：Opus 5.5 + genie_sim 自带 Agent2Act 跑一个 G2 kosmo 回合。
-#   p110_a2a_episode.sh <genie_sim 任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 端口> <夹爪 maxForce> <截止时间 epoch> [StepOut 放大倍数]
+#   p110_a2a_episode.sh <genie_sim 任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 端口> <夹爪 maxForce> <截止时间 epoch> [StepOut 放大倍数] [Agent2Act 配置名]
 # 截止前 10 分钟 BMK_WALL_DEADLINE 让 StepOut 判超时、回合正常结束（录像和判定记录才写得出来），timeout 只是兜底。
 # 规划器请求发到宿主机 127.0.0.1:18996 的本机桥（tools/claude_messages_bridge.py，容器与宿主机共用网络）。
 # 输出 $OUT/<任务>/：hook/（判定钩子：result.json、states.jsonl、frames.json…）、video/（三路录像）、
 #   geniesim/（genie_sim 自带检查）、agent2act.jsonl + agent2act.trace/（Agent2Act 决策记录）、server.log、sim.log、sim_rc、ik_events.jsonl
 set -uo pipefail
-TASK=$1; SPEC=$2; BIND_FILE=$3; PORT=$4; GF=$5; DEADLINE=$6; SCALE=${7:-1}
+TASK=$1; SPEC=$2; BIND_FILE=$3; PORT=$4; GF=$5; DEADLINE=$6; SCALE=${7:-1}; A2A_CFG=${8:-g2_opus55.json}
 export PATH=$HOME/.local/bin:$PATH
 W=$OUT/$TASK
 mkdir -p "$W"
 date +%s > "$W/start_epoch"
 cd /workspace/source/agent2act
-PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config "$CODE/configs/agent2act/g2_opus55.json" --port "$PORT" \
+PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 A2A=$!
 for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null && break; sleep 1; done
