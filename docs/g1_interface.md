@@ -106,8 +106,9 @@ with serve(handler, "0.0.0.0", 18994, max_size=None) as s:
 
 - **渲染会偷偷推进物理（runner 需要改）**：`run_episode.py` 现在的 `render_frames()`（`sim.pause()` → `rep.orchestrator.step()` → `sim.play()`）
   实测每渲染一帧推进 1 个 rendering_dt（120/30 下 4 个物理步，关节动 0.018 rad），钩子看不到这几步。
-  `interface_check.py` 的 `render()` 改成渲染期间关掉 `/app/player/playSimulations`（和 `SimulationContext.render()` 同一办法），
-  实测时间和关节都不变。补丁已交给行走会话合进 runner。
+  三种渲染方式实测（`interface_check.py --render-mode`，三个相机）：旧方式推进 4 步 / 0.018 rad；
+  `SimulationContext.render()`（runner 分支 wip/g1-fix-2）不推进物理，但标注器拿不到图像（空数组）；
+  渲染期间关掉 `/app/player/playSimulations` 再 `rep.orchestrator.step(delta_time=0)`：不推进物理、图像正常且是最新帧（默认用这个）。
 - **深度缺背景**：见第 2 节。要让深度可用，需要把 `collision.usdc` 的简化网格做成“只进深度、不进 RGB”的几何（场景会话的事），之前别依赖深度里的台面。
 - **头部相机俯角**：仿真 `d435_link`（URDF 安装）在任务初始姿态下离地 1.26 m、下俯约 50°；真机跟人演示地面拟合是站立 1.29 m、下俯 34°。
   差 16°，以真机标定为准时再加一个局部旋转。

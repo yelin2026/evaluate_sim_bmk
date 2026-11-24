@@ -29,6 +29,8 @@ ap.add_argument("--level", default="L0")
 ap.add_argument("--kosmo", default="/geniesim_assets/background/kosmo_appliances")
 ap.add_argument("--config", default=str(ROOT / "configs/g1_interface.yaml"))
 ap.add_argument("--out", default=str(ROOT / "out/g1_interface"))
+ap.add_argument("--render-mode", default="settings", choices=["settings", "sim"],
+                help="settings: playSimulations off around orchestrator.step; sim: SimulationContext.render() (runner wip/g1-fix-2)")
 ap.add_argument("--debug-hand", action="store_true", help="also save a close-up still of the right hand")
 ap.add_argument("--no-wrist", action="store_true", help="skip the wrist cameras")
 args = ap.parse_args()
@@ -204,11 +206,14 @@ def render():
     import carb
     st = carb.settings.get_settings()
     t0 = sim.current_time
-    st.set_bool("/app/player/playSimulations", False)
-    try:
-        rep.orchestrator.step(rt_subframes=1, delta_time=0.0, pause_timeline=False)
-    finally:
-        st.set_bool("/app/player/playSimulations", True)
+    if args.render_mode == "sim":
+        sim.render()
+    else:
+        st.set_bool("/app/player/playSimulations", False)
+        try:
+            rep.orchestrator.step(rt_subframes=1, delta_time=0.0, pause_timeline=False)
+        finally:
+            st.set_bool("/app/player/playSimulations", True)
     t1 = sim.current_time
     out = {}
     for name, a in annots.items():
@@ -267,6 +272,8 @@ def observe(frames, step):
         cs = cam_specs[name]
         rgb = np.asarray(fr["rgb"])[..., :3].astype(np.uint8)
         obs["images"][name] = {"shape": list(rgb.shape), "encoding": "raw_rgb8", "data": rgb.tobytes()}
+        if rgb.ndim != 3 or rgb.size == 0:
+            continue
         if "depth" in fr:
             d = np.asarray(fr["depth"], dtype=np.float32)
             dm = np.where(np.isfinite(d) & (d > 0), np.clip(d * 1000.0, 0, 65535), 0).astype(np.uint16)
@@ -278,6 +285,8 @@ def observe(frames, step):
 
 def save_stills(frames, prefix=""):
     for name, fr in frames.items():
+        if np.asarray(fr["rgb"]).ndim != 3:
+            continue
         Image.fromarray(np.asarray(fr["rgb"])[..., :3].astype(np.uint8)).save(OUT / f"{prefix}{name}_rgb.png")
         if "depth" in fr:
             d = np.asarray(fr["depth"], dtype=np.float32)
@@ -300,6 +309,9 @@ for name, fr in frames.items():
     if name == "hand_debug":
         continue
     rgb = np.asarray(fr["rgb"])
+    if rgb.ndim != 3 or rgb.size == 0:
+        check(f"{name} rgb shape/content", False, f"no image from the annotator (shape {list(rgb.shape)})")
+        continue
     check(f"{name} rgb shape/content", rgb.shape[:2] == (cam_specs[name]["height"], cam_specs[name]["width"])
           and rgb[..., :3].std() > 5 and (rgb[..., :3].max(-1) < 10).mean() < 0.5,
           f"shape {list(rgb.shape)}, std {rgb[..., :3].std():.1f}, black {(rgb[..., :3].max(-1) < 10).mean():.2f}")
@@ -370,11 +382,19 @@ check("right gripper closed by command", g_after > 0.8, f"gripper obs {g_after:.
 gap = np.linalg.norm(np.asarray(world_mat(f"{ROBOT_ROOT}/right_hand_Link1_1").ExtractTranslation())
                      - np.asarray(world_mat(f"{ROBOT_ROOT}/right_hand_Link2_1").ExtractTranslation()))
 log(f"right finger link distance after close: {gap:.3f} m (usd xform, may lag physics)")
-frames2, _ = render()
+q_b2 = robot.get_joint_positions().copy()
+frames2, (ta2, tb2) = render()
+check("second render does not advance physics", abs(tb2 - ta2) < 1e-9,
+      f"{ta2:.4f} -> {tb2:.4f}, max |dq| {np.abs(robot.get_joint_positions() - q_b2).max():.2e}")
 save_stills(frames2, "after_")
+if "right_wrist" in frames2 and np.asarray(frames2["right_wrist"]["rgb"]).ndim == 3 \
+        and np.asarray(frames["right_wrist"]["rgb"]).ndim == 3:
+    diff = np.abs(np.asarray(frames2["right_wrist"]["rgb"], float)[..., :3]
+                  - np.asarray(frames["right_wrist"]["rgb"], float)[..., :3]).mean()
+    check("frames are fresh (right wrist view changed after the arm moved)", diff > 2.0, f"mean |diff| {diff:.1f}")
 obs2 = observe(frames2, rows)
 
-report = {"task": args.task, "level": args.level, "interface": CFG["interface"], "physics_hz": PHYS_HZ,
+report = {"task": args.task, "level": args.level, "render_mode": args.render_mode, "interface": CFG["interface"], "physics_hz": PHYS_HZ,
           "control_hz": CTRL_HZ, "rows_applied": rows, "render_s_two_frames": round(render_s, 2),
           "packet_bytes": len(packet), "gripper_after": obs2["gripper"], "cameras": obs["cameras"],
           "checks": checks, "ok": all(c["ok"] for c in checks)}
