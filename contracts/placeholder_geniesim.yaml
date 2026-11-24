@@ -56,6 +56,11 @@ categories:
       - {id: doc_same_juice_1, name_zh: 同款果汁 1, prim: /World/Objects/doc_same_juice_1, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
       - {id: doc_same_juice_2, name_zh: 同款果汁 2, prim: /World/Objects/doc_same_juice_2, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
       - {id: doc_opened_can, name_zh: 空易拉罐, prim: /World/Objects/doc_opened_can}
+      # kosmo 家电店 · 放饮料进购物车（g2op_manip_kosmo_cart_drinks）：三瓶立在沿墙水台上，在 llm_task 的 scene.usda 里，挂在 /Workspace/Objects。
+      # 资产 entity 带 y-up→z-up 旋转，物体系 +Y 朝上。id 与 prim 名相同（钩子按名字自动跟踪，见 Microwave 条目说明）
+      - {id: GrapeJuice, name_zh: 葡萄汁, prim: /Workspace/Objects/GrapeJuice, parts: {up: {normal: [0, 1, 0]}}, attrs: {name: 葡萄汁}}
+      - {id: OrangeJuice, name_zh: 橙汁, prim: /Workspace/Objects/OrangeJuice, parts: {up: {normal: [0, 1, 0]}}, attrs: {name: 橙汁}}
+      - {id: Cola, name_zh: 可乐, prim: /Workspace/Objects/Cola, parts: {up: {normal: [0, 1, 0]}}, attrs: {name: 可乐}}
   rice_ball:
     force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
     instances: []          # 资产团队待交付
@@ -184,6 +189,13 @@ categories:
           # 车筐：按 2026-11-23 录到的车内瓶子范围（x -0.13–0.12，y -0.99–-0.48，z 0.71–0.86）外扩约 10 cm 手工标注。
           # TODO: 用购物车包围盒核对
           cavity: {derive: world_box, lo: [-0.25, -1.05, 0.62], hi: [0.25, -0.34, 1.00]}
+      # kosmo 家电店（g2op_manip_kosmo_cart_drinks）：停在机器人右侧的购物车，12 kg，车筐换成简单碰撞体。
+      # 车筐内部按碰撞体实测：x -4.27~-3.87，y -1.52~-0.78，筐底面 0.484，沿口 0.824（2026-11-24；车靠着水台、离机器人近，右手才放得进去，见 tools/kosmo/reach_cart.py）
+      - id: ShoppingCart
+        name_zh: 购物车
+        prim: /Workspace/Objects/ShoppingCart
+        parts:
+          cavity: {derive: world_box, lo: [-4.27, -1.52, 0.484], hi: [-3.87, -0.78, 0.824]}
   thermos:
     default_max_extra_force_n: 60
     force_source: "待数据：保温壶外壳没找到公开的耐压数值，暂按饮料瓶类别的 60 N，资产方交付时实测或提供"
