@@ -3,8 +3,10 @@
 Usage (inside Isaac Sim, after the task stage is open and the SimulationContext exists,
 BEFORE physics is initialised / the timeline plays):
 
-    from bmk.sim_settings import CANONICAL, apply_physics_settings
-    apply_physics_settings(stage, CANONICAL)
+    from bmk.sim_settings import apply_physics_settings, canonical
+    apply_physics_settings(stage, canonical("fixed"))      # base-fix G1: 120 Hz physics
+    apply_physics_settings(stage, canonical("floating"))   # walking G1: 200 Hz, the loco policy's training rate
+    apply_physics_settings(stage, canonical(), set_dt=False)  # runner owns dt, only the solver/determinism knobs
 
 or bake them into a sublayer that the task USD (or the runner) adds on top:
 
@@ -17,7 +19,8 @@ Runner rules that are NOT scene attributes (the episode loop must follow them):
   * advance physics only with SimulationContext.step(render=False); refresh cameras with
     SimulationContext.render(). rep.orchestrator.step() (and app.update() while the timeline plays)
     also advances physics by rendering_dt outside the control loop -> render on/off changes results.
-  * physics_dt 1/120 with one PhysX step per control tick (substeps=1), CPU device.
+  * physics_dt follows the robot/policy (fixed base 1/120, floating base 1/200 = walking policy's
+    training rate); determinism was measured at 1/120 (docs/bmk6_reproducibility.md).
 """
 from __future__ import annotations
 
@@ -51,6 +54,13 @@ CANONICAL.update({
     "ccd": True,
     "stabilization": False,
 })
+CANONICAL_FIXED = CANONICAL                      # fixed-base G1 (render_task*.py, run_episode --base fix): 120 Hz
+CANONICAL_FLOATING = dict(CANONICAL, physics_dt=1 / 200, rendering_dt=1 / 25)  # walking G1: loco policy trained at 200 Hz
+
+
+def canonical(base: str = "fixed") -> dict:
+    """Canonical settings for a robot base mode ("fixed" | "floating"). Only dt differs."""
+    return copy.deepcopy({"fixed": CANONICAL_FIXED, "floating": CANONICAL_FLOATING}[base])
 
 _SCENE_ATTRS = {
     "enhanced_determinism": "physxScene:enableEnhancedDeterminism",
@@ -73,10 +83,13 @@ def _scene_prims(stage):
     return [p for p in stage.Traverse() if p.GetTypeName() == "PhysicsScene"]
 
 
-def scene_attributes(s: dict | None = None) -> dict:
-    """physxScene:* attribute name -> (value, Sdf type name) for the given settings (None = untouched)."""
+def scene_attributes(s: dict | None = None, set_dt: bool = True) -> dict:
+    """physxScene:* attribute name -> (value, Sdf type name) for the given settings (None = untouched).
+    set_dt=False leaves timeStepsPerSecond to the runner (SimulationContext(physics_dt=...))."""
     s = s or CANONICAL
-    out = {"physxScene:timeStepsPerSecond": (int(round(s["substeps"] / s["physics_dt"])), "UInt")}
+    out = {}
+    if set_dt and s["physics_dt"] is not None:
+        out["physxScene:timeStepsPerSecond"] = (int(round(s["substeps"] / s["physics_dt"])), "UInt")
     if s["device"] is not None:
         gpu = s["device"].startswith("cuda")
         out["physxScene:enableGPUDynamics"] = (gpu, "Bool")
@@ -91,11 +104,12 @@ def scene_attributes(s: dict | None = None) -> dict:
     return out
 
 
-def apply_physics_settings(stage, s: dict | None = None) -> list[str]:
+def apply_physics_settings(stage, s: dict | None = None, set_dt: bool = True) -> list[str]:
     """Write the settings onto every PhysicsScene prim of `stage` (current edit target).
-    Returns the scene prim paths touched. Call before physics starts (before play / initialize_physics)."""
+    Returns the scene prim paths touched. Call before physics starts (before play / initialize_physics)
+    and AFTER SimulationContext(...) is built (its constructor rewrites dt / GPU / CCD on the scene)."""
     from pxr import Sdf
-    attrs = scene_attributes(s)
+    attrs = scene_attributes(s, set_dt=set_dt)
     out = []
     for prim in _scene_prims(stage):
         if "PhysxSceneAPI" not in prim.GetAppliedSchemas():
@@ -118,14 +132,17 @@ def apply_carb_settings(s: dict | None = None) -> None:
     carb.settings.get_settings().set_bool("/physics/suppressReadback", s["device"].startswith("cuda"))
 
 
-def write_layer(path: str, s: dict | None = None, scene_path: str = "/World/PhysicsScene") -> None:
+def write_layer(path: str, s: dict | None = None, scene_path: str = "/World/PhysicsScene",
+                set_dt: bool = False) -> None:
     """Write an `over` layer carrying the scene settings, to sublayer on top of a task USD
-    (stronger than scene.usda, so put it FIRST in the task's subLayers)."""
+    (stronger than scene.usda, so put it FIRST in the task's subLayers). dt is left out by default
+    (the runner sets it per base mode); note SimulationContext's constructor overwrites some scene
+    attributes, so a runner using it should call apply_physics_settings() rather than rely on the layer."""
     from pxr import Sdf, Usd
     s = s or CANONICAL
     st = Usd.Stage.CreateNew(path)
     st.DefinePrim(scene_path, "PhysicsScene")      # typed so apply_physics_settings finds it ...
-    apply_physics_settings(st, s)
+    apply_physics_settings(st, s, set_dt=set_dt)
     lyr = st.GetRootLayer()
     p = Sdf.Path(scene_path)
     while p != Sdf.Path.absoluteRootPath:          # ... then turn it and its parents into pure overs

@@ -30,7 +30,6 @@ over "World"
         custom bool physxScene:enableGPUDynamics = 0
         custom bool physxScene:enableStabilization = 0
         custom token physxScene:solverType = "TGS"
-        custom uint physxScene:timeStepsPerSecond = 120
     }
 }
 
