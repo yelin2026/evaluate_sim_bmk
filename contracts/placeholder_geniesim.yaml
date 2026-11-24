@@ -101,7 +101,10 @@ categories:
           door: {joint_index: 0, open_deg: 75}
           handle: {}
           cavity: {derive: world_box, lo: [-3.582, -2.856, 0.871], hi: [-3.277, -2.546, 1.067]}
-          door_swing: {derive: door_swing, front: -x}
+          # 不标 door_swing（只按接触判 blocked_by_robot）：门在台面上扫（z 0.85–1.09 m），地面投影的扫门区域 + 底盘外接圆
+          # 表达不了。2026-11-24 量 G2_omnipicker robot_fix.usda 碰撞体：底盘 x ±0.30 / y ±0.25 m、轮子 z 0–0.14 m，
+          # 门高度上躯干最前 x +0.23 m；站位（底座离门正面 0.61 m）下门开到 85–90° 还差约 3 cm 碰到躯干，
+          # 而按地面区域判（门宽缺省 0.46 m、半径 0.35 m）π0.5 两回合门一点没开也被标了挡门（BMK7 报）
   fridge:
     instances:
       # 替身：Genie Sim open_the_door 任务里的房间门（单旋转关节，ADER 用弧度 PushPull 判）。
