@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .spec import ROOT
+ROOT = Path(__file__).resolve().parents[1]   # 不经 bmk.spec：宿主机 python 没有 jsonschema 也能用（BMK3 生成变体时调用）
 
 SURFACES_PATH = ROOT / "specs/kosmo/surfaces.json"
 
