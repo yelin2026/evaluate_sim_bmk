@@ -469,3 +469,20 @@ def test_k03_cart_rammed_into_counter():
 def test_k03_not_at_counter():
     r = score("K03", CART_BIND, k03_states(n_in=0, cart_end=(-4.15, 2.0, 0.413), duration=12.0))
     assert "cart_not_at_counter" in r["penalties"] and not r["partial"]["cart_at_counter"]
+
+
+def test_k01_door_swing_uses_closed_door_box():
+    """门开到 50°（没开够）时包围盒把门板包进去、正面外移 30 cm；站在 L0 操作位（0.87 m）的机器人碰过门，
+    不能因为包围盒变大就被判“挡门”。"""
+    def grow(states):
+        out = []
+        for s in states:
+            door = s.joints["Microwave.door"]
+            o = s.objects["Microwave"]
+            ext = 0.30 * min(1.0, door / 50.0)
+            box = AABB((o.aabb.lo[0] - ext, o.aabb.lo[1], o.aabb.lo[2]), o.aabb.hi)
+            s.objects["Microwave"] = ObjState(o.pos, box, o.quat)
+            out.append(s)
+        return out
+    r = score("K01", MW_BIND, grow(k01_states(peak=50.0)))
+    assert not r["success"] and "blocked_by_robot" not in r["penalties"]

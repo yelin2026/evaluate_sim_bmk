@@ -144,8 +144,11 @@ def robot_in_polygons(ctx: EvalContext, polygons: Sequence, radius_m: float = 0.
 def in_door_swing(ctx: EvalContext, obj: str, front: Sequence, radius_m: float = 0.10,
                   width_m: Optional[float] = None) -> bool:
     """骨盆进了门扫过的区域：从设备正面（front 方向的包围盒面）向外、深度 = 门宽，横向覆盖整个正面。
-    front 是世界系水平单位向量（layout 的门朝向）；门宽缺省取设备在横向的宽度。"""
-    _, o = _o(ctx, obj)
+    front 是世界系水平单位向量（layout 的门朝向）；门宽缺省取设备在横向的宽度。
+    用回合开始时（门关着）的包围盒：门开了以后包围盒会把门板包进去、正面往外长（G1 录像里门到 85° 时前沿外移 34 cm），
+    用实时包围盒的话扫过区会跟着往外移，把站在正常操作位的机器人也包进去（BMK7 在 G2 上看到的 ART.HINGE.OPEN 误报就是这样）。"""
+    oid, _ = _o(ctx, obj)
+    o = (ctx.initial or ctx.now).objects.get(oid) or ctx.now.objects[oid]
     fx, fy = (float(v) for v in front)
     n = math.hypot(fx, fy) or 1.0
     fx, fy = fx / n, fy / n
