@@ -79,7 +79,15 @@ class G1Api:
         self.stage = stage
         self.robot_prim_path = robot_root
         self.robot = robot                                   # initialized SingleArticulation of the robot
-        self._robot_art = _RobotArticulation(robot, SingleRigidPrim(f"{robot_root}/pelvis"))
+        from pxr import UsdPhysics
+        if stage.GetPrimAtPath(f"{robot_root}/pelvis").HasAPI(UsdPhysics.ArticulationRootAPI):
+            # floating base: the pelvis is the articulation root link. The tensor API has no standalone rigid body
+            # for it, and even a failed SingleRigidPrim attempt invalidates the physics view, so do not try;
+            # the articulation root pose / velocity are the pelvis pose / velocity.
+            pelvis = robot
+        else:
+            pelvis = SingleRigidPrim(f"{robot_root}/pelvis")
+        self._robot_art = _RobotArticulation(robot, pelvis)
         self._pose_paths: Dict[str, str] = {}
         self._ticks: Dict[str, Callable] = {}
         self.articulat_objects: Dict[str, object] = {}

@@ -19,6 +19,10 @@ Policy protocol (websocket, msgpack; one request per control decision):
             "truth": {...} (only with --truth: object / hand poses; for reference solutions, never for a model)}
   action = {"joint_names": [...], "q": [[...], ...]}   absolute position targets, one row per control step
            optional "done": true
+           optional "base_vel": [vx, vy, wz] or one such row per control step (body frame, m/s and rad/s;
+           only with --base floating; rows without "q" hold the arms). See tools/g1/README_loco.md.
+With --base floating the robot is the floating-base Dex1 G1 and the legs / waist belong to the walking policy
+(tools/g1/loco.py, 50 Hz policy on 200 Hz physics); leg and waist entries in "q" are ignored, arms work as before.
 With --policy none the robot holds its initial pose (the "robot does nothing" failure case).
 
 Hook configuration is the usual BMK_* environment (BMK_SPEC, BMK_BINDINGS, BMK_SELFTEST, BMK_OUT, ...);
@@ -40,21 +44,34 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True, help="open_microwave | move_thermos_to_table | cart_drinks_to_cart")
 ap.add_argument("--level", default="L0", help="layout level L0..L4 (tasks/<task>/<level>.usda)")
 ap.add_argument("--kosmo", default="/geniesim_assets/background/kosmo_appliances")
-ap.add_argument("--robot-usd", default="/geniesim_assets/robot/unitree_g1/g1-29dof-dex1-base-fix-usd/g1_29dof_with_dex1_base_fix1.usd")
+ap.add_argument("--robot-usd", default="", help="default: Dex1 base-fix USD, or the floating Dex1 USD with --base floating")
+ap.add_argument("--base", default="fixed", choices=["fixed", "floating"], help="floating = walking G1 (needs --loco)")
+ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy.npz",
+                help="walking policy weights (.npz exported from Unitree's whole-body policy.onnx), used with --base floating")
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
 ap.add_argument("--max-s", type=float, default=40.0, help="episode limit in simulated seconds")
-ap.add_argument("--physics-hz", type=float, default=120.0)
-ap.add_argument("--control-hz", type=float, default=30.0)
+ap.add_argument("--physics-hz", type=float, default=None, help="default 120 (fixed) / 200 (floating, the walking policy's rate)")
+ap.add_argument("--control-hz", type=float, default=None, help="default 30 (fixed) / 25 (floating: 200 Hz / 8)")
 ap.add_argument("--settle-s", type=float, default=0.5, help="physics settling before the episode clock starts")
 ap.add_argument("--grip-open", default="lower", help="which finger-joint limit is open (upper|lower); Dex1: lower (probe 2026-11-24: lower 0.12 m apart, upper 0.045 m)")
 ap.add_argument("--cams", default="", help="comma list of cameras sent to the policy (head)")
 ap.add_argument("--truth", action="store_true", help="send ground truth in obs (reference solutions only)")
 ap.add_argument("--video", default="", help="directory: save third-person + head frames (png) for an mp4")
 ap.add_argument("--video-fps", type=float, default=15.0)
+ap.add_argument("--physics-settings", default="canonical", choices=["canonical", "scene"],
+                help="canonical = bmk.sim_settings.CANONICAL (BMK 6; physics_dt from --physics-hz); scene = as the USD says")
+ap.add_argument("--manifest", default=str(Path(__file__).resolve().parents[2] / "configs/bmk_manifest.json"),
+                help="BMK 6 asset manifest checked before the stage loads (mismatch is recorded in result.json); none = skip")
 ap.add_argument("--probe-gripper", action="store_true", help="print finger gap at both joint limits and exit")
 ap.add_argument("--init-pose", default="", help='JSON {joint: deg} overriding the task file\'s init_joint_positions_deg, '
                 '"arms_down" = both arms hanging at the sides')
 args = ap.parse_args()
+FLOATING = args.base == "floating"
+args.robot_usd = args.robot_usd or (
+    "/geniesim_assets/robot/unitree_g1/g1-29dof_wholebody_dex1/g1_29dof_with_dex1_rev_1_0.usd" if FLOATING else
+    "/geniesim_assets/robot/unitree_g1/g1-29dof-dex1-base-fix-usd/g1_29dof_with_dex1_base_fix1.usd")
+args.physics_hz = args.physics_hz or (200.0 if FLOATING else 120.0)
+args.control_hz = args.control_hz or (25.0 if FLOATING else 30.0)
 ARMS_DOWN = {f"{s}_{j}": v * (1 if s == "left" else -1 if j in ("shoulder_roll_joint",) else 1)
              for s in ("left", "right") for j, v in (("shoulder_pitch_joint", 0.0), ("shoulder_roll_joint", 12.0),
                                                      ("shoulder_yaw_joint", 0.0), ("elbow_joint", 0.0),
@@ -77,6 +94,13 @@ from isaacsim import SimulationApp  # noqa: E402
 
 need_render = bool(args.video or args.cams)
 app = SimulationApp({"headless": True, "renderer": "RayTracedLighting", "width": 640, "height": 480})
+from bmk import sim_settings  # noqa: E402
+SIM_SETTINGS = None
+if args.physics_settings == "canonical":
+    # BMK 6 canonical PhysX settings; dt follows the runner (200 Hz with --base floating: the walking policy's rate)
+    SIM_SETTINGS = dict(sim_settings.canonical(args.base), physics_dt=1.0 / args.physics_hz,
+                        rendering_dt=1.0 / args.control_hz)   # same dt as canonical(base) unless --physics-hz says otherwise
+    sim_settings.apply_carb_settings(SIM_SETTINGS)
 
 import numpy as np  # noqa: E402
 import omni.usd  # noqa: E402
@@ -95,6 +119,14 @@ def log(msg):
 usd = Path(args.kosmo) / "tasks" / args.task / f"{args.level}.usda"
 if not usd.exists():
     sys.exit(f"no task scene {usd}")
+manifest_report = None
+if args.manifest != "none" and Path(args.manifest).exists():
+    from bmk import manifest as bmk_manifest
+    assets_root = str(Path(args.kosmo).parents[1])         # .../geniesim_assets
+    rel = os.path.relpath(str(usd), assets_root)
+    ok_m, rep_m = bmk_manifest.verify(args.manifest, assets_root, tasks=[rel])
+    manifest_report = {"ok": ok_m, "task": rel, **{k: v for k, v in rep_m.items() if v}}
+    log(f"manifest {args.manifest}: ok={ok_m} " + ("" if ok_m else json.dumps(rep_m, ensure_ascii=False)[:300]))
 omni.usd.get_context().open_stage(str(usd))
 for _ in range(10):
     app.update()
@@ -121,12 +153,18 @@ for root in (ROBOT_ROOT, OBJECTS_ROOT):
             if not prim.HasAPI(PhysxSchema.PhysxContactReportAPI):
                 PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(0.0)
             n_contact += 1
+if FLOATING:
+    from tools.g1 import loco as loco_mod
+    FOOT_PRIMS = loco_mod.configure_usd(stage, ROBOT_ROOT)
+    log(f"foot friction material (1.0 / 1.0, combine max) bound to {FOOT_PRIMS} only")
 log(f"scene {usd} (layout {layer_data.get('layout_json', '')[:80]}), contact reports on {n_contact} bodies")
 
 # ---------------------------------------------------------------- physics
 dt = 1.0 / args.physics_hz
 per_ctrl = max(1, int(round(args.physics_hz / args.control_hz)))
 sim = SimulationContext(physics_dt=dt, rendering_dt=dt * per_ctrl, stage_units_in_meters=1.0)
+if SIM_SETTINGS is not None:
+    log(f"physics settings (BMK 6 canonical, dt 1/{args.physics_hz:g}) on {sim_settings.apply_physics_settings(stage, SIM_SETTINGS)}")
 sim.initialize_physics()
 sim.play()
 robot = SingleArticulation(ROBOT_ROOT)
@@ -150,14 +188,66 @@ for n, deg in init_deg.items():
 for side in ("left", "right"):
     for j in FINGER_JOINTS[side]:
         q0[idx[j]] = finger_open_value(j)
+loco, loco_every, ctrl = None, 0, {"target": None, "base_vel": np.zeros(3)}
+LOCO_DEBUG, LOCO_OFF = os.environ.get("LOCO_DEBUG") == "1", os.environ.get("LOCO_OFF") == "1"
+LOCO_WARMUP_S = 0.3          # first 0.3 s of the settle phase: feet land under PD before the policy takes over
+if FLOATING:
+    from tools.g1 import loco as loco_mod
+    gains = loco_mod.configure_gains(robot)
+    loco = loco_mod.G1Loco(args.loco, names)
+    loco_every = int(round(loco_mod.POLICY_DT * args.physics_hz))
+    if abs(1.0 / args.physics_hz - loco_mod.PHYSICS_DT) > 1e-9:
+        log(f"WARNING: the walking policy was trained at {1 / loco_mod.PHYSICS_DT:.0f} Hz physics, not {args.physics_hz}")
+    for n in loco_mod.LEGS + loco_mod.WAIST:
+        q0[idx[n]] = loco.default[idx[n]]
+    for n in loco_mod.ARMS:      # arms the task file does not set start at the policy's default pose
+        if n not in init_deg:
+            q0[idx[n]] = loco.default[idx[n]]
+    p_start, r_start = robot.get_world_pose()
+    robot.set_world_pose(position=np.array([p_start[0], p_start[1], loco_mod.ROOT_Z]), orientation=r_start)
+    log(f"floating base: walking policy {args.loco}, every {loco_every} physics steps; "
+        f"gains hip_pitch {gains['left_hip_pitch_joint']}, ankle {gains['left_ankle_pitch_joint']}")
 robot.set_joint_positions(q0)
 robot.apply_action(ArticulationAction(joint_positions=q0))
+ctrl["target"] = q0.copy()
+if FLOATING:                 # spawn at rest: residual velocities (seen 19.7 rad/s on a wrist) made the robot stumble
+    robot.set_joint_velocities(np.zeros(len(names)))
+    robot.set_linear_velocity(np.zeros(3))
+    robot.set_angular_velocity(np.zeros(3))
 
 sim_time = 0.0
+n_physics = 0
+
+
+def loco_tick():
+    """One walking-policy step: legs / waist from the policy, arms from the current control target."""
+    target = ctrl["target"]
+    pos, quat = robot.get_world_pose()
+    if LOCO_DEBUG and n_physics % (5 * loco_every) == 0:
+        qn, dqn = robot.get_joint_positions(), robot.get_joint_velocities()
+        g = loco_mod.quat_rotate_inverse(np.asarray(quat, dtype=float), [0, 0, -1.0])
+        log(f"[loco] t={n_physics / args.physics_hz:6.2f} z={float(pos[2]):.3f} tilt={math.degrees(math.acos(min(1, -g[2]))):5.1f} "
+            f"max|dq|={np.abs(dqn).max():7.2f} ({names[int(np.abs(dqn).argmax())]}) max|raw|={np.abs(loco.raw).max():6.2f} "
+            f"legs={np.round(qn[loco.i_leg], 2).tolist()}")
+    warmup = n_physics < LOCO_WARMUP_S * args.physics_hz
+    if LOCO_OFF or warmup:   # landing (and debug): no policy, legs PD-held at the default pose
+        target[loco.i_leg], target[loco.i_waist] = loco.default_leg, 0.0
+        robot.apply_action(ArticulationAction(joint_positions=target))
+        loco.reset()         # the policy starts with a fresh history once the feet are down
+        return
+    leg, waist = loco.step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
+                           robot.get_joint_positions(), robot.get_joint_velocities(), ctrl["base_vel"],
+                           target[loco.i_arm])
+    target[loco.i_leg] = leg
+    target[loco.i_waist] = waist
+    robot.apply_action(ArticulationAction(joint_positions=target))
 
 
 def physics_step(api=None):
-    global sim_time
+    global sim_time, n_physics
+    if loco is not None and n_physics % loco_every == 0:
+        loco_tick()
+    n_physics += 1
     sim.step(render=False)
     sim_time += dt
     if api is not None:
@@ -222,20 +312,24 @@ if need_render:
     if stage.GetPrimAtPath(head).IsValid():
         cams["head"] = head
     if args.video:
-        # third-person view: 1.6 m behind-left of the robot, looking at a point 0.8 m in front of it
-        from isaacsim.core.utils.xforms import get_world_pose
-        p, qw = get_world_pose(f"{ROBOT_ROOT}/pelvis")
-        yaw = 2 * math.atan2(float(qw[3]), float(qw[0]))
-        fwd = np.array([math.cos(yaw), math.sin(yaw), 0.0])
-        left = np.array([-fwd[1], fwd[0], 0.0])
-        eye = np.asarray(p) - 1.3 * fwd + 0.9 * left + np.array([0, 0, 0.9])
-        tgt = np.asarray(p) + 0.8 * fwd + np.array([0, 0, 0.1])
         cam = UsdGeom.Camera.Define(stage, "/World/EvalCams/third")
         cam.CreateFocalLengthAttr(16.0)
         cam.CreateHorizontalApertureAttr(20.955)
         cam.CreateClippingRangeAttr(Gf.Vec2f(0.02, 200))
-        m = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0, 0, 1)).GetInverse()
-        UsdGeom.Xformable(cam.GetPrim()).AddTransformOp().Set(m)
+        third_op = UsdGeom.Xformable(cam.GetPrim()).AddTransformOp()
+
+        def place_third_cam():
+            """1.6 m behind-left of the robot, looking at a point 0.8 m in front of it (follows a walking robot)."""
+            from isaacsim.core.utils.xforms import get_world_pose
+            p, qw = get_world_pose(f"{ROBOT_ROOT}/pelvis")
+            yaw = 2 * math.atan2(float(qw[3]), float(qw[0]))
+            fwd = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+            left = np.array([-fwd[1], fwd[0], 0.0])
+            eye = np.asarray(p) - 1.3 * fwd + 0.9 * left + np.array([0, 0, 0.9])
+            tgt = np.asarray(p) + 0.8 * fwd + np.array([0, 0, 0.1])
+            third_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0, 0, 1)).GetInverse())
+
+        place_third_cam()
         cams["third"] = "/World/EvalCams/third"
     for name, path in cams.items():
         rp = rep.create.render_product(path, (640, 480))
@@ -249,9 +343,19 @@ def render_frames():
     """Render without stepping physics, return {cam: HxWx3 uint8}."""
     import omni.replicator.core as rep
     t_before = sim.current_time
-    sim.pause()                      # with the timeline playing, a render update also steps physics behind the hook
-    rep.orchestrator.step(rt_subframes=1, pause_timeline=False)
-    sim.play()
+    if FLOATING and "third" in annots:
+        place_third_cam()
+    # Render without stepping physics. pause -> rep.orchestrator.step -> play advanced physics by one rendering_dt
+    # behind the hook; SimulationContext.render() steps nothing but left the replicator annotators empty in the
+    # BMK5 3-camera check. With playSimulations off, orchestrator.step(delta_time=0) renders fresh frames and
+    # steps 0 physics (BMK5 measurement, tools/g1/interface_check.py --render-mode, 2026-11-24).
+    import carb
+    st = carb.settings.get_settings()
+    st.set_bool("/app/player/playSimulations", False)
+    try:
+        rep.orchestrator.step(rt_subframes=1, delta_time=0.0, pause_timeline=False)
+    finally:
+        st.set_bool("/app/player/playSimulations", True)
     if abs(sim.current_time - t_before) > 1e-9:
         log(f"WARNING: rendering advanced physics time {t_before:.4f} -> {sim.current_time:.4f}")
     out = {}
@@ -307,7 +411,7 @@ def observe(step, frames):
 video_dir = Path(args.video) if args.video else None
 frame_log = []
 vid_every = max(1, int(round(args.control_hz / args.video_fps)))
-target = robot.get_joint_positions().copy()
+target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
@@ -335,8 +439,22 @@ try:
                         if n in idx:
                             row[idx[n]] = float(v)
                     rows.append(row)
-        for row in rows:
+            bv = act.get("base_vel")
+            if bv is not None and FLOATING:
+                bv = np.atleast_2d(np.asarray(bv, dtype=float))
+                if not act.get("q"):
+                    rows = [target.copy() for _ in range(len(bv))]
+                bv_rows = [bv[min(k, len(bv) - 1)] for k in range(len(rows))]
+            else:
+                bv_rows = [ctrl["base_vel"]] * len(rows)
+        else:
+            bv_rows = [ctrl["base_vel"]]
+        for row, bvel in zip(rows, bv_rows):
             target = row
+            if FLOATING:             # legs / waist stay with the walking policy
+                target[loco.i_leg] = ctrl["target"][loco.i_leg]
+                target[loco.i_waist] = ctrl["target"][loco.i_waist]
+                ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
             robot.apply_action(ArticulationAction(joint_positions=target))
             for _ in range(per_ctrl):
                 physics_step(api)
@@ -359,7 +477,10 @@ finally:
     res["runner"] = {"task": args.task, "level": args.level, "robot_usd": args.robot_usd, "policy": args.policy,
                      "end": end_reason, "control_steps": step, "sim_s": round(sim_time, 3),
                      "wall_s": round(time.time() - t_wall, 1), "physics_hz": args.physics_hz,
-                     "control_hz": args.control_hz, "video": str(video_dir) if video_dir else None}
+                     "control_hz": args.control_hz, "video": str(video_dir) if video_dir else None,
+                     "base": args.base, "loco": args.loco if FLOATING else None,
+                     "foot_material_prims": FOOT_PRIMS if FLOATING else None,
+                     "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report}
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     if video_dir:
         (video_dir / "frames.json").write_text(json.dumps({"t": frame_log, "fps": args.video_fps}), encoding="utf-8")
