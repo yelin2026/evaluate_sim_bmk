@@ -92,7 +92,7 @@
   - Isaac Sim 版本（`/isaac-sim/VERSION`）；
   - 容器镜像名@镜像 id；
   - 代码 commit。
-- 当前快照 `configs/bmk_manifest.json`：18 个任务 USD（3 个顶层 + 15 个 layout），98 个文件，659.8 MB。
+- 当前快照 `configs/bmk_manifest.json`：18 个任务 USD（3 个顶层 + 15 个 layout），99 个文件，659.8 MB。
 - 校验：`tools/bmk6/manifest.sh verify [--task <相对路径>]`，在宿主机上用普通 python3 运行，退出码 0 表示一致。也可以在代码里调用 `bmk.manifest.verify(...)`。
   - 哈希按 (路径, 大小, mtime) 缓存。整套校验首次约 1 s，因为盘快。
   - 资产缺失或内容改变、Isaac 版本或镜像变化都算失败。代码 commit 不同只报告，不算失败，因为每条评测结果都应该记录自己的 commit。
