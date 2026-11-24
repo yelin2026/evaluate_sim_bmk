@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# 在 P110 的 geniesim4 容器里跑（由 tools/kosmo/p110_a2a_batch.sh 用 ctr 启动）：Opus 5.5 + genie_sim 自带 Agent2Act 跑一个 G2 kosmo 回合。
+#   p110_a2a_episode.sh <genie_sim 任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 端口> <夹爪 maxForce> <截止时间 epoch>
+# 规划器请求发到宿主机 127.0.0.1:18996 的本机桥（tools/claude_messages_bridge.py，容器与宿主机共用网络）。
+# 输出 $OUT/<任务>/：hook/（判定钩子：result.json、states.jsonl、frames.json…）、video/（三路录像）、
+#   geniesim/（genie_sim 自带检查）、agent2act.jsonl + agent2act.trace/（Agent2Act 决策记录）、server.log、sim.log、sim_rc、ik_events.jsonl
+set -uo pipefail
+TASK=$1; SPEC=$2; BIND_FILE=$3; PORT=$4; GF=$5; DEADLINE=$6
+export PATH=$HOME/.local/bin:$PATH
+W=$OUT/$TASK
+mkdir -p "$W"
+date +%s > "$W/start_epoch"
+cd /workspace/source/agent2act
+PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config "$CODE/configs/agent2act/g2_opus55.json" --port "$PORT" \
+  --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
+A2A=$!
+for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null && break; sleep 1; done
+if ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
+  echo "Agent2Act 没在 $PORT 上监听" > "$W/preflight_failed"; tail -20 "$W/server.log" >> "$W/preflight_failed"; kill $A2A 2>/dev/null; exit 3
+fi
+LEFT=$(( DEADLINE - $(date +%s) ))
+[ $LEFT -gt 600 ] || { echo "离截止不到 10 分钟，不开跑" > "$W/preflight_failed"; kill $A2A; exit 4; }
+cd /workspace
+export GENIESIM_PY_CMD="$CODE/tools/bmk_python"
+BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" \
+  timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" -- \
+  --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF" \
+  --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim" \
+  --benchmark.pause_physics_during_inference=true --app.headless=true > "$W/sim.log" 2>&1
+echo $? > "$W/sim_rc"
+date +%s > "$W/end_epoch"
+kill $A2A 2>/dev/null
+exit 0

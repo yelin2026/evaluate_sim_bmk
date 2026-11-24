@@ -1,0 +1,1179 @@
+[
+ {
+  "task": "g2op_manip_kosmo_open_microwave_l0",
+  "kosmo_task": "open_microwave",
+  "layout": "L0",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L0",
+    "mw_front": [
+     -1.0,
+     -0.0
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.25,
+   -2.745,
+   0.0
+  ],
+  "note": "水吧台原位（扫描时的位置）"
+ },
+ {
+  "task": "g2op_manip_kosmo_open_microwave_l1",
+  "kosmo_task": "open_microwave",
+  "layout": "L1",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L1",
+    "mw_front": [
+     0.0,
+     1.0
+    ],
+    "support": "T11",
+    "furniture": [
+     [
+      [
+       -4.71,
+       -8.03
+      ],
+      [
+       -4.41,
+       -8.03
+      ],
+      [
+       -3.97,
+       -7.97
+      ],
+      [
+       -3.95,
+       -7.77
+      ],
+      [
+       -3.95,
+       -7.13
+      ],
+      [
+       -3.97,
+       -6.81
+      ],
+      [
+       -4.17,
+       -6.75
+      ],
+      [
+       -4.47,
+       -6.73
+      ],
+      [
+       -4.55,
+       -6.73
+      ],
+      [
+       -4.59,
+       -6.77
+      ],
+      [
+       -4.63,
+       -6.85
+      ],
+      [
+       -4.71,
+       -8.01
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.28,
+   -6.177,
+   -90.0
+  ],
+  "note": "沿墙卡座右桌 T11，门朝通道"
+ },
+ {
+  "task": "g2op_manip_kosmo_open_microwave_l2",
+  "kosmo_task": "open_microwave",
+  "layout": "L2",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L2",
+    "mw_front": [
+     0.0,
+     1.0
+    ],
+    "support": "T10",
+    "furniture": [
+     [
+      [
+       -6.79,
+       -7.71
+      ],
+      [
+       -6.75,
+       -8.01
+      ],
+      [
+       -6.15,
+       -8.01
+      ],
+      [
+       -6.11,
+       -7.85
+      ],
+      [
+       -6.09,
+       -7.33
+      ],
+      [
+       -6.09,
+       -6.67
+      ],
+      [
+       -6.11,
+       -6.65
+      ],
+      [
+       -6.13,
+       -6.63
+      ],
+      [
+       -6.79,
+       -6.63
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -6.4,
+   -6.177,
+   -90.0
+  ],
+  "note": "沿墙卡座中桌 T10，门朝通道"
+ },
+ {
+  "task": "g2op_manip_kosmo_open_microwave_l3",
+  "kosmo_task": "open_microwave",
+  "layout": "L3",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L3",
+    "mw_front": [
+     1.0,
+     -0.0
+    ],
+    "support": "T08",
+    "furniture": [
+     [
+      [
+       -9.13,
+       2.53
+      ],
+      [
+       -9.11,
+       2.31
+      ],
+      [
+       -9.09,
+       2.27
+      ],
+      [
+       -8.99,
+       2.25
+      ],
+      [
+       -8.23,
+       2.23
+      ],
+      [
+       -7.99,
+       2.23
+      ],
+      [
+       -7.81,
+       2.25
+      ],
+      [
+       -7.81,
+       2.89
+      ],
+      [
+       -8.29,
+       2.93
+      ],
+      [
+       -8.57,
+       2.95
+      ],
+      [
+       -8.99,
+       2.97
+      ],
+      [
+       -9.05,
+       2.97
+      ],
+      [
+       -9.09,
+       2.93
+      ],
+      [
+       -9.13,
+       2.55
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -7.277,
+   2.45,
+   180.0
+  ],
+  "note": "独立卡座桌 T08，门朝 +X"
+ },
+ {
+  "task": "g2op_manip_kosmo_open_microwave_l4",
+  "kosmo_task": "open_microwave",
+  "layout": "L4",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L4",
+    "mw_front": [
+     1.0,
+     -0.0
+    ],
+    "support": "T07",
+    "furniture": [
+     [
+      [
+       -9.25,
+       -2.63
+      ],
+      [
+       -9.21,
+       -2.67
+      ],
+      [
+       -9.13,
+       -2.69
+      ],
+      [
+       -8.51,
+       -2.71
+      ],
+      [
+       -7.87,
+       -2.71
+      ],
+      [
+       -7.85,
+       -2.67
+      ],
+      [
+       -7.85,
+       -2.05
+      ],
+      [
+       -7.89,
+       -2.01
+      ],
+      [
+       -8.57,
+       -1.99
+      ],
+      [
+       -9.15,
+       -1.99
+      ],
+      [
+       -9.19,
+       -2.01
+      ],
+      [
+       -9.23,
+       -2.07
+      ],
+      [
+       -9.25,
+       -2.59
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -7.277,
+   -2.2,
+   180.0
+  ],
+  "note": "独立卡座桌 T07，门朝 +X"
+ },
+ {
+  "task": "g2op_manip_kosmo_move_thermos_l0",
+  "kosmo_task": "move_thermos_to_table",
+  "layout": "L0",
+  "spec": "specs/tasks/K02.yaml",
+  "bindings": {
+   "thermos": "KettleFrontLeft",
+   "goal_table": "island_wing",
+   "geo": {
+    "layout": "L0",
+    "goal_table": "island_wing",
+    "goal_polygon": [
+     [
+      -5.2,
+      -3.3495999999999997
+     ],
+     [
+      -4.66,
+      -3.3495999999999997
+     ],
+     [
+      -4.66,
+      -2.7496
+     ],
+     [
+      -5.2,
+      -2.7496
+     ]
+    ],
+    "goal_top_z": 1.092,
+    "goal_xy": [
+     -4.85,
+     -3.0496
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ],
+     [
+      [
+       -6.143,
+       -3.715
+      ],
+      [
+       -4.646,
+       -3.715
+      ],
+      [
+       -4.646,
+       -2.065
+      ],
+      [
+       -6.143,
+       -2.065
+      ]
+     ]
+    ],
+    "g1_goal_table": "T11"
+   }
+  },
+  "robot": [
+   -4.25,
+   -3.05,
+   0.0
+  ],
+  "instruction": "Pick up the thermos from the counter and put it on the island counter behind you.",
+  "note": "前排左侧保温杯 → 沿墙卡座右桌 T11；G2 版目标改为 island_wing（原卡座桌 T11 够不着）"
+ },
+ {
+  "task": "g2op_manip_kosmo_move_thermos_l1",
+  "kosmo_task": "move_thermos_to_table",
+  "layout": "L1",
+  "spec": "specs/tasks/K02.yaml",
+  "bindings": {
+   "thermos": "KettleFrontRight",
+   "goal_table": "island_wing",
+   "geo": {
+    "layout": "L1",
+    "goal_table": "island_wing",
+    "goal_polygon": [
+     [
+      -5.2,
+      -3.485
+     ],
+     [
+      -4.66,
+      -3.485
+     ],
+     [
+      -4.66,
+      -2.8850000000000002
+     ],
+     [
+      -5.2,
+      -2.8850000000000002
+     ]
+    ],
+    "goal_top_z": 1.092,
+    "goal_xy": [
+     -4.85,
+     -3.185
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ],
+     [
+      [
+       -6.143,
+       -3.715
+      ],
+      [
+       -4.646,
+       -3.715
+      ],
+      [
+       -4.646,
+       -2.065
+      ],
+      [
+       -6.143,
+       -2.065
+      ]
+     ]
+    ],
+    "g1_goal_table": "T10"
+   }
+  },
+  "robot": [
+   -4.25,
+   -3.185,
+   0.0
+  ],
+  "instruction": "Pick up the thermos from the counter and put it on the island counter behind you.",
+  "note": "前排右侧保温杯 → 沿墙卡座中桌 T10；G2 版目标改为 island_wing（原卡座桌 T10 够不着）"
+ },
+ {
+  "task": "g2op_manip_kosmo_move_thermos_l2",
+  "kosmo_task": "move_thermos_to_table",
+  "layout": "L2",
+  "spec": "specs/tasks/K02.yaml",
+  "bindings": {
+   "thermos": "KettleRearLeft",
+   "goal_table": "island_wing",
+   "geo": {
+    "layout": "L2",
+    "goal_table": "island_wing",
+    "goal_polygon": [
+     [
+      -5.2,
+      -2.5569999999999995
+     ],
+     [
+      -4.66,
+      -2.5569999999999995
+     ],
+     [
+      -4.66,
+      -2.075
+     ],
+     [
+      -5.2,
+      -2.075
+     ]
+    ],
+    "goal_top_z": 1.092,
+    "goal_xy": [
+     -4.85,
+     -2.2569999999999997
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ],
+     [
+      [
+       -6.143,
+       -3.715
+      ],
+      [
+       -4.646,
+       -3.715
+      ],
+      [
+       -4.646,
+       -2.065
+      ],
+      [
+       -6.143,
+       -2.065
+      ]
+     ]
+    ],
+    "g1_goal_table": "T09"
+   }
+  },
+  "robot": [
+   -4.25,
+   -2.257,
+   0.0
+  ],
+  "instruction": "Pick up the thermos from the counter and put it on the island counter behind you.",
+  "note": "后排左侧保温杯挪到水吧台微波炉左侧 → 沿墙卡座左桌 T09；G2 版目标改为 island_wing（原卡座桌 T09 够不着）"
+ },
+ {
+  "task": "g2op_manip_kosmo_move_thermos_l3",
+  "kosmo_task": "move_thermos_to_table",
+  "layout": "L3",
+  "spec": "specs/tasks/K02.yaml",
+  "bindings": {
+   "thermos": "KettleRearRight",
+   "goal_table": "wall_counter_right",
+   "geo": {
+    "layout": "L3",
+    "goal_table": "wall_counter_right",
+    "goal_polygon": [
+     [
+      -3.8,
+      -1.45
+     ],
+     [
+      -3.55,
+      -1.45
+     ],
+     [
+      -3.55,
+      -1.1500000000000001
+     ],
+     [
+      -3.8,
+      -1.1500000000000001
+     ]
+    ],
+    "goal_top_z": 0.836,
+    "goal_xy": [
+     -3.675,
+     -1.3
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ],
+    "g1_goal_table": "T07"
+   }
+  },
+  "robot": [
+   -4.25,
+   -0.95,
+   0.0
+  ],
+  "instruction": "Pick up the thermos and put it on the counter about half a meter to your right.",
+  "note": "后排右侧保温杯挪到水吧台中段 → 独立卡座桌 T07；G2 版目标改为 wall_counter_right（原卡座桌 T07 够不着）"
+ },
+ {
+  "task": "g2op_manip_kosmo_move_thermos_l4",
+  "kosmo_task": "move_thermos_to_table",
+  "layout": "L4",
+  "spec": "specs/tasks/K02.yaml",
+  "bindings": {
+   "thermos": "KettleFrontLeft",
+   "goal_table": "wall_counter_right",
+   "geo": {
+    "layout": "L4",
+    "goal_table": "wall_counter_right",
+    "goal_polygon": [
+     [
+      -3.8,
+      -0.35
+     ],
+     [
+      -3.55,
+      -0.35
+     ],
+     [
+      -3.55,
+      -0.05000000000000002
+     ],
+     [
+      -3.8,
+      -0.05000000000000002
+     ]
+    ],
+    "goal_top_z": 0.836,
+    "goal_xy": [
+     -3.675,
+     -0.2
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ],
+    "g1_goal_table": "T08"
+   }
+  },
+  "robot": [
+   -4.25,
+   0.363,
+   0.0
+  ],
+  "instruction": "Pick up the thermos and put it on the counter about half a meter to your right.",
+  "note": "保温杯挪到水吧台中段 → 独立卡座桌 T08；G2 版目标改为 wall_counter_right（原卡座桌 T08 够不着）"
+ },
+ {
+  "task": "g2op_manip_kosmo_cart_drinks_l0",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L0",
+  "spec": "specs/tasks/K03.yaml",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "GrapeJuice",
+   "d2": "OrangeJuice",
+   "d3": "Cola",
+   "geo": {
+    "layout": "L0",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.7,
+     -0.44
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.249,
+   -0.34,
+   0.0
+  ],
+  "cart": [
+   -4.069,
+   -1.15,
+   0.413,
+   90.0
+  ],
+  "instruction": "Put the grape juice, the orange juice and the cola from the counter into the shopping cart one by one.",
+  "note": "水吧台中段（首版）；G2 版购物车停在右侧，不含推车"
+ },
+ {
+  "task": "g2op_manip_kosmo_cart_drinks_l1",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L1",
+  "spec": "specs/tasks/K03.yaml",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "Cola",
+   "d2": "GrapeJuice",
+   "d3": "OrangeJuice",
+   "geo": {
+    "layout": "L1",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.687,
+     -1.433
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.249,
+   -1.333,
+   0.0
+  ],
+  "cart": [
+   -4.069,
+   -2.143,
+   0.413,
+   90.0
+  ],
+  "instruction": "Put the cola, the grape juice and the orange juice from the counter into the shopping cart one by one.",
+  "note": "水吧台靠微波炉一侧，可乐在左、间距不等；G2 版购物车停在右侧，不含推车"
+ },
+ {
+  "task": "g2op_manip_kosmo_cart_drinks_l2",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L2",
+  "spec": "specs/tasks/K03.yaml",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "OrangeJuice",
+   "d2": "Cola",
+   "d3": "GrapeJuice",
+   "geo": {
+    "layout": "L2",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.693,
+     0.773
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.249,
+   0.973,
+   0.0
+  ],
+  "cart": [
+   -4.069,
+   0.163,
+   0.413,
+   90.0
+  ],
+  "instruction": "Put the orange juice, the cola and the grape juice from the counter into the shopping cart one by one.",
+  "note": "水吧台水槽一侧，起点更远；G2 版购物车停在右侧，不含推车"
+ },
+ {
+  "task": "g2op_manip_kosmo_cart_drinks_l3",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L3",
+  "spec": "specs/tasks/K03.yaml",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "GrapeJuice",
+   "d2": "OrangeJuice",
+   "d3": "Cola",
+   "geo": {
+    "layout": "L3",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "island_sink",
+    "counter_polygon": [
+     [
+      -6.18,
+      -0.475
+     ],
+     [
+      -5.381,
+      -0.475
+     ],
+     [
+      -5.381,
+      3.7
+     ],
+     [
+      -6.18,
+      3.7
+     ]
+    ],
+    "drinks_xy": [
+     -5.56,
+     0.5
+    ],
+    "furniture": [
+     [
+      [
+       -6.18,
+       -0.475
+      ],
+      [
+       -5.381,
+       -0.475
+      ],
+      [
+       -5.381,
+       3.7
+      ],
+      [
+       -6.18,
+       3.7
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.921,
+   0.6,
+   180.0
+  ],
+  "cart": [
+   -5.101,
+   1.41,
+   0.413,
+   270.0
+  ],
+  "instruction": "Put the grape juice, the orange juice and the cola from the counter into the shopping cart one by one.",
+  "note": "岛台水槽侧（台面 1.09 m），从另一条通道推过来；G2 版购物车停在右侧，不含推车"
+ },
+ {
+  "task": "g2op_manip_kosmo_cart_drinks_l4",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L4",
+  "spec": "specs/tasks/K03.yaml",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "Cola",
+   "d2": "GrapeJuice",
+   "d3": "OrangeJuice",
+   "geo": {
+    "layout": "L4",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "island_sink",
+    "counter_polygon": [
+     [
+      -6.18,
+      -0.475
+     ],
+     [
+      -5.381,
+      -0.475
+     ],
+     [
+      -5.381,
+      3.7
+     ],
+     [
+      -6.18,
+      3.7
+     ]
+    ],
+    "drinks_xy": [
+     -5.567,
+     1.893
+    ],
+    "furniture": [
+     [
+      [
+       -6.18,
+       -0.475
+      ],
+      [
+       -5.381,
+       -0.475
+      ],
+      [
+       -5.381,
+       3.7
+      ],
+      [
+       -6.18,
+       3.7
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.921,
+   1.993,
+   180.0
+  ],
+  "cart": [
+   -5.101,
+   2.803,
+   0.413,
+   270.0
+  ],
+  "instruction": "Put the cola, the grape juice and the orange juice from the counter into the shopping cart one by one.",
+  "note": "岛台水槽侧另一段，饮料顺序打乱；G2 版购物车停在右侧，不含推车"
+ }
+]
