@@ -11,7 +11,11 @@ import g1_kin as K  # noqa: E402
 
 jp = K.load(sys.argv[2])
 PELVIS_Z = 0.793
-G_NOM = np.array([0.075, 0.045, 0.0])
+# drink centre in the palm frame when grasped. x 0.075 touched the drink ~9 mm before the end of the
+# approach; y 0.045 left only ~1.3 cm between the straight fingers and the drink, and 1-2 cm tracking
+# error at the island reach limit made the fingertips hit it (probe sub-test) -> 0.065
+G_NOM = np.array([0.085, 0.065, 0.0])
+PRE_BACK = 0.10  # pre-grasp: palm this far back along the fingers (was 0.12)
 
 
 def run(base, drinks, slots, drop_z=0.82 + 0.15):
@@ -23,7 +27,7 @@ def run(base, drinks, slots, drop_z=0.82 + 0.15):
 
         def extra(Tg):
             Tp = Tg.copy()
-            Tp[:3, 3] -= Tg[:3, :3] @ np.array([0.12, 0, 0])
+            Tp[:3, 3] -= Tg[:3, :3] @ np.array([PRE_BACK, 0, 0])
             Tp[:3, 3] += [0, 0, 0.04]
             Tl = Tg.copy()
             Tl[:3, 3] += [0, 0, 0.12]
@@ -43,6 +47,9 @@ def run(base, drinks, slots, drop_z=0.82 + 0.15):
 
 
 
+UP_RAISE = 0.25  # how far the "home_up" via point lifts the tucked palm; 0.45 for the 1.09 m island
+
+
 def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
     """keyframes (joint dicts incl. waist) per drink: pre, grasp, lift, above, place"""
     import json
@@ -53,7 +60,7 @@ def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
 
         def extra(Tg):
             Tp = Tg.copy()
-            Tp[:3, 3] -= Tg[:3, :3] @ np.array([0.12, 0, 0])
+            Tp[:3, 3] -= Tg[:3, :3] @ np.array([PRE_BACK, 0, 0])
             Tp[:3, 3] += [0, 0, 0.04]
             Tl = Tg.copy()
             Tl[:3, 3] += [0, 0, high_z - z]
@@ -75,7 +82,7 @@ def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
     # high via point in front of the chest: tucked palm raised 0.25 m
     T_home = K.fk(jp, {**K.TUCK, "waist_yaw_joint": 0.0})
     T_up = T_home.copy()
-    T_up[:3, 3] += [0.05, 0.0, 0.25]
+    T_up[:3, 3] += [0.05, 0.0, UP_RAISE]
     q_up, pe, re = K.ik(jp, T_up, {**K.TUCK, "waist_yaw_joint": 0.0}, iters=150, w_rot=0.0)  # position only
     print("home_up res", round(pe, 4), round(re, 2), "palm z (pelvis frame)", T_home[2, 3].round(3), "->", T_up[2, 3].round(3))
     P["home_up"] = q_up
@@ -101,6 +108,9 @@ def plan_layout(task_usda, out_json):
     slots = [cart + a * u + b * v for a, b in SLOT_AB]
     W2P = np.array([[math.cos(fy), math.sin(fy)], [-math.sin(fy), math.cos(fy)]])  # world xy -> pelvis xy
     base = np.array(L["final"])
+    global UP_RAISE
+    high_counter = max(d[3] for d in L["drinks"]) > 1.05
+    UP_RAISE = 0.45 if high_counter else 0.25
     drinks_p = {}
     for n, x, y, z, _ in L["drinks"]:
         pxy = W2P @ (np.array([x, y]) - base)
@@ -109,6 +119,9 @@ def plan_layout(task_usda, out_json):
     # plan() works in a frame where the base is at the origin with yaw 0
     plan((0.0, 0.0), drinks_p, slots_p, out_json)
     P = json.load(open(out_json))
+    P["high_counter"] = bool(high_counter)
+    # transit height (pelvis frame) for all sideways palm motion: 0.15 m above the tallest drink top
+    P["transit_z"] = float(max(d[3] + 0.0855 for d in L["drinks"]) + 0.15 - PELVIS_Z)
     P["base"], P["face_yaw"], P["slots_world"] = list(L["final"]), L["face_yaw"], [list(map(float, s_)) for s_ in slots]
     json.dump(P, open(out_json, "w"), indent=1)
 

@@ -143,6 +143,10 @@ CAMS = {
                          in_face_frame(LAYOUT["final"], 0.1, 0.29, 0.85 + (LAYOUT["drinks"][0][3] - 0.92)), focal=16.0),
     "head": f"{RB}/d435_link/head_cam",
 }
+if args.mode == "probe":  # close-up of the drinks, for stills at the first-contact frame
+    _xs = [d[1] for d in LAYOUT["drinks"]]; _ys = [d[2] for d in LAYOUT["drinks"]]; _z = LAYOUT["drinks"][0][3]
+    _c = (sum(_xs) / 3, sum(_ys) / 3)
+    CAMS["probe"] = look_at_cam("/World/ShowCams/probe", in_face_frame(_c, -0.75, -0.55, _z + 0.45), (_c[0], _c[1], _z), focal=16.0)
 if args.mode == "check":
     CAMS["near"] = look_at_cam("/World/ShowCams/near", (-4.75, 0.35, 1.45), (-3.75, -0.55, 0.85))
     CAMS["cartcam"] = look_at_cam("/World/ShowCams/cartcam", (-5.4, 0.9, 1.6), (-4.15, 0.6, 0.6))
@@ -240,7 +244,7 @@ def substep_hooks():
 
 
 def grab_frame(save=True):
-    if args.mode == "dry":
+    if args.mode in ("dry", "probe"):
         return
     sim.render()  # refresh cameras without stepping physics (orchestrator.step advanced physics an extra rendering_dt; found by BMK6)
     if save:
@@ -281,6 +285,8 @@ def frames(n, fn=None, save=True):
         if fn:
             fn(k / max(1, n - 1), k)
         apply_robot()
+        if state.get("probe_hook"):
+            state["probe_hook"]()
         for _ in range(4):
             substep_hooks()
             sim.step(render=False)
@@ -422,6 +428,25 @@ else:
 
     from scipy.spatial.transform import Slerp
 
+    IK_SEEDS = [dict(TUCK)] + [dict(v) for d in PLAN["drinks"].values() for v in (d["pre"], d["grasp"], d["place"])]
+
+    def robust_ik(T, cur):
+        """warm start first; if > 1 cm off, retry from seeds (tuck + every planned keyframe) with more
+        iterations; if still > 3 cm off, hold the previous pose instead of jumping (sub-test: per-frame IK
+        warm-started with 30 iterations diverged up to 0.47 m and never recovered)"""
+        q, res = ik(T, cur, iters=40)
+        if res > 0.01:
+            for sd in IK_SEEDS:
+                s0 = {**cur, **{j: v for j, v in sd.items() if j in ARM}}
+                q2, r2 = ik(T, s0, iters=150)
+                if r2 < res:
+                    q, res = q2, r2
+                if res < 0.005:
+                    break
+        if res > 0.03:
+            return dict(cur), res
+        return q, res
+
     def cart_move(qa, qb, n, tag=""):
         """straight-line palm motion between two keyframes (IK every frame, waist held at qb's value):
         joint-space interpolation curved the approach enough to hit the can on the high island counter"""
@@ -433,13 +458,59 @@ else:
         def f(t, k):
             s_ = smooth(t)
             p = Ta[:3, 3] + (Tb[:3, 3] - Ta[:3, 3]) * s_
-            q, res = ik(pose_m(p, R=rots([s_]).as_matrix()[0]), cur, iters=30)
+            q, res = robust_ik(pose_m(p, R=rots([s_]).as_matrix()[0]), cur)
             cur.update(q)
             set_q({j: v for j, v in q.items() if j in IDX})
             state["res"] = res
         set_phase(f"{state.get('cur', '')}:{tag}")
         frames(n, f)
         check_disturb()
+
+    def cart_seg(Ta, Tb, n, waist_a, waist_b, tag="", fingers=None):
+        """straight palm motion Ta -> Tb (pelvis frame), IK every frame, waist yaw interpolated"""
+        rots = Slerp([0, 1], Rot.from_matrix(np.stack([Ta[:3, :3], Tb[:3, :3]])))
+        cur = {j: float(Q[IDX[j]]) for j in CHAIN}
+        worst = [0.0]
+
+        def f(t, k):
+            s_ = smooth(t)
+            cur["waist_yaw_joint"] = waist_a + (waist_b - waist_a) * s_
+            p = Ta[:3, 3] + (Tb[:3, 3] - Ta[:3, 3]) * s_
+            q, res = robust_ik(pose_m(p, R=rots([s_]).as_matrix()[0]), cur)
+            cur.update(q)
+            set_q({j: v for j, v in q.items() if j in IDX})
+            worst[0] = max(worst[0], res)
+            if fingers is not None:
+                for jn, v in FINGERS_CLOSED.items():
+                    Q[IDX[jn]] = v * (s_ if fingers == "close" else 1 - s_)
+        set_phase(f"{state.get('cur', '')}:{tag}")
+        frames(n, f)
+        check_disturb()
+        if worst[0] > 0.01:
+            print(f"   ik residual up to {worst[0]:.3f} m in {state.get('cur', '')}:{tag}", flush=True)
+
+    TZ = PLAN["transit_z"]
+
+    def q_cur():
+        return {j: float(Q[IDX[j]]) for j in CHAIN}
+
+    def at_z(T, z):
+        T2 = T.copy()
+        T2[2, 3] = max(T[2, 3], z)
+        return T2
+
+    def transit_to(T_goal, waist_goal, tag, n_up=15, n_side=35, n_down=20):
+        """SUB-TEST 2 fix: no sideways motion below the transit height. up from here, across at TZ
+        (waist turns here), straight down to T_goal"""
+        T0 = fk(q_cur())
+        w0 = float(Q[IDX["waist_yaw_joint"]])
+        T1 = at_z(T0, TZ)
+        T2 = at_z(T_goal, TZ)
+        T1[:3, :3] = T0[:3, :3]
+        T2[:3, :3] = T_goal[:3, :3]
+        cart_seg(T0, T1, n_up, w0, w0, tag=tag + ":up")
+        cart_seg(T1, T2, n_side, w0, waist_goal, tag=tag + ":across")
+        cart_seg(T2, T_goal, n_down, waist_goal, waist_goal, tag=tag + ":down")
 
     HOME = dict(TUCK)
     HOME.update({"waist_yaw_joint": 0.0})
@@ -455,22 +526,72 @@ else:
         frames(5)
         HOME = dict(PLAN["home_up"])
 
+    if args.mode == "probe":
+        # SUB-TEST 1 (reproducible): each drink alone, all drinks reset first; raise -> pre_high -> descend
+        # -> straight approach, NO finger closing. Per frame: target / neighbour displacement; at the first
+        # displacement > 2 mm log phase + palm pose relative to the drink and save a still.
+        # PASS per drink: max displacement of every drink < 5 mm and drink centre in the palm frame within
+        # 1.5 cm of the planned G_NOM at the end of the approach.
+        INIT = {n: rigid_world(p) for n, p in drinks.items()}
+        g_nom = np.array(PLAN["g_nom"])
+        results = {}
+
+        def save_still(tag):
+            sim.render()
+            img = annots["probe"].get_data()
+            if img is not None and np.asarray(img).size:
+                Image.fromarray(np.asarray(img)[..., :3]).save(os.path.join(args.out_dir, f"probe_{tag}.png"))
+
+        for name in DRINK_ORDER:
+            for n, T0 in INIT.items():
+                set_rigid(drinks[n], T0)
+            frames(10)
+            kf = PLAN["drinks"][name]
+            rec = {"first": None, "max": {n: 0.0 for n in drinks}}
+
+            def hook(rec=rec, name=name):
+                for n, p in drinks.items():
+                    d = float(np.linalg.norm(p.get_world_pose()[0] - INIT[n][:3, 3]))
+                    rec["max"][n] = max(rec["max"][n], d)
+                    if d > 0.002 and rec["first"] is None:
+                        rel = np.linalg.inv(palm_world()) @ INIT[n]
+                        rec["first"] = {"drink": n, "phase": PHASE["name"], "disp": round(d, 4),
+                                        "palm_to_drink_initial": np.round(rel[:3, 3], 3).tolist()}
+                        save_still(f"{LAYOUT['name']}_{name}_first_contact")
+            state["probe_hook"] = hook
+            state["cur"] = name
+            transit_to(fk(kf["pre"]), kf["pre"].get("waist_yaw_joint", 0.0), tag="to_pre")
+            cart_move(kf["pre"], kf["grasp"], 25, tag="approach")
+            state["probe_hook"] = None
+            rel_end = (np.linalg.inv(palm_world()) @ rigid_world(drinks[name]))[:3, 3]
+            save_still(f"{LAYOUT['name']}_{name}_at_grasp")
+            off = float(np.linalg.norm(rel_end - g_nom))
+            ok = max(rec["max"].values()) < 0.005 and off < 0.015
+            results[name] = {"pass": ok, "grasp_offset_err_m": round(off, 4), "drink_in_palm": np.round(rel_end, 3).tolist(),
+                             "max_disp_m": {n: round(v, 4) for n, v in rec["max"].items()}, "first_contact": rec["first"],
+                             "waist_yaw_deg": round(math.degrees(kf["grasp"].get("waist_yaw_joint", 0.0)), 1)}
+            print("PROBE", LAYOUT["name"], name, json.dumps(results[name]), flush=True)
+            cart_move(kf["grasp"], kf["pre"], 15, tag="back_out")
+            transit_to(fk(HOME), HOME.get("waist_yaw_joint", 0.0), tag="home")
+        json.dump(results, open(os.path.join(args.out_dir, "probe.json"), "w"), indent=1)
+        print("PROBE_SUMMARY", LAYOUT["name"], {n: v["pass"] for n, v in results.items()}, flush=True)
+        sim.stop()
+        app.close()
+        raise SystemExit(0)
+
     cart0 = cart.get_world_pose()[0].copy()
     prev = {j: HOME[j] for j in HOME}
     for name in DRINK_ORDER:
         kf = PLAN["drinks"][name]
         state["cur"] = name
-        joint_move(prev, PLAN["home_up"], 25, tag="raise")
-        joint_move(PLAN["home_up"], kf["pre_high"], 30, tag="to_pre_high")
-        joint_move(kf["pre_high"], kf["pre"], 20, tag="descend_pre")
+        transit_to(fk(kf["pre"]), kf["pre"].get("waist_yaw_joint", 0.0), tag="to_pre")
         cart_move(kf["pre"], kf["grasp"], 25, tag="approach")
         joint_move(kf["grasp"], kf["grasp"], 18, fingers="close", tag="close")
         state["rel"] = np.linalg.inv(palm_world()) @ rigid_world(drinks[name])
         state["held"] = name
         print(f"   grasped {name}: drink centre in palm frame {np.round(state['rel'][:3, 3], 3)} (planned {PLAN['g_nom']})", flush=True)
-        joint_move(kf["grasp"], kf["lift"], 30, tag="lift")
-        joint_move(kf["lift"], kf["above"], 45, tag="carry")
-        joint_move(kf["above"], kf["place"], 20, tag="lower")
+        # carry: straight up to the transit height, across over the cart (torso turns), down to the drop pose
+        transit_to(fk(kf["place"]), kf["place"].get("waist_yaw_joint", 0.0), tag="carry", n_up=20, n_side=45, n_down=20)
         log(f"over_cart_{name}")
         # open the fingers while the drink is still attached (it sits ~2 cm inside the fingers' collision
         # after the grasp; detaching first made PhysX de-penetrate and fling it), then let it drop
@@ -478,9 +599,7 @@ else:
         state["held"] = None
         frames(6)
         frames(20)
-        joint_move(kf["place"], kf["above"], 20, tag="retreat")
-        joint_move(kf["above"], PLAN["home_up"], 35, tag="back_up")
-        joint_move(PLAN["home_up"], HOME, 25, tag="home")
+        transit_to(fk(HOME), HOME.get("waist_yaw_joint", 0.0), tag="home", n_up=15, n_side=40, n_down=15)
         prev = HOME
         state.setdefault("done", []).append(name)
         log(f"placed_{name}")
