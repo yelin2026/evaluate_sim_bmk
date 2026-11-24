@@ -1,0 +1,2 @@
+[{"name":"jitter0.5_base","repeats":4,"settings":{"jitter_mm":0.5}},
+ {"name":"jitter0.5_det","repeats":4,"settings":{"jitter_mm":0.5,"enhanced_determinism":true}}]

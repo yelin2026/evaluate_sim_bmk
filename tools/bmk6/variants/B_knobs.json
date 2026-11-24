@@ -1,0 +1,7 @@
+[{"name":"det","repeats":3,"settings":{"enhanced_determinism":true}},
+ {"name":"det_it16","repeats":2,"settings":{"enhanced_determinism":true,"pos_iters":16,"vel_iters":1}},
+ {"name":"det_sub2","repeats":2,"settings":{"enhanced_determinism":true,"substeps":2}},
+ {"name":"det_stab","repeats":2,"settings":{"enhanced_determinism":true,"stabilization":true}},
+ {"name":"det_noccd","repeats":2,"settings":{"enhanced_determinism":true,"ccd":false}},
+ {"name":"det_pgs","repeats":2,"settings":{"enhanced_determinism":true,"solver":"PGS"}},
+ {"name":"gpu_dyn","repeats":2,"settings":{"device":"cuda"}}]
