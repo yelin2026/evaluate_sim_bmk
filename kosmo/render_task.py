@@ -120,7 +120,7 @@ frame_i = {"n": 0}
 
 
 def grab(save=True, only=None):
-    rep.orchestrator.step(rt_subframes=1, pause_timeline=False)
+    sim.render()  # refresh cameras without stepping physics (orchestrator.step advanced physics an extra rendering_dt; found by BMK6)
     if not save:
         return
     for name, an in annots.items():

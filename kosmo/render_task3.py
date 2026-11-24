@@ -242,7 +242,7 @@ def substep_hooks():
 def grab_frame(save=True):
     if args.mode == "dry":
         return
-    rep.orchestrator.step(rt_subframes=1, pause_timeline=False)
+    sim.render()  # refresh cameras without stepping physics (orchestrator.step advanced physics an extra rendering_dt; found by BMK6)
     if save:
         for name, an in annots.items():
             img = an.get_data()
