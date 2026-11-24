@@ -10,8 +10,9 @@ CompositeJudge 的判定记录只在失败时写 failure_tags，也没有连续�
             "penalties": [卡里 failure_tags 中此刻成立的名字（不论成败）+ 致命违规类型],
             "push_events": n, "metrics": {连续指标}, "judge": 判定记录原文}
 
-离线重判一段录像（工作站，容器或宿主机都行）：
+离线重判一段录像（要 jsonschema：在容器里跑）：
   python -m bmk.kosmo_metrics <回合目录（含 states.jsonl）> <任务 USD 或 bindings.json> [--contract contracts/kosmo_g1.yaml]
+  回合目录里有 meta.json 时，时限按其中的 control_hz 换成控制步数（与 tools/replay.py 一致）；G2 回合用 --contract contracts/placeholder_geniesim.yaml
 """
 from __future__ import annotations
 
@@ -117,9 +118,15 @@ PARTIAL = {"K01": _k01, "K02": _k02, "K03": _k03}
 
 # ---------------- 主入口 ----------------
 def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldState],
-                  contract: Optional[AssetContract] = None, spec: Optional[dict] = None) -> Dict[str, Any]:
+                  contract: Optional[AssetContract] = None, spec: Optional[dict] = None,
+                  control_hz: Optional[float] = None) -> Dict[str, Any]:
+    """control_hz：时限按控制步数计（与钩子、tools/replay.py 同一口径）；录像目录的 meta.json 里有。不给时按仿真时间。"""
     spec = spec or _spec(task)
     contract = contract or AssetContract.load(CONTRACT_PATH)
+    if control_hz:
+        import copy
+        contract = copy.copy(contract)          # 不改调用方的契约对象
+        contract.control_hz = float(control_hz)
     j = CompositeJudge(spec, bindings, contract)
     for s in states:
         if j.step(s):
@@ -166,7 +173,10 @@ def main(argv: List[str]) -> int:
     else:
         b = json.loads(Path(src).read_text(encoding="utf-8"))
         task, bindings = b["spec_id"], b["bindings"]
-    rep = score_episode(task, bindings, load_states(argv[0]), contract)
+    meta = Path(argv[0]) / "meta.json"
+    hz = json.loads(meta.read_text(encoding="utf-8")).get("control_hz") if meta.is_file() else None
+    rep = score_episode(task, bindings, load_states(argv[0]), contract, control_hz=hz)
+    rep["control_hz"] = hz
     rep.pop("judge")
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     return 0

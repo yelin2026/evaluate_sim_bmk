@@ -19,7 +19,8 @@
 重新生成：python -m bmk.kosmo_layout surfaces <free_space.json>  （把 COUNTERS 合进去写到 specs/kosmo/surfaces.json）
 
 用法：
-  python -m bmk.kosmo_layout bindings <task.usda>        打印 {"spec": ..., "bindings": ...}
+  python -m bmk.kosmo_layout bindings <task.usda>          打印 {"task", "spec", "layout", "bindings"}
+  python -m bmk.kosmo_layout bindings --only <task.usda>   只打印 bindings（BMK_BINDINGS / tools/replay.py 直接用）
   from bmk.kosmo_layout import bindings_for_usda, bindings_for
 """
 from __future__ import annotations
@@ -268,8 +269,10 @@ def main(argv: List[str]) -> int:
         print(f"写了 {SURFACES_PATH}（{len(data)} 个台面）")
         return 0
     if len(argv) >= 2 and argv[0] == "bindings":
-        for p in argv[1:]:
-            print(json.dumps(bindings_for_usda(p), ensure_ascii=False))
+        only = "--only" in argv          # 只打印 bindings，可直接当 BMK_BINDINGS / tools/replay.py 的绑定参数
+        for p in [a for a in argv[1:] if a != "--only"]:
+            b = bindings_for_usda(p)
+            print(json.dumps(b["bindings"] if only else b, ensure_ascii=False))
         return 0
     print(__doc__)
     return 2

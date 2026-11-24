@@ -9,10 +9,13 @@ CompositeJudge 照常判成功 / 进度；`bmk/kosmo_metrics.py` 在同一判定
 # 绑定：从任务 USD（含变体）的 layout_json 生成
 python -m bmk.kosmo_layout bindings <kosmo>/tasks/move_thermos_to_table/L2.usda
 # → {"task": ..., "spec": "specs/tasks/K02.yaml", "bindings": {"thermos": ..., "goal_table": ..., "geo": {...}}}
-# 在线判定：BMK_SPEC=<spec> BMK_BINDINGS='<bindings>' 交给 tools/g1/run_episode.py（runner 不改）
+# 在线判定 / tools/replay.py 要的是里面的 bindings，用 --only 直接打印它：
+BMK_BINDINGS="$(python -m bmk.kosmo_layout bindings --only <任务 USD>)"   # BMK_SPEC=specs/tasks/K0x.yaml
 # 离线重判一段录像（成功 / 进度 / 部分得分 / 扣分 / 指标）
-python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>
+python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>     # 容器里跑；G2 回合加 --contract contracts/placeholder_geniesim.yaml
 ```
+时限 t_max 按**控制步数**计（t_max × control_hz，control_hz 取回合 meta.json），与钩子、replay.py 一致；
+推理期间物理不暂停时，结束时刻的仿真时间会长于 t_max（G2 π0.5 回合：1800 步 ≈ 92 s 仿真时间）。
 
 ## 成功、部分得分、扣分
 
@@ -35,7 +38,7 @@ python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>
 - 车筐内腔：购物车 entity 局部系（y 朝上）x ±0.359、y 0.06–0.46、z ±0.189（collision 立方体内缩 1 cm，上沿放宽到车沿上方 5 cm）。
 
 ## 已知限制 / 依赖
-- **饮料和购物车的 prim 必须指向 `<名>/entity`**（已写进 `contracts/kosmo_g1.yaml`）：根是不动的 Xform，旁边还有不动的 lowpoly 方块，指向根时包围盒会并上 lowpoly（位姿不受影响：G1 垫片对非刚体的根改读 entity）。场景里其他同结构的物体包围盒偏大，但 `others_moved` / push 用位姿，不受影响。
+- **饮料和购物车的 prim 必须指向 `<名>/entity`**（已写进 `contracts/kosmo_g1.yaml`）：根是不动的 Xform，旁边还有不动的 lowpoly 方块，指向根时位姿永远是初始值、包围盒会并上 lowpoly。场景里其他带 entity 的物体（扫描布景的盒子等）若也是这种结构，`others_moved` / push 看不到它们被碰动。
 - 机器人撞台只看骨盆离台面投影 < 10 cm：G1 runner 没填 `robot_scene_impulse`，机身碰的是整块扫描网格 `Collision/Mesh`，接触分不出是柜台还是地面。手臂伸到台面上方不算。
 - 购物车撞台按“外形贴到柜台投影 2 cm 内时水平速度 ≥ 0.3 m/s”判，速度由相邻两帧（20 Hz）差分。
 - 真实录像（tests/data/kosmo/）：门被转到 85° 时，微波炉柜体被反作用带着滑了 2.3 cm、转了 5.5°，所以 microwave_moved 取 5 cm。

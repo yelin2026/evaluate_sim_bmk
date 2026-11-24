@@ -486,3 +486,15 @@ def test_k01_door_swing_uses_closed_door_box():
         return out
     r = score("K01", MW_BIND, grow(k01_states(peak=50.0)))
     assert not r["success"] and "blocked_by_robot" not in r["penalties"]
+
+
+def test_time_limit_counts_control_steps():
+    """t_max 按控制步数：策略每秒只走 15 个控制步（control_hz 30）时，60 s 的时限要到仿真 120 s 才用完。"""
+    def f(t):
+        s = k01_states(peak=0.0, touch=False, duration=0.0)[0]
+        s.t, s.step = round(t, 4), int(t * 15)
+        return s
+    states = run(f, 100.0)
+    assert score("K01", MW_BIND, states)["end_reason"] == "timeout"                      # 不给 control_hz：按仿真时间 60 s
+    r = score_episode("K01", MW_BIND, states, AssetContract.load(ROOT / "contracts/kosmo_g1.yaml"), control_hz=30.0)
+    assert r["end_reason"] == "episode_ended" and r["judge"]["t_max_steps"] == 1800
