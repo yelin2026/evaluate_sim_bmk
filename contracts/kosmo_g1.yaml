@@ -53,7 +53,8 @@ categories:
           top: {derive: world_box, lo: [-3.839, -3.584, 0.816], hi: [-3.236, 1.863, 0.846]}
   # ---- K03 cart_drinks_to_cart（BMK4 追加，2026-11-24）----
   # 这三瓶饮料和购物车的根 /World/Objects/<名> 是不动的 Xform，刚体是根下的 entity（旁边还有一个不动的 lowpoly/bbox 方块）。
-  # prim 必须指向 entity：指向根时，钩子读到的位姿永远是初始位姿，包围盒还会并上不动的 lowpoly 方块。
+  # prim 必须指向 entity：指向根时包围盒（compute_aabb(根)）会并上不动的 lowpoly 方块。位姿不受影响（G1 垫片
+  # isaac_g1.G1Api._pose_path 对非刚体的根改读第一个刚体，即 entity）。
   # 物体系 y 朝上（entity 带 +90° 绕 x 的旋转），所以 up.normal = [0, 1, 0]。
   beverage_bottle:
     default_max_extra_force_n: 60

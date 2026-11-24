@@ -35,7 +35,7 @@ python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>
 - 车筐内腔：购物车 entity 局部系（y 朝上）x ±0.359、y 0.06–0.46、z ±0.189（collision 立方体内缩 1 cm，上沿放宽到车沿上方 5 cm）。
 
 ## 已知限制 / 依赖
-- **饮料和购物车的 prim 必须指向 `<名>/entity`**（已写进 `contracts/kosmo_g1.yaml`）：根是不动的 Xform，旁边还有不动的 lowpoly 方块，指向根时位姿永远是初始值、包围盒会并上 lowpoly。场景里其他带 entity 的物体（扫描布景的盒子等）若也是这种结构，`others_moved` / push 看不到它们被碰动。
+- **饮料和购物车的 prim 必须指向 `<名>/entity`**（已写进 `contracts/kosmo_g1.yaml`）：根是不动的 Xform，旁边还有不动的 lowpoly 方块，指向根时包围盒会并上 lowpoly（位姿不受影响：G1 垫片对非刚体的根改读 entity）。场景里其他同结构的物体包围盒偏大，但 `others_moved` / push 用位姿，不受影响。
 - 机器人撞台只看骨盆离台面投影 < 10 cm：G1 runner 没填 `robot_scene_impulse`，机身碰的是整块扫描网格 `Collision/Mesh`，接触分不出是柜台还是地面。手臂伸到台面上方不算。
 - 购物车撞台按“外形贴到柜台投影 2 cm 内时水平速度 ≥ 0.3 m/s”判，速度由相邻两帧（20 Hz）差分。
 - 真实录像（tests/data/kosmo/）：门被转到 85° 时，微波炉柜体被反作用带着滑了 2.3 cm、转了 5.5°，所以 microwave_moved 取 5 cm。
