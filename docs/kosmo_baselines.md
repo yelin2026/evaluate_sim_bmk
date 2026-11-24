@@ -39,6 +39,8 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 \* `blocked_by_robot` 是误报。根因由 bmk4 和「仿真测评代码迁移方案」查明：G2 契约里的门扫过区宽度缺省取了微波炉整宽 0.46 m，加上 G2 底盘半径 0.35 m，结果把离门 0.61 m 的底座也罩进去了。按 G2 实测的碰撞体，底座其实不挡门。修复在框架分支 `wip/door-swing`：G2 契约里的微波炉不再标 `door_swing`，只按接触判；`door_swing` 统一改用第一帧的包围盒。框架会话用修复后的判定离线重判了这两回合，结果都只剩 `timeout`。
 任务级结果以后用 bmk4 的任务卡 `specs/tasks/K01.yaml`（开微波炉），不用原子卡 `ART.HINGE.OPEN`。K01 的挡门判据要求机器人碰过微波炉，门的朝向按布局取。`baseline_bench.sh` 默认的 `BMK_SPEC` 等 K01 在 G2 上验证后再换。
 
+**K01 任务卡离线重判**（2026-11-24，`tools/replay.py <run> specs/tasks/K01.yaml <bindings>`，绑定用 `python3 -m bmk.kosmo_layout bindings <kosmo>/tasks/open_microwave/L0.usda` 取 `.bindings`；G2 的微波炉就在 L0 原位）：两回合都是 `success=false`、`end_reason=timeout`、进度 0/4（检查点 touch / door_20 / door_45 / door_60 都没达成），`first_fail:touch`、`never_touched`，没有违规，`blocked_by_robot` 不再出现。`bmk.kosmo_metrics`：门最终 0.04°，微波炉位移 0 cm。K01 的成功线是门 ≥ 60° 保持 1 s。
+
 **参照（资产集成会话调参考解时跑的，非正式校准，旧仓库 `maxinsight_sim/out/runs_kosmo/`）**：
 - 开微波炉参考解：最近 3 回合 2 成功（门 79–80°，30–31 s 达成）；1 回合 timeout（门 53°，可能是故意的半开失败用例）。
 - 移保温壶参考解：调到 `GRIPPER_FORCE=15` 后最近 2 回合成功（20 s 达成）；之前有 IK 不收敛中止、timeout、碰倒。
