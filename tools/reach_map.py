@@ -1,7 +1,7 @@
 """离线可达范围图：用 Genie Sim 自带的 HardIKFKSolver（geniesim_benchmark.utils.hard_ik，robot_cfg=G2_omnipicker）
 和 eef_control.eef_poses_to_joints（仿真里 EEF_ABS 走的同一条逆解）。在 geniesim4 容器里跑：
 
-  docker cp tools/reach_map.py geniesim4:/tmp/ && docker exec geniesim4 python3 /tmp/reach_map.py /maxinsight_sim/out/kin/fk_states_g2op.jsonl
+  docker cp tools/reach_map.py geniesim4:/tmp/ && docker exec geniesim4 python3 /tmp/reach_map.py /workspace/output/maxinsights_sim_self/tools/data/fk_states_g2op.jsonl
 
 输入：agent_server 记的 state 事件（关节角 14 + 末端位姿 base_link，每 10 次请求一条）。
 1. 用腰没动的样本，把 compute_eef 的正解（arm_base_link 系，四元数 wxyz）和仿真报的 base_link 末端位姿做刚体拟合，

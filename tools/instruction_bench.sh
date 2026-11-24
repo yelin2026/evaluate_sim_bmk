@@ -6,6 +6,7 @@
 # OBS 缺省 o1（给物体中心坐标）：e1 只给物体编号，模型从画面认出了商品也对不上编号，PER.LOCATE 的 object_id 答不了（2026-11-24 实测）
 # 每条：INSTRUCTION=回合指令，BMK_SPEC=规格卡，BMK_BINDINGS=回合绑定，BMK_TRUTH=回合真值（distractors / spatial_confusers / ambiguous …）。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 EPS=${1:?用法：tools/instruction_bench.sh <回合文件.jsonl> <序号>...}
 shift
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +21,7 @@ for i in "$@"; do
   atom=$(get "$line" "['atom']")
   export STAMP=$(date +%Y%m%d-%H%M%S)
   export INSTRUCTION=$(get "$line" "['instruction']")
-  export BMK_SPEC=/maxinsight_sim/specs/atoms/$atom.yaml
+  export BMK_SPEC=$MSS_CTR/specs/atoms/$atom.yaml
   export BMK_BINDINGS=$(get "$line" "['bindings']")
   export BMK_TRUTH=$(get "$line" "['truth']")
   echo "== [$i] $(get "$line" "['variant']") p$(get "$line" "['paraphrase']")：$INSTRUCTION"

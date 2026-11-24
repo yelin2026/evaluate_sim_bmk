@@ -29,8 +29,15 @@ tools/run_in_container.sh '/isaac-sim/python.sh $CODE/kosmo/render_task3.py $KOS
 
 Migration plan: run the full pipeline with AgiBot robots first, using the native Genie Sim runner (assets in `/data/shared_data/agibot_robot_assets/`), then move to Unitree G1 (Dex1 gripper plus a walking policy, using our own Isaac runner).
 
-Still to do:
-- About 120 files hard-code the container path `/maxinsight_sim`. That directory is the old repo; the geniesim4 container mounts it, and mounts can't be added after the container is created. Make the path configurable, or sync this repo into the container.
-- Bring over the kosmo/G2 integration (hook generalization, contract entries, `tools/kosmo/`) once it is committed.
+### Running in the container
+The geniesim4 container cannot mount this repo (mounts cannot be added after the container is created), so `tools/_env.sh` provides:
+- `mss_sync`: rsyncs the code (without `.git` / `out`) to `/home/yelin/codes/genie_sim/output/maxinsights_sim_self`. The container sees it as `$MSS_CTR = /workspace/output/maxinsights_sim_self`.
+- Run outputs are written to the mirror's `out/`. The repo's `out` is a symlink to it, so results show up under `<repo>/out`.
+
+Every host-side script under `tools/` (`*_check.sh`, `*_bench.sh`, `task_probe.sh`) runs `mss_sync` first. To run something by hand in the container, sync first:
+`bash -c '. tools/_env.sh; mss_sync'`. Then use `$MSS_CTR/...` paths inside the container.
+The old container mount `/maxinsight_sim` still points at the old repo. Paths recorded under it in old run logs still resolve (`bmk.spec.local_path`).
+
+Still to do: bring over the kosmo/G2 integration from the 「Isaac Sim 资产集成到 genie_sim」 window (hook generalization, contract entries, `tools/kosmo/`) once it is committed.
 
 Tests (inside the container, against a copy of the repo): `python3 -m pytest -q -p no:cacheprovider`. 742 passed on 2026-11-24.

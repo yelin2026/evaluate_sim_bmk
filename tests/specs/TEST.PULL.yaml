@@ -1,6 +1,6 @@
 # 测试用卡（不进评测集）：验证运行器施力测试（bmk/probes.py）在仿真里真的把力加上了。
 # 抓起并抬高物体后：先向下拉 5 N（应握得住），通过后再向下拉 pull_heavy（缺省 150 N，应滑脱）。
-# 用法：LIVE_SPEC=/maxinsight_sim/tests/specs/TEST.PULL.yaml BASE_SHIFT=0.12 PICK_ARGS='--grasp-dz -0.015' tools/stock_check.sh pick
+# 用法：LIVE_SPEC=$MSS_CTR/tests/specs/TEST.PULL.yaml BASE_SHIFT=0.12 PICK_ARGS='--grasp-dz -0.015' tools/stock_check.sh pick
 id: TEST.PULL
 version: "0.1.0"
 category: GRASP

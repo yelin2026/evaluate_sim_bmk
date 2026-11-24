@@ -15,6 +15,7 @@
 # 其余环境变量照 agent_bench.sh：PORT（缺省 18999）、OUTNAME、OBS、MAX_DECISIONS、SETTLE_TIMEOUT；
 # RESTORE=<失败回合目录>@<秒>：从失败前的存档开跑（设计文档的做法：只在失败案例上从快照重放，不重跑整条任务）。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 REFJ=${1:?用法：tools/oracle_bench.sh <参考解.json> <每组回合数> <开关组>...}
 N=${2:?每组回合数}
 shift 2
@@ -24,7 +25,7 @@ REFJ=$(cd "$(dirname "$REFJ")" && pwd)/$(basename "$REFJ")
 ref() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); v=eval('d'+sys.argv[2]); print(v if isinstance(v,str) else json.dumps(v, ensure_ascii=False))" "$REFJ" "$1"; }
 TASK=$(ref "['task']")
 SPEC=$(ref "['spec']")
-export BMK_SPEC=/maxinsight_sim/$SPEC BMK_BINDINGS=$(ref "['bindings']") REFERENCE=$REFJ
+export BMK_SPEC=$MSS_CTR/$SPEC BMK_BINDINGS=$(ref "['bindings']") REFERENCE=$REFJ
 export PORT=${PORT:-18999} OUTNAME=${OUTNAME:-bmk_agent_b} OBS=${OBS:-o1} MAX_DECISIONS=${MAX_DECISIONS:-20}
 export GRASP_DZ=$(ref "['env'].get('GRASP_DZ', 0)") STEPOUT_SCALE=$(ref "['env'].get('STEPOUT_SCALE', '')")
 [ -n "${RESTORE:-}" ] && export BMK_RESTORE=$RESTORE

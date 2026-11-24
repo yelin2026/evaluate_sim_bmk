@@ -332,7 +332,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--spec", nargs=2, action="append", metavar=("SPEC", "BINDINGS"), required=True)
     ap.add_argument("--contract", default=str(ROOT / "contracts/placeholder_geniesim.yaml"))
-    ap.add_argument("--font", default="/maxinsight_sim/out/fonts/NotoSansCJK-Regular.ttc")
+    ap.add_argument("--font", default=str(ROOT / "out/fonts/NotoSansCJK-Regular.ttc"))
     ap.add_argument("--title", default="")
     ap.add_argument("--cams", default="head,hand_right")
     ap.add_argument("--timing", choices=["chain", "episode", "precondition"], default="chain",

@@ -6,7 +6,7 @@
   BMK_BINDINGS   参数绑定 JSON，如 '{"appliance": "benchmark_door_000"}'
   BMK_CONTRACT   资产契约，默认 contracts/placeholder_geniesim.yaml
   BMK_PRIMS      额外的 id → prim 路径 JSON（契约没写或写错时临时覆盖）
-  BMK_OUT        输出目录，默认 /maxinsight_sim/out/runs
+  BMK_OUT        输出目录，默认 <本仓库>/out/runs（容器里即 /workspace/output/maxinsights_sim_self/out/runs）
   BMK_RECORD     1（默认）录制每帧状态到 states.jsonl
   BMK_GRIP_DELTA 夹爪关节离开“张开端限位”多少算闭合，默认 0.15（弧度或米）
   BMK_GRIP_OPEN  张开端在关节限位的哪一头：upper（默认，omnipicker：0 rad 合死、0.785 rad 全开）或 lower；
@@ -411,7 +411,7 @@ class BmkJudgeHook(HookBase):
         self.bindings = json.loads(os.environ.get("BMK_BINDINGS", "{}"))
         self.contract = AssetContract.load(os.environ.get("BMK_CONTRACT", str(ROOT / "contracts/placeholder_geniesim.yaml")))
         self.prims = json.loads(os.environ.get("BMK_PRIMS", "{}"))
-        self.out_root = Path(os.environ.get("BMK_OUT", "/maxinsight_sim/out/runs"))
+        self.out_root = Path(os.environ.get("BMK_OUT", str(ROOT / "out/runs")))
         self.record = os.environ.get("BMK_RECORD", "1") == "1"
         self.grip_delta = float(os.environ.get("BMK_GRIP_DELTA", "0.15"))
         self.spec = load_any_spec(self.spec_path) if self.spec_path else None   # 原子操作卡、子任务卡、任务卡都行

@@ -38,7 +38,7 @@ python3 -m venv .venv && .venv/bin/pip install pyyaml jsonschema pytest
 | `bmk/adapters/geniesim_hook.py` | Genie Sim 判定钩子：物理步回调里读状态 → 判定 → 录制 |
 | `bmk/adapters/geniesim_signals.py` | 适配层补充信号：末端位置 / 抓法、头部相机视野、关节限位、手臂连杆包围盒、开始动作时刻、受力事件 |
 | `bmk/adapters/geniesim_launch.py` | 不改 Genie Sim 文件，把钩子挂进它的回合循环 |
-| `tools/geniesim_up.sh` | 在宿主机启动 geniesim4 容器，并把本项目挂到 `/maxinsight_sim` |
+| `tools/geniesim_up.sh` | 在宿主机启动 geniesim4 容器，并把本仓库同步到容器里的 `$MSS_CTR` |
 | `tools/bmk_bench.sh` | 在容器里带钩子跑 Genie Sim 任务 |
 | `tools/scripted_server.py` | 按脚本出动作的推理服务（不接模型也能跑回合） |
 | `tools/replay.py` | 用录制的 `states.jsonl` 离线重跑判定 |
@@ -84,19 +84,20 @@ python3 -m venv .venv && .venv/bin/pip install pyyaml jsonschema pytest
 - **采样按契约过滤**：判定要用到的部位（如 `$container.cavity`）实例必须在契约里声明过，没声明的实例不参与采样；所有实例都缺部位时直接报错。
 
 ## 在 Genie Sim 里运行（工作站）
-代码在工作站的 `/home/yelin/codes/maxinsight_sim`，容器里挂在 `/maxinsight_sim`。
+代码在工作站的 `/home/yelin/codes/maxinsights_sim_self`。宿主机脚本先用 `tools/_env.sh` 的 `mss_sync` 把代码同步到 `genie_sim/output/maxinsights_sim_self`，容器里就是 `$MSS_CTR`（`/workspace/output/maxinsights_sim_self`）。手动在容器里跑之前，先在宿主机执行 `bash -c '. tools/_env.sh; mss_sync'`。
 
 ```bash
 # 宿主机：启动容器（机器重启后需要）
-cd /home/yelin/codes/maxinsight_sim && ./tools/geniesim_up.sh
+cd /home/yelin/codes/maxinsights_sim_self && ./tools/geniesim_up.sh
 
 # 进容器（要用 isaac-sim 用户）
 docker exec -it -u isaac-sim geniesim4 bash -lc 'export PATH=$HOME/.local/bin:$PATH; exec bash'
 
 # 容器里：带判定钩子跑一个任务。推理服务地址照常用 --infer-host
-BMK_SPEC=/maxinsight_sim/specs/atoms/PLACE.IN.yaml \
+MSS_CTR=/workspace/output/maxinsights_sim_self
+BMK_SPEC=$MSS_CTR/specs/atoms/PLACE.IN.yaml \
 BMK_BINDINGS='{"obj":"benchmark_beverage_bottle_0fe25dfa","container":"storage_bin"}' \
-/maxinsight_sim/tools/bmk_bench.sh g2op_manip_take_wrong_item_shelf --infer-host localhost:18999 -- \
+$MSS_CTR/tools/bmk_bench.sh g2op_manip_take_wrong_item_shelf --infer-host localhost:18999 -- \
   --benchmark.instance_ids=0 --benchmark.record=false --app.headless=true
 ```
 - 结果写在 `out/runs/<时间>_<任务>/`：`result.json` 是判定记录和诊断信息，`states.jsonl` 是每帧状态，`meta.json` 记录跟踪了哪些物体。

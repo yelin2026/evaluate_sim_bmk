@@ -12,6 +12,7 @@
 #   tools/signals_check.sh idle         # 补货任务什么都不做（对照）
 # 用 18998 端口和 out/runs_signals 目录，不碰另一个窗口的 18999 服务和 out/runs。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 CASE=${1:-idle}
 PORT=18998
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -33,25 +34,25 @@ esac
 # BMK_INIT 需要规格卡（预放瓶子进右手）：用 DEX.REORIENT 的 init
 SPEC_ENV=""
 if [ "$CASE" = limit ] || [ "$CASE" = hold ]; then
-  SPEC_ENV="BMK_SPEC=/maxinsight_sim/specs/atoms/DEX.REORIENT.yaml BMK_BINDINGS='{\"obj\":\"benchmark_beverage_bottle_0fe25dfa\",\"target\":\"front_out\"}'"
+  SPEC_ENV="BMK_SPEC=$MSS_CTR/specs/atoms/DEX.REORIENT.yaml BMK_BINDINGS='{\"obj\":\"benchmark_beverage_bottle_0fe25dfa\",\"target\":\"front_out\"}'"
 fi
 STENV=""; [ -n "$ST" ] && STENV="BMK_SELFTEST='$ST'"
 
 kill_srv() { docker exec geniesim4 bash -c "ps -eo pid,args | grep 'signals_server.py --port $PORT' | grep -v grep | awk '{print \$1}' | xargs -r kill" || true; }
 kill_srv
-docker exec -u isaac-sim geniesim4 bash -lc "cd /maxinsight_sim && python3 tools/signals_check.py contract out/signals_test_contract.yaml"
-docker exec -u isaac-sim -d geniesim4 bash -lc "python3 /maxinsight_sim/tools/signals_server.py --port $PORT $SRV > /tmp/signals_srv_$CASE.log 2>&1"
+docker exec -u isaac-sim geniesim4 bash -lc "cd $MSS_CTR && python3 tools/signals_check.py contract out/signals_test_contract.yaml"
+docker exec -u isaac-sim -d geniesim4 bash -lc "python3 $MSS_CTR/tools/signals_server.py --port $PORT $SRV > /tmp/signals_srv_$CASE.log 2>&1"
 sleep 2
-VID=/maxinsight_sim/out/videos/signals_$(date +%Y%m%d-%H%M%S)_$CASE   # 录像（合成评测视频用：tools/eval_video.py）
+VID=$MSS_CTR/out/videos/signals_$(date +%Y%m%d-%H%M%S)_$CASE   # 录像（合成评测视频用：tools/eval_video.py）
 BEFORE=$(ls -d "$OUT"/2* 2>/dev/null | tail -1 || true)
-docker exec -u isaac-sim geniesim4 bash -lc "BMK_OUT=/maxinsight_sim/out/runs_signals BMK_CONTRACT=/maxinsight_sim/out/signals_test_contract.yaml \
-  $STENV $EXTRA_ENV $SPEC_ENV /maxinsight_sim/tools/bmk_bench.sh $TASK --infer-host localhost:$PORT -- \
+docker exec -u isaac-sim geniesim4 bash -lc "BMK_OUT=$MSS_CTR/out/runs_signals BMK_CONTRACT=$MSS_CTR/out/signals_test_contract.yaml \
+  $STENV $EXTRA_ENV $SPEC_ENV $MSS_CTR/tools/bmk_bench.sh $TASK --infer-host localhost:$PORT -- \
   --benchmark.instance_ids=0 --benchmark.record=true --benchmark.record_video_dir=$VID --benchmark.output_dir=/workspace/output/bmk_signals --app.headless=true > /tmp/signals_sim_$CASE.log 2>&1" || true
 kill_srv
 D=$(ls -d "$OUT"/2* | tail -1)
 if [ "$D" = "$BEFORE" ] || [ ! -f "$D/result.json" ]; then
   echo "仿真没有跑完，看容器里 /tmp/signals_sim_$CASE.log"; exit 2
 fi
-docker exec -u isaac-sim geniesim4 bash -lc "cd /maxinsight_sim && python3 -c \"import json; r=json.load(open('out/runs_signals/$(basename "$D")/result.json')); print('  钩子错误：', r['errors'][:3], ' 信号：', json.dumps(r.get('signals'), ensure_ascii=False))\" && \
+docker exec -u isaac-sim geniesim4 bash -lc "cd $MSS_CTR && python3 -c \"import json; r=json.load(open('out/runs_signals/$(basename "$D")/result.json')); print('  钩子错误：', r['errors'][:3], ' 信号：', json.dumps(r.get('signals'), ensure_ascii=False))\" && \
   python3 tools/signals_check.py judge out/runs_signals/$(basename "$D") $CASE"
 echo "-- 录像：$VID"

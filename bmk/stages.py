@@ -233,7 +233,7 @@ def diagnose_run(run_dir: Path, contract: Optional[AssetContract] = None, work_d
     spec_path = spec_path or meta.get("spec")
     if not spec_path:
         raise ValueError(f"{run_dir}: meta.json 没有规格卡（回合没设 BMK_SPEC），给 --spec")
-    spec_path = str(spec_path).replace("/maxinsight_sim/", str(ROOT) + "/")
+    spec_path = str(local_path(spec_path))   # 容器路径（/workspace/output/maxinsights_sim_self/…，旧的 /maxinsight_sim/…）换成本机路径
     bindings = bindings if bindings is not None else meta.get("bindings") or {}
     contract = contract or AssetContract.load(ROOT / "contracts/placeholder_geniesim.yaml")
     if meta.get("control_hz"):

@@ -4,6 +4,7 @@
 #   tools/init_check.sh hold    # PLACE.IN：饮料瓶预先放进右手，底座站到收纳箱前 0.4–0.7 m
 # 推理服务只保持两臂不动、按参数开合夹爪（tools/scripted_server.py）；看的是 result.json 的 init / valid，不看任务成败。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 CASE=${1:-door}
 case $CASE in
   door)
@@ -18,11 +19,11 @@ case $CASE in
 esac
 kill_srv() { docker exec geniesim4 bash -c 'ps -eo pid,args | grep -E "scripted_(grasp_|pick_)?serve[r]\.py.*--port 18999( |$)" | awk "{print \$1}" | xargs -r kill' || true; }
 kill_srv
-docker exec -u isaac-sim -d geniesim4 bash -lc "python3 /maxinsight_sim/tools/scripted_server.py --port 18999 $SRV > /tmp/init_check_srv.log 2>&1"
+docker exec -u isaac-sim -d geniesim4 bash -lc "python3 $MSS_CTR/tools/scripted_server.py --port 18999 $SRV > /tmp/init_check_srv.log 2>&1"
 sleep 2
 docker exec -u isaac-sim geniesim4 bash -lc "BMK_INIT=1 BMK_SEED=${BMK_SEED:-0} \
-  BMK_SPEC=/maxinsight_sim/specs/atoms/$SPEC.yaml BMK_BINDINGS='$BIND' \
-  /maxinsight_sim/tools/bmk_bench.sh $TASK --infer-host localhost:18999 -- \
+  BMK_SPEC=$MSS_CTR/specs/atoms/$SPEC.yaml BMK_BINDINGS='$BIND' \
+  $MSS_CTR/tools/bmk_bench.sh $TASK --infer-host localhost:18999 -- \
   --benchmark.instance_ids=0 --benchmark.record=false --app.headless=true > /tmp/init_check_sim.log 2>&1" || true
 kill_srv
 D=$(ls -d "$(dirname "$0")"/../out/runs/2*"${TASK#g2op_manip_}" | tail -1)

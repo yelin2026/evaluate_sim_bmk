@@ -4,11 +4,12 @@
 # 读出成功率跌到 50% 的能力边界。在工作站宿主机上运行；被测系统、规格卡、绑定照 agent_bench.sh 的环境变量给。
 #
 #   # 难度参数轴：写进回合绑定的 difficulty，由钩子按规格卡 init 摆出来（BMK_INIT=1），其余难度参数取最易档
-#   AXIS_KIND=difficulty BMK_SPEC=/maxinsight_sim/specs/atoms/DEX.REORIENT.yaml BMK_BINDINGS='{"obj":"..."}' \
+#   AXIS_KIND=difficulty BMK_SPEC=$MSS_CTR/specs/atoms/DEX.REORIENT.yaml BMK_BINDINGS='{"obj":"..."}' \
 #     tools/sweep_bench.sh <任务> rotation_deg 5 45 90 135 180
 #   # 环境变量轴：如底座前移量 BASE_SHIFT（越小目标越远），用参考脚本测控制器自己的可达边界
 #   AXIS_KIND=env DECIDER=scripted SCRIPT='[...]' BMK_SPEC=... BMK_BINDINGS=... tools/sweep_bench.sh <任务> BASE_SHIFT 1 0.16 0.12 0.08 0.04 0
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 TASK=${1:?用法：tools/sweep_bench.sh <任务> <轴> <每档回合数> <值>...}
 AXIS=${2:?轴}
 N=${3:?每档回合数}
@@ -27,8 +28,8 @@ for v in "$@"; do
     else
       # 规格卡里其余难度参数取第 0 档（最易），只改这一条轴
       export BMK_INIT=1 BMK_BINDINGS=$(python3 - "$B0" "$AXIS" "$v" "${BMK_SPEC:-}" <<'EOF'
-import json, re, sys
-b, axis, v, spec = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4].replace("/maxinsight_sim/", "")
+import json, os, re, sys
+b, axis, v, spec = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4].replace(os.environ["MSS_CTR"] + "/", "")
 try:
     import yaml
     diff = (yaml.safe_load(open(spec)) or {}).get("difficulty") or {}

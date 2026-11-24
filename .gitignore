@@ -1,5 +1,7 @@
 __pycache__/
 *.pyc
+# out is a symlink to the container mirror's out (tools/_env.sh)
+out
 out/
 .venv/
 .venv_agent/

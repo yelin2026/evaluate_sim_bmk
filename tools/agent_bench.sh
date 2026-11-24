@@ -18,6 +18,7 @@
 # Agent 的画面与决策记录 out/agent_work/<时间>_<任务>/（agent_log.jsonl）。决策用实验账号令牌跑无界面 Claude Code。
 # BMK_SOFT_IK：逆解不收敛时不终止回合，改为保持不动并记到 ik_events.jsonl，Agent 据此中止技能、换做法。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 TASK=${1:?用法：tools/agent_bench.sh <任务名>}
 PORT=${PORT:-18998}                 # 另一个窗口用 18999 跑时设 PORT=18999、OUTNAME=bmk_agent_b
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -76,14 +77,14 @@ elif [ "${BRIDGE:-}" = wam ]; then
 elif [ "${BRIDGE:-}" = agent2act ]; then
   # Opus 5.5 + genie_sim 自带的 Agent2Act（在容器里跑，监听 $PORT）。规划器请求发到宿主机上的本机桥
   # tools/claude_messages_bridge.py（127.0.0.1:18996，配置里写死），桥经 claude -p 用 Claude Code 登录令牌调 Opus（工作站没有 API 密钥）
-  A2A_CFG=${A2A_CONFIG:-/maxinsight_sim/configs/agent2act/g2_opus55.json}
+  A2A_CFG=${A2A_CONFIG:-$MSS_CTR/configs/agent2act/g2_opus55.json}
   nohup "$ROOT/.venv_agent/bin/python" "$HERE/claude_messages_bridge.py" --port 18996 --work "$ROOT/$WORKREL/bridge" \
     --log "$ROOT/$WORKREL/bridge_calls.jsonl" > "$ROOT/$WORKREL/bridge.log" 2>&1 &
   BRIDGE_PID=$!
   docker exec -u "$(id -u):$(id -g)" -w /workspace/source/agent2act geniesim4 bash -c \
     "PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config $A2A_CFG --port $PORT \
-       --log-file /maxinsight_sim/$WORKREL/agent2act.jsonl --trace-dir /maxinsight_sim/$WORKREL/agent2act.trace \
-       > /maxinsight_sim/$WORKREL/server.log 2>&1 & echo \$! > /tmp/a2a_$PORT.pid"
+       --log-file $MSS_CTR/$WORKREL/agent2act.jsonl --trace-dir $MSS_CTR/$WORKREL/agent2act.trace \
+       > $MSS_CTR/$WORKREL/server.log 2>&1 & echo \$! > /tmp/a2a_$PORT.pid"
   for _ in $(seq 60); do ss -ltn | grep -q ":$PORT " && break; sleep 1; done   # 等 Agent2Act 开始监听（导入 + 载 URDF 要几秒）
   ss -ltn | grep -q ":$PORT " || { echo "Agent2Act 没起来："; tail -20 "$ROOT/$WORKREL/server.log"; kill $BRIDGE_PID; exit 3; }
 else
@@ -94,14 +95,14 @@ fi
 SRV=$!
 sleep 2
 if ! kill -0 $SRV 2>/dev/null; then echo "Agent 服务没起来："; tail -5 "$ROOT/$WORKREL/server.log"; exit 3; fi
-VID=/maxinsight_sim/out/videos/agent_${STAMP}_${TASK}
+VID=$MSS_CTR/out/videos/agent_${STAMP}_${TASK}
 EXTRA=""
 for v in BMK_SPEC BMK_BINDINGS BMK_TRUTH BMK_CONTRACT BMK_INIT BMK_REACH BMK_SNAPSHOT BMK_RESTORE BMK_CONTACTS BMK_BODY_CONTACTS BMK_STAIN_VISUAL BMK_PERTURB BMK_PROBES; do   # 判定用的规格卡 / 绑定 / 场景真值，可选
   [ -n "${!v:-}" ] && EXTRA="$EXTRA $v='${!v}'"
 done
-docker exec -u isaac-sim geniesim4 bash -lc "$EXTRA BMK_OUT=/maxinsight_sim/out/runs_agent/${STAMP}_${TASK} \
+docker exec -u isaac-sim geniesim4 bash -lc "$EXTRA BMK_OUT=$MSS_CTR/out/runs_agent/${STAMP}_${TASK} \
   BMK_FIND_PRIMS='${FIND_PRIMS:-counter|checkout|shelf|bin|trash|crate|table|cart|rack|door|box|basket|scanner}' \
-  BMK_TARGET_FILE=/maxinsight_sim/$WORKREL/targets.json BMK_TEST_BASE_SHIFT=${BASE_SHIFT:-0} BMK_STEPOUT_SCALE=${STEPOUT_SCALE:-} BMK_SETTLE_TIMEOUT=${SETTLE_TIMEOUT:-} BMK_SOFT_IK=/maxinsight_sim/$WORKREL/ik_events.jsonl timeout ${SIM_TIMEOUT:-2400} /maxinsight_sim/tools/bmk_bench.sh $TASK \
+  BMK_TARGET_FILE=$MSS_CTR/$WORKREL/targets.json BMK_TEST_BASE_SHIFT=${BASE_SHIFT:-0} BMK_STEPOUT_SCALE=${STEPOUT_SCALE:-} BMK_SETTLE_TIMEOUT=${SETTLE_TIMEOUT:-} BMK_SOFT_IK=$MSS_CTR/$WORKREL/ik_events.jsonl timeout ${SIM_TIMEOUT:-2400} $MSS_CTR/tools/bmk_bench.sh $TASK \
   --infer-host localhost:$PORT -- --benchmark.instance_ids=${INSTANCE:-0} ${GRIPPER_FORCE:+--benchmark.gripper_drive_max_force=$GRIPPER_FORCE} --benchmark.record=true --benchmark.record_video_dir=$VID \
   --benchmark.output_dir=/workspace/output/${OUTNAME:-bmk_agent} --benchmark.pause_physics_during_inference=true --app.headless=true > /tmp/agent_sim_${PORT}_${TASK}.log 2>&1" && SIM_RC=0 || SIM_RC=$?
 # 给 bmk/validity.py 判回合是否有效：仿真退出码（124 = 超时被杀）、回合结束时推理服务是否还活着

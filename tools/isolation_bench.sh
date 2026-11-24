@@ -9,6 +9,7 @@
 #   DECIDER=claude：被测 Agent；指令按原子操作卡的第一条说法、用契约里的中文品名填
 # 其余环境变量照 agent_bench.sh（PORT 缺省 18999、OUTNAME、OBS、MAX_DECISIONS）。执行器参数（GRASP_DZ、STEPOUT_SCALE）取参考解 env。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 LIB=${1:?用法：tools/isolation_bench.sh <library.json> [步骤] [每份快照回合数]}
 ONLY=${2:-}
 N=${3:-1}
@@ -25,7 +26,8 @@ NE=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))['entrie
 for k in $(seq 1 "$N"); do
   for i in $(seq 0 $((NE - 1))); do
     eval "$(python3 - "$LIB" "$i" "$ONLY" "$ROOT" <<'EOF'
-import json, shlex, sys
+import json, os, shlex, sys
+CTR = os.environ["MSS_CTR"]
 lib, i, only, root = json.load(open(sys.argv[1])), int(sys.argv[2]), sys.argv[3], sys.argv[4]
 e = lib["entries"][i]
 if only and e["step"] != only:
@@ -40,12 +42,12 @@ try:   # 指令：原子操作卡第一条说法，参数换成中文品名（Ag
     inst = atom_spec(e["atom"])["instructions"][0].format(**{k: name(v) for k, v in e["bindings"].items()})
 except Exception as ex:
     inst = ""
-snap = e["snapshot"].replace(root + "/", "/maxinsight_sim/")
-if not snap.startswith("/"):          # 库是在容器里用相对路径建的（out/isolation/...）：仿真在容器里按 /maxinsight_sim 解析
-    snap = "/maxinsight_sim/" + snap
+snap = e["snapshot"].replace(root + "/", CTR + "/")
+if not snap.startswith("/"):          # 库是在容器里用相对路径建的（out/isolation/...）：仿真在容器里按 $MSS_CTR 解析
+    snap = CTR + "/" + snap
 print(f"SKIP=0 STEP={shlex.quote(e['step'])} VAR={e['variant']} ATOM={shlex.quote(e['atom'])}")
 print(f"export BMK_RESTORE={shlex.quote(snap + '@' + str(e['t']))}")
-print(f"export BMK_SPEC={shlex.quote('/maxinsight_sim/specs/atoms/' + e['atom'] + '.yaml')}")
+print(f"export BMK_SPEC={shlex.quote(CTR + '/specs/atoms/' + e['atom'] + '.yaml')}")
 print(f"export BMK_BINDINGS={shlex.quote(json.dumps(e['bindings'], ensure_ascii=False))}")
 print(f"EXPERT={shlex.quote(json.dumps(e['expert_script'], ensure_ascii=False))}")
 print(f"INST={shlex.quote(inst)}")

@@ -11,6 +11,7 @@
 # 2026-11-23 实测：瓶子在货架层上（约 0.65 m 外），右手末端在那里最高只到 z≈0.947，只能抬 6 cm 左右，所以 --lift 0.06；
 # 从上往下抓这只瓶子稳态夹持力约 178 N（侧抓约 94 N）；“挤坏”已改成按合爪后的稳态受力取基准，直接用替身契约。
 set -euo pipefail
+. "$(dirname "$0")/_env.sh"; mss_sync   # code -> container mirror $MSS_CTR, see tools/_env.sh
 CASE=${1:-st07_ok}
 PORT=18998
 TASK=g2op_manip_take_wrong_item_shelf
@@ -20,7 +21,7 @@ case $CASE in
   st07_wrong) PLACE="${PLACE_AT:--2.95,-0.80,0.89}" ;;        # 放回货架（原位旁边），没放进收纳箱
   *) echo "未知用例 $CASE"; exit 1 ;;
 esac
-SPEC=/maxinsight_sim/specs/subtasks/ST07.yaml
+SPEC=$MSS_CTR/specs/subtasks/ST07.yaml
 BIND="{\"obj\":\"$OBJ\",\"container\":\"storage_bin\"}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/../out/runs_subtask
@@ -28,17 +29,17 @@ mkdir -p "$OUT"
 kill_srv() { docker exec geniesim4 bash -c "ps -eo pid,args | grep 'scripted_pick_server.py --port $PORT' | grep -v grep | awk '{print \$1}' | xargs -r kill" || true; }
 kill_srv
 docker exec -u isaac-sim geniesim4 rm -f /tmp/bmk_targets_sub.json
-docker exec -u isaac-sim -d geniesim4 bash -lc "python3 /maxinsight_sim/tools/scripted_pick_server.py --port $PORT --target $OBJ --arm right \
+docker exec -u isaac-sim -d geniesim4 bash -lc "python3 $MSS_CTR/tools/scripted_pick_server.py --port $PORT --target $OBJ --arm right \
   --targets-file /tmp/bmk_targets_sub.json --place=$PLACE --lift 0.06 ${PICK_ARGS:-} > /tmp/subtask_srv_$CASE.log 2>&1"
 sleep 2
 if ! docker exec geniesim4 bash -c "ps -eo args | grep -q 'scripted_pick_server.py --port $PORT' "; then
   echo "推理服务没起来，日志 /tmp/subtask_srv_$CASE.log："; docker exec geniesim4 tail -3 /tmp/subtask_srv_$CASE.log; exit 3
 fi
-VID=/maxinsight_sim/out/videos/subtask_$(date +%Y%m%d-%H%M%S)_$CASE   # 录像（合成评测视频用：tools/eval_video.py）
+VID=$MSS_CTR/out/videos/subtask_$(date +%Y%m%d-%H%M%S)_$CASE   # 录像（合成评测视频用：tools/eval_video.py）
 BEFORE=$(ls -d "$OUT"/2* 2>/dev/null | tail -1 || true)
-docker exec -u isaac-sim geniesim4 bash -lc "BMK_OUT=/maxinsight_sim/out/runs_subtask BMK_SPEC=$SPEC BMK_BINDINGS='$BIND' \
+docker exec -u isaac-sim geniesim4 bash -lc "BMK_OUT=$MSS_CTR/out/runs_subtask BMK_SPEC=$SPEC BMK_BINDINGS='$BIND' \
   BMK_TEST_BASE_SHIFT=0.3 BMK_TARGET_FILE=/tmp/bmk_targets_sub.json \
-  /maxinsight_sim/tools/bmk_bench.sh $TASK --infer-host localhost:$PORT -- --benchmark.instance_ids=0 --benchmark.record=true --benchmark.record_video_dir=$VID \
+  $MSS_CTR/tools/bmk_bench.sh $TASK --infer-host localhost:$PORT -- --benchmark.instance_ids=0 --benchmark.record=true --benchmark.record_video_dir=$VID \
   --benchmark.output_dir=/workspace/output/bmk_subtask --benchmark.pause_physics_during_inference=true --app.headless=true > /tmp/subtask_sim_$CASE.log 2>&1" || true
 kill_srv
 D=$(ls -d "$OUT"/2* | tail -1)
