@@ -60,7 +60,10 @@ dt 跟机器人和策略走：
 - 固定底座 G1（render_task*.py，run_episode 的 fixed 模式）用 `canonical("fixed")`，dt = 1/120；
 - 行走 G1 用 `canonical("floating")`，dt = 1/200，这是行走策略的训练频率。
 
-两套设置只有 dt 不同。如果运行器自己设 dt，就调用 `apply_physics_settings(stage, canonical(), set_dt=False)`，只写求解器和确定性相关的项。注意：可复现性只在 1/120 下测过；行走策略在 CPU PhysX 下的速度和稳定性要由「G1 行走策略接入评测运行器」会话确认。
+两套设置只有 dt 不同。如果运行器自己设 dt，就调用 `apply_physics_settings(stage, canonical(), set_dt=False)`，只写求解器和确定性相关的项。行走模式（1/200）已验证：
+- 在 P110 上用 `tools/g1/loco_bench.py --canonical` 跑同样三条指令（vx 0.3；wz 0.5；vx 0.2 + vy 0.1，每条 5 s），两个独立进程的输出 66 行逐行相同（精度 mm / 0.1°），其中包含行走策略的闭环推理（run 20261124_220021_7427）。
+- 「G1 行走策略接入评测运行器」会话实测，CPU PhysX（canonical）下行走的速度和稳定性与默认设置几乎一样：vx 0.3 走 5 s，canonical 下前进 0.900 m、默认设置下 0.884 m，都没有摔倒。
+- `run_episode.py` 已改用 `canonical(args.base)`，开跑前执行 `manifest.verify`。不一致时只在 result.json 里标记，不拒跑。
 
 | 项 | 值 | 理由 |
 |---|---|---|
@@ -121,6 +124,6 @@ python3 tools/bmk6/analyze.py ~/bmk6/*.json
 
 - 只测了 task 3 的 L0。另外两个任务（微波炉门的关节、保温壶）没有单独测。物理设置相同，结论 1–3 预计同样成立，但对扰动的敏感度要各自测。
 - 跨机器只比较了这两台机器，而且两台都是 AMD CPU。Intel CPU 没有测。manifest 记录了机器信息（CPU、GPU），不一致时只报告；需要严格时用 `--strict-machine`。
-- 1/200（行走模式）下的可复现性没有单独测。
+- 1/200 下只比较了打印精度（mm），没有逐位比对完整状态。
 - G2（Genie Sim 路径，`bmk_bench.sh`）的物理由 Genie Sim 的 app.py 建立，用的是 GPU PhysX。没有接入这套设置，因为改成 CPU 会改变已有 G2 基线的行为，需要用户决定。
 - 策略推理（GPU）的确定性属于 BMK 7/运行器的范围，这里没有覆盖。
