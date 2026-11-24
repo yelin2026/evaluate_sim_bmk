@@ -137,8 +137,12 @@ def test_sampling_counts():
 
 
 def test_sampling_reports_missing_assets():
+    # 2026-11-24 起契约里有 kosmo 微波炉（标了 cavity），这里去掉微波炉，保持“所有候选都缺部位时报错”的用例
+    import copy
+    c = copy.copy(CONTRACT)
+    c.by_category = {**CONTRACT.by_category, "microwave": []}
     with pytest.raises(ValueError, match="space"):
-        sample_episodes(SPECS["GRASP.CONSTRAINED"], CONTRACT, seeds=[0])
+        sample_episodes(SPECS["GRASP.CONSTRAINED"], c, seeds=[0])
 
 
 def _export(atom, tmp_path):

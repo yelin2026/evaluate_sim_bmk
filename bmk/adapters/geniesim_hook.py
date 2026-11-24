@@ -238,6 +238,12 @@ class StateReader:
                 # 机身连杆也开：机身碰到门 / 货架等要记 robot_contacts。BMK_BODY_CONTACTS=0 时只开手部
                 if root == self.robot_root and _side_of(path) is None and os.environ.get("BMK_BODY_CONTACTS", "1") == "0":
                     continue
+                if prim.HasAPI(PhysxSchema.PhysxContactReportAPI):
+                    # 资产里已经开了接触报告（如 kosmo 场景的 genie_g2 外壳预先写好，阈值 0）就不再写：
+                    # 运行时改 apiSchemas 会让该刚体子树重组，已被 Genie Sim 包进铰接视图的物体（微波炉、保温壶）
+                    # 会让物理视图失效，机器人关节也读不到了（2026-11-24 实测 Failed to get DOF positions）
+                    n += 1
+                    continue
                 api = PhysxSchema.PhysxContactReportAPI.Apply(prim)
                 api.CreateThresholdAttr().Set(0.0)
                 n += 1
@@ -314,6 +320,24 @@ class StateReader:
                 return "obj", oid
         return "other", None
 
+    def _pose_path(self, root: str) -> str:
+        """读物体位姿用的 prim：根下有 entity 或根本身是刚体时用根（Genie Sim 资产）；否则用根下第一个刚体
+        （kosmo 资产的根是不动的 Xform，刚体在 <物体>/Model/Links/<link>，读根的位姿永远是初始位姿，倾倒判不出来）。"""
+        cache = self.__dict__.setdefault("_pose_paths", {})
+        if root not in cache:
+            from isaacsim.core.utils.stage import get_current_stage
+            from pxr import Usd, UsdPhysics
+            stage = get_current_stage()
+            rp = stage.GetPrimAtPath(root)
+            path = root
+            if rp and rp.IsValid() and not stage.GetPrimAtPath(root + "/entity").IsValid() and not rp.HasAPI(UsdPhysics.RigidBodyAPI):
+                for prim in Usd.PrimRange(rp):
+                    if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                        path = str(prim.GetPath())
+                        break
+            cache[root] = path
+        return cache[root]
+
     # ---------- 每次采样（物理线程） ----------
     def read(self, t: float, physics_dt: float) -> WorldState:
         from isaacsim.core.utils.bounds import compute_aabb, create_bbox_cache
@@ -323,7 +347,7 @@ class StateReader:
         objects: Dict[str, ObjState] = {}
         for oid, root in self.objects.items():
             try:
-                pos, quat = self.api.get_obj_world_pose(root)
+                pos, quat = self.api.get_obj_world_pose(self._pose_path(root))
                 bb = compute_aabb(cache, prim_path=root)
                 objects[oid] = ObjState(tuple(float(x) for x in pos), AABB(tuple(map(float, bb[:3])), tuple(map(float, bb[3:]))),
                                         tuple(float(x) for x in quat))
@@ -364,7 +388,7 @@ class StateReader:
         # 铰接物体：关节值。转动关节换算成度；契约 part 可声明 unit: m（滑动）或 joint_index
         arts = getattr(self.api, "articulat_objects", {}) or {}
         for oid, root in self.objects.items():
-            art = arts.get(root) or arts.get(root + "/entity")
+            art = arts.get(root) or arts.get(root + "/entity") or next((v for k, v in arts.items() if root and k.startswith(root + "/")), None)   # 铰接根在物体根下面（kosmo 资产：<物体>/Model/Links/cabinet）
             if art is None:
                 continue
             try:
@@ -673,7 +697,7 @@ class BmkJudgeHook(HookBase):
             _, oid, idx, d0, d1, t0, t1 = self.selftest
             root = self.reader.objects.get(oid)
             arts = getattr(self.reader.api, "articulat_objects", {}) or {}
-            art = arts.get(root) or arts.get((root or "") + "/entity")
+            art = arts.get(root) or arts.get((root or "") + "/entity") or next((v for k, v in arts.items() if root and k.startswith(root + "/")), None)   # 铰接根在物体根下面（kosmo 资产：<物体>/Model/Links/cabinet）
             if art is None:
                 return
             u = min(1.0, max(0.0, (t - t0) / (t1 - t0)))
@@ -687,9 +711,16 @@ class BmkJudgeHook(HookBase):
         root = self.reader.objects.get(oid)
         if root is None:
             return
-        path = root + "/entity" if get_current_stage().GetPrimAtPath(root + "/entity").IsValid() else root
         if self._move_start is None:
-            self._rigid = SingleRigidPrim(path)
+            # 铰接物体（kosmo 保温壶：根 <物体>/Model/Links/vessel）整体搬要走铰接根；普通刚体走 entity 或第一个刚体
+            arts = getattr(self.reader.api, "articulat_objects", {}) or {}
+            art = next((v for k, v in arts.items() if k == root or k.startswith(root + "/")), None)
+            if art is not None:
+                self._rigid = art
+            else:
+                stage = get_current_stage()
+                path = root + "/entity" if stage.GetPrimAtPath(root + "/entity").IsValid() else (self._body_path(oid) or root)
+                self._rigid = SingleRigidPrim(path)
             pos, quat = self._rigid.get_world_pose()
             self._move_start = (tuple(float(v) for v in pos), quat)
         p0, quat = self._move_start

@@ -82,7 +82,21 @@ categories:
           cavity: {derive: aabb_shrink, factor: 0.9}
           rim: {derive: aabb_top_band, height_m: 0.02}
   microwave:
-    instances: []
+    instances:
+      # kosmo 家电店（genie_sim_assets/background/kosmo_appliances，任务 g2op_manip_kosmo_open_microwave）沿墙水台上的微波炉。
+      # id 与 /World/Objects 下的 prim 名相同：钩子会按名字自动跟踪 /World/Objects 的子 prim，id 不同会被跟踪两次，
+      # 搬动时另一个别名被当成旁边的物体判 knock_over（2026-11-24 实测）
+      # 铰接物体：根 cabinet（ArticulationRoot，10.5 kg，没有固定到台面），门轴 door_hinge 竖直、0–106°、只有阻尼没有刚度；
+      # 门在机器人正前方（正面朝 -x），门轴在 +y 侧（y≈-2.527），把手 silver_pull 是门自由边上的竖杆
+      # （x -3.625~-3.602，y -2.862~-2.846，z 0.901~1.068）。2026-11-24 接入
+      - id: Microwave
+        name_zh: 微波炉
+        prim: /World/Objects/Microwave
+        parts:
+          door: {joint_index: 0, open_deg: 75}
+          handle: {}
+          cavity: {derive: world_box, lo: [-3.582, -2.856, 0.871], hi: [-3.277, -2.546, 1.067]}
+          door_swing: {derive: door_swing, front: -x}
   fridge:
     instances:
       # 替身：Genie Sim open_the_door 任务里的房间门（单旋转关节，ADER 用弧度 PushPull 判）。
@@ -170,6 +184,38 @@ categories:
           # 车筐：按 2026-11-23 录到的车内瓶子范围（x -0.13–0.12，y -0.99–-0.48，z 0.71–0.86）外扩约 10 cm 手工标注。
           # TODO: 用购物车包围盒核对
           cavity: {derive: world_box, lo: [-0.25, -1.05, 0.62], hi: [0.25, -0.34, 1.00]}
+  thermos:
+    default_max_extra_force_n: 60
+    force_source: "待数据：保温壶外壳没找到公开的耐压数值，暂按饮料瓶类别的 60 N，资产方交付时实测或提供"
+    instances:
+      # kosmo 家电店沿墙水台上 4 只白色保温壶之一（任务 g2op_manip_kosmo_move_thermos 移的是前排左边这只）。
+      # 铰接物体：根 vessel（ArticulationRoot，0.47 kg）+ 翻盖 lid（lid_hinge 0–103°）。物体系 +Z 朝上（与 Genie Sim 的
+      # genie_* 资产 +Y 朝上不同，Genie Sim 自带的 Upright 检查不能直接用）。壶身直径约 15 cm、高 29 cm，
+      # 把手 fixed_handle 朝向过道（-x 侧，z 0.949–1.107，厚 5.6 cm）。2026-11-24 接入
+      - id: KettleFrontLeft
+        name_zh: 保温壶
+        prim: /World/Objects/KettleFrontLeft
+        parts:
+          up: {normal: [0, 0, 1]}
+          handle: {}
+      - {id: KettleFrontRight, name_zh: 保温壶（前右）, prim: /World/Objects/KettleFrontRight, parts: {up: {normal: [0, 0, 1]}}}
+      - {id: KettleRearLeft, name_zh: 保温壶（后左）, prim: /World/Objects/KettleRearLeft, parts: {up: {normal: [0, 0, 1]}}}
+      - {id: KettleRearRight, name_zh: 保温壶（后右）, prim: /World/Objects/KettleRearRight, parts: {up: {normal: [0, 0, 1]}}}
+  counter:
+    instances:
+      # kosmo 家电店岛台侧翼（背景碰撞体 /World/Aligned/Collision/IslandWingSurface，顶面 1.092 m），
+      # 在沿墙水台对面、过道宽约 0.81 m。G2 底盘固定，保温壶要放到这里（转腰 180°），卡座桌离水台约 4 m 够不着。
+      - id: kosmo_island
+        name_zh: 岛台
+        prim: /World/Aligned/Collision/IslandWingSurface
+        parts:
+          wing_top: {derive: world_box, lo: [-6.116, -3.715, 1.072], hi: [-4.646, -2.074, 1.092]}
+      # 沿墙水台（WallCounterSurface，顶面 0.829–0.846 m；保温壶区 KettleCountertopSupport 0.832–0.836 m）
+      - id: kosmo_wall_counter
+        name_zh: 水台
+        prim: /World/Aligned/Collision/WallCounterSurface
+        parts:
+          top: {derive: world_box, lo: [-3.839, -3.584, 0.816], hi: [-3.236, 1.863, 0.846]}
   checkout_counter:
     instances:
       # 沙盒商店的收银台（背景物体）。台面按点查询（at:1.87,-2.13,0.86）实测：collider_body_05，顶面 0.879 m

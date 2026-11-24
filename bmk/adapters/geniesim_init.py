@@ -105,7 +105,7 @@ class GenieSimInit:
         a = st.args
         root = self.reader.objects[a["obj"]]
         arts = getattr(self.reader.api, "articulat_objects", {}) or {}
-        art = arts.get(root) or arts.get(root + "/entity")
+        art = arts.get(root) or arts.get(root + "/entity") or next((v for k, v in arts.items() if root and k.startswith(root + "/")), None)   # 铰接根在物体根下面（kosmo 资产：<物体>/Model/Links/cabinet）
         if art is None:
             raise KeyError(f"{a['obj']} 不是铰接物体")
         v = a["target_value"] if a["unit"] == "m" else math.radians(a["target_value"])
