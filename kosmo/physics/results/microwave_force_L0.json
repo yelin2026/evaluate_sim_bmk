@@ -1,0 +1,140 @@
+{
+  "door_mass_kg": 1.5295823812484741,
+  "cabinet_mass_kg": 10.488479614257812,
+  "hinge": {
+    "physxJointAxis:angular:staticFrictionEffort": 0.6539999842643738,
+    "physxJointAxis:angular:dynamicFrictionEffort": 0.49050000309944153,
+    "drive:angular:physics:damping": 0.0007853981805965304,
+    "drive:angular:physics:maxForce": 5.0
+  },
+  "lever_m": 0.327,
+  "pulls": {
+    "0.5": {
+      "force_n": 0.5,
+      "angle_deg": 0.0,
+      "time_to_90_s": null,
+      "cabinet_slide_mm": 0.1,
+      "cabinet_tilt_deg": 0.0
+    },
+    "1.0": {
+      "force_n": 1.0,
+      "angle_deg": 0.0,
+      "time_to_90_s": null,
+      "cabinet_slide_mm": 0.1,
+      "cabinet_tilt_deg": 0.0
+    },
+    "2.0": {
+      "force_n": 2.0,
+      "angle_deg": 90.3,
+      "time_to_90_s": 1.22,
+      "cabinet_slide_mm": 0.1,
+      "cabinet_tilt_deg": 0.0
+    },
+    "3.0": {
+      "force_n": 3.0,
+      "angle_deg": 90.2,
+      "time_to_90_s": 0.99,
+      "cabinet_slide_mm": 0.0,
+      "cabinet_tilt_deg": 0.0
+    },
+    "5.0": {
+      "force_n": 5.0,
+      "angle_deg": 90.6,
+      "time_to_90_s": 0.93,
+      "cabinet_slide_mm": 0.0,
+      "cabinet_tilt_deg": 0.0
+    },
+    "10.0": {
+      "force_n": 10.0,
+      "angle_deg": 90.2,
+      "time_to_90_s": 0.91,
+      "cabinet_slide_mm": 0.1,
+      "cabinet_tilt_deg": 0.0
+    },
+    "20.0": {
+      "force_n": 20.0,
+      "angle_deg": 90.2,
+      "time_to_90_s": 0.9,
+      "cabinet_slide_mm": 0.1,
+      "cabinet_tilt_deg": 0.0
+    }
+  },
+  "breakaway_n": 2.0,
+  "coast": {
+    "release_deg": 45.8,
+    "speed_dps": 101.2,
+    "coast_deg": 10.0
+  },
+  "drift_45_deg": -0.0,
+  "criteria": {
+    "not_too_stiff_le10N_opens_90": {
+      "pass": true,
+      "min_force_n": 2.0
+    },
+    "stays_closed_untouched": {
+      "pass": true,
+      "drift_deg": 0.27,
+      "secs": 40.0,
+      "trace": [
+        [
+          0.0,
+          -0.0
+        ],
+        [
+          5.0,
+          0.27
+        ],
+        [
+          10.0,
+          0.27
+        ],
+        [
+          15.0,
+          0.27
+        ],
+        [
+          20.0,
+          0.27
+        ],
+        [
+          25.0,
+          0.27
+        ],
+        [
+          30.0,
+          0.27
+        ],
+        [
+          35.0,
+          0.27
+        ]
+      ]
+    },
+    "not_too_light": {
+      "pass": true,
+      "angle_at_0.5N": 0.0,
+      "coast_deg": 10.0,
+      "drift_deg": -0.0,
+      "breakaway_n": 2.0
+    },
+    "body_stays_at_20N": {
+      "pass": true,
+      "max_slide_mm": 0.1,
+      "max_tilt_deg": 0.0
+    }
+  },
+  "pass": true,
+  "args": {
+    "mode": "force",
+    "level": "L0",
+    "forces": "0.5,1,2,3,5,10,20",
+    "no_overrides": false,
+    "sweep_s": 6.0,
+    "hinge_friction": null,
+    "rest_s": 40.0,
+    "gcomp": 1.0,
+    "tag": ""
+  },
+  "test": "microwave_force_L0",
+  "written": "2026-11-24 14:20:57"
+}

@@ -1,0 +1,180 @@
+# kosmo/physics — BMK 1：让三个任务的物理是真的（摩擦抓取、可推购物车、可拉开的微波炉门）
+
+目标：策略可以靠真实接触完成任务——不再把物体粘在手上、不再把购物车设成 kinematic。
+本目录 = 物理覆盖层 + 可复现的独立测试脚本 + 实测结果。所有测试只跑物理（无渲染，CPU PhysX，120 Hz，与
+`tools/g1/run_episode.py` 一致）。
+
+| 文件 | 作用 |
+|---|---|
+| `physics_overrides.usda` | 物理覆盖层。作为 **session layer 的子层**使用（最强层，压过任务文件和资产）：`stage.GetSessionLayer().subLayerPaths.append(".../kosmo/physics/physics_overrides.usda")`。路径与任务 USD 一致：`/World/Robot`（G1 + Dex1 base-fix）、`/World/Objects/<Name>`、`/World/PhysicsScene` |
+| `common.py` | 公共函数（建场景、加机器人/物体、碰撞点、结果 JSON） |
+| `grasp_test.py` | 摩擦抓取：G1 右臂 IK 摆位 → 合指 → 提起 15 cm → 保持 5 s |
+| `cart_test.py` | 购物车：在 `cart_drinks_to_cart/L0` 扫描地面上推把手；三种饮料从筐沿上方 15 cm 落入 |
+| `microwave_test.py` | 微波炉门：`--mode force` 把手处施力；`--mode gripper` G1+Dex1 摩擦夹住把手沿门弧拉开 |
+| `mw_reach.py` | 离线（纯 python3，无 GPU）：搜索 base-fix G1 能跟随门把手 0→100° 的站位，供 gripper 测试用 |
+| `run.sh` / `run_all.sh` | GPU 工作站：拷到容器私有目录 `/home/isaac-sim/bmk1_physics`，用 `tools/gpu_slot.sh` 排队运行，结果 JSON 拷回 `results/` |
+| `p110_all.sh` | P110 上同样的批量（配合 `tools/p110/run_on_p110.sh`） |
+| `results/*.json` | 每个测试的实测数字与 pass/fail |
+
+## 复现命令
+
+GPU 工作站（`/home/yelin/codes/maxinsights_sim_self`）：
+```bash
+kosmo/physics/run_all.sh                         # 全部：4 个抓取 + 购物车 + 微波炉 force + gripper
+kosmo/physics/run.sh grasp_test.py --obj cola     # grape | orange | cola | thermos
+kosmo/physics/run.sh cart_test.py
+kosmo/physics/run.sh microwave_test.py --mode force
+kosmo/physics/run.sh microwave_test.py --mode gripper
+docker exec -u isaac-sim geniesim4 python3 <repo 副本>/kosmo/physics/mw_reach.py   # 站位搜索（已存 results/mw_reach_L0.json）
+```
+P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_all.sh'`。
+每个测试 20–60 s。诊断开关：`grasp_test.py --obj box|none`（4×4×10 cm 方块 / 空合指）、`--force --mass --pad-mu --grasp side|top`；
+`cart_test.py --flat --box-floor --deactivate <collider> --no-overrides`；`microwave_test.py --hinge-friction s,d --gcomp`。
+
+## 实测结果（2026-11-24，GPU 工作站，最终覆盖层；JSON 在 `results/`）
+
+总表：所有判据都通过（✅），除了 1 行有说明的基线（无覆盖层，用来对比）。
+
+### 1. 摩擦抓取（G1 base-fix + Dex1，`grasp_test.py`，不粘手）
+
+| 物体 | 质量 | 夹持力/指（实测） | 提起（≥15 cm） | 保持 5 s 滑移（<1 cm） | 合指时物体位移/速度（不被弹飞） | 穿透（<3 mm，不压坏） | 结果 |
+|---|---|---|---|---|---|---|---|
+| 葡萄汁 `genie_beverage_bottle_009` | 0.45 kg | 30 N | 16.9 cm | 0.01 mm | 2.1 mm / 0.05 m/s | 无（垫间隙 > 瓶宽） | ✅ |
+| 橙汁 `genie/juice` | 0.45 kg | 30 N | 16.9 cm | 0.01 mm | 2.4 mm / 0.05 m/s | 无 | ✅ |
+| 可乐 `benchmark_beverage_bottle_001` | 0.35 kg | 30 N | 17.4 cm | 0.01 mm | 2.2 mm / 0.06 m/s | 1.5 mm | ✅ |
+| 保温壶（kettle，捏把手，带盖铰链） | 0.47 + 0.04 kg | 18 N | 16.2 cm | 0.02 mm（转动 0.01°） | 1.9 mm / 0.02 m/s | 无 | ✅ |
+
+- 侧面抓取：手指水平，闭合轴水平。瓶和罐夹在 45% 高度；保温壶转到把手朝手，夹在把手竖杆中段（宽 28 mm）。
+- 手抬起 17.7–18.3 cm（IK 多给 7 cm 补偿手臂下垂）。提升过程中物体在手里滑 ≤0.5 mm。
+- 开口间隙 90 mm。物体宽：瓶约 60 mm，罐 65 mm，把手 28 mm。
+
+### 2. 购物车（`cart_drinks_to_cart/L0` 扫描地面，`cart_test.py`）
+
+| 推力（两手在把手 ±15 cm，离地 0.80 m） | 走完 1 m | 1 m 时速度 | 侧偏 / 偏航 | 手的纠偏力 | 最大倾斜 / 轮离地 | 松手后滑行 |
+|---|---|---|---|---|---|---|
+| 10 N | 推不动（起步阻力 10–20 N） | – | – | – | 0.6° | – |
+| 20 N | 2.34 s ✅ | 0.87 m/s | 3.8 cm / 4.8° | 8.1 N | 1.3° / 7 mm | 0.27 m |
+| 30 N | 1.26 s ✅ | 1.61 m/s | 3.5 cm / 4.3° | 7.3 N | 1.7° / 7 mm | 0.90 m |
+| 40 N | 0.96 s ✅ | 2.08 m/s | 3.8 cm / 4.8° | 9.0 N | 1.6° / 8 mm | 1.49 m |
+
+- 判据：20–40 N 在 5 s 内推 1 m；直线（侧偏 < 5 cm、偏航 < 5°、手的纠偏力 < 10 N）；不翻（< 5°）；滑行 < 1.5 m。全部 ✅。
+  偏航和 40 N 的滑行离限值较近。
+- 掉落：三种饮料从筐沿上方 15 cm 掉入（竖着一轮、横着一轮），**6/6 落在筐内且静止**，车移动 0.06 / 0.01 cm。✅
+- 基线（无覆盖层，`cart_L0_nooverride.json`）：20 N 推 6 s 一动不动。原因是底盘盒接地，μ=0.5。
+- 推法说明：一个固定在世界系、作用在把手中点的力是不稳定的（像推绳子），车会越推越歪。
+  所以测试用「两只手」：每只推 F/2，并用 600 N/m 的弹簧阻尼保持把手在直线上、不转。报告手需要的纠偏力（≤ 9 N）。
+
+### 3. 微波炉门（`open_microwave/L0`，`microwave_test.py`）
+
+`--mode force`（把手处沿开门方向施力，机器人不参与）：
+
+| 力 | 0.5 N | 1 N | 2 N | 3 N | 5 N | 10 N | 20 N |
+|---|---|---|---|---|---|---|---|
+| 结果 | 不动 | 不动 | 1.22 s 到 90° | 0.99 s | 0.93 s | 0.91 s | 0.90 s |
+
+- 起步力 2.0 N：铰链静摩擦 0.654 N·m ÷ 力臂 0.327 m，和理论一致。
+- 关节最大速度 103°/s 封顶，所以 ≥3 N 都约 0.9 s 到 90°。
+- 5 N 拉到 45° 时松手，再滑 10°。45° 处不施力，3 s 不动。柜体（10.5 kg）在 20 N 下滑动 0.1 mm、倾斜 0°。
+- **不施力静置 40 s，门转 0.27°**（L0 原布局）。
+- 判据：≤10 N 能拉到 90°（不太硬）；0.5 N 拉不开、松手滑行 < 30°、静置漂移 < 2°（不太轻）；柜体不动。全部 ✅。
+
+`--mode gripper`（G1 + Dex1 摩擦夹住把手，沿门弧拉）：
+
+- 门到 **94.8°** ✅。门跟随指令：5→2°、50→48°、95→92°。
+- 夹持中把手滑移 11 mm（到 90° 为止，< 20 mm）✅。整段弧（到 100° 门接近限位）是 70 mm。
+- 柜体滑动 0.5 mm ✅。
+- 前提 1：base-fix G1 在 L0 布局的站位（把手离骨盆 0.67 m）**够不到把手**。`mw_reach.py` 搜出的站位是
+  (-4.008, -2.386)，yaw 7.4°，离门 0.40 m，偏向铰链侧 0.45 m；手绕竖直把手可再转 ±30°。
+  真任务里这一段靠走路/下蹲。
+- 前提 2：手臂加了**重力前馈**（`get_generalized_gravity_forces`）。USD 里的手臂驱动只有 100 N·m/rad，没有前馈时伸手会下垂 5–10 cm。
+- 前提 3：pad 中心对准把手外 1.5 cm。5 cm 长的指垫不能顶到门板（把手离门只有 1.6 cm）。
+
+
+## 覆盖层里改了什么（以及为什么）
+
+**Dex1 手指**（`/World/Robot/joints/{left,right}_hand_Joint{1,2}_1`，`*_Link{1,2}_{2,3}`）
+- 驱动：stiffness 3000 N/m、damping 300、maxForce 30 N（原 100 / 1 / 200：力很弱、合指很慢）。目标 = 闭合限位 +0.0245。
+  实测（`get_measured_joint_efforts`）：细件（16 mm 门把、28 mm 保温壶把手）每指约 19 N，6 cm 瓶/罐 30 N（上限）。
+  1000 N/m 时保温壶把手只有 6.6 N、门把在夹持中滑 4 cm；60 N 上限时瓶子被夹到 60 N（过大）。
+  **需要和真机 Dex1-1 的额定夹持力核对**（我手上没有规格），改 maxForce 一个数即可。
+- 指垫材料 `dex1_finger_pad`：静 1.2 / 动 1.0（橡胶），torsional patch 半径 2 cm。原 USD 手指没绑物理材料（PhysX 默认 0.5）。
+- **关掉指身 `Link*_2` 的碰撞**：它的凸包把手指内侧凹处填平，比指垫多伸出 3.5–8 mm，物体实际被凸包夹住、偏心
+  （居中 4 cm 方块时一根手指早 8 mm 接触）。现在只有 4 mm 厚、5×2.8 cm 的指垫 `Link*_3` 接触物体。
+- 资产怪癖（未改）：finger1 的关节零位比 finger2 偏约 16 mm，接触时 q1≠q2 但两指力相等；只看 q 会误判。
+
+**饮料**（`GrapeJuice` / `OrangeJuice` / `Cola` 的 `entity`）
+- 质量 0.45 / 0.45 / 0.35 kg（任务文件写的 0.55 / 0.55 / 0.35；资产自带 0.25）。瓶 4.9×6.0×16.7 cm ≈ 400 ml。
+- 碰撞 convexHull（原 convexDecomposition），contactOffset 4 mm，restOffset 0。
+- 材料 静 0.5 / 动 0.4，combine average（原资产 max 组合会让任何接触都取较大值）。
+- solver 16/2 次迭代，maxDepenetrationVelocity 1 m/s（不被弹飞），CCD 开（落入购物筐不穿底）；场景 `PhysicsScene` 打开 CCD。
+
+**购物车**（`ShoppingCart/entity`，在 `build_tasks.py::add_cart_colliders` 的方盒基础上改）
+- 质量 12 kg（保持）。
+- 4 个低摩擦「滑块轮」（8×4×5 cm 盒，min 组合）：前轮（万向）μ=0.10 `cart_caster`，后轮（定向，防侧滑、走直线）
+  μ=0.20 `cart_caster_rear`，等效滚动阻力约 0.15×12 kg×g ≈ 18 N。位置取自网格里的轮子：
+  前 x=-0.37 z=±0.14、后 x=+0.17 z=±0.20（entity 系，y 向上），底面比生成地面高 3.5 mm（和原底盘盒一样）。
+- 底盘盒抬高到 y∈[-0.33,-0.25]，不再擦地（原来底盘就是接地的，μ=0.5×12 kg ≈ 59 N 才推得动）。
+- 新增把手碰撞 `handle`：3.5×3.5×42 cm 横杆，entity (0.385, 0.385, 0)，离地 0.80 m。
+- 筐体按网格重新拟合：底板顶面 0.07、四壁到 0.32（原墙高到 0.41、把手端墙在筐外 7 cm）。
+- 坑：USD `Cube.size` 是 **double**；写成 `float size = 1` 会被静默忽略、按默认 2 处理——曾让把手变成 84 cm 宽、
+  卡在台面边上把车顶翻（扫描地面上 22° 倾斜）。现在是 `double size = 1`。
+
+**保温壶**（四个 `Kettle*` 的 vessel / lid）：maxDepenetrationVelocity 0.5，vessel 关节体 solver 32/4 次迭代。
+
+**微波炉**：门铰链没改（物理已合理，见结果）。BMK 3 报告：在 L0 的随机变体（xy ±4 cm、yaw ±10°）里，门静置 2 s
+会自己转 4–9°（扫描台面不平，柜体倾斜，门靠重力外摆）。我在 L0 原布局测到 40 s 只转 0.27°。
+真正的「关门保持」（0–3° 内的磁吸、拉开后失效）光靠资产做不了，需要 runner 按门角切换驱动刚度。
+纯资产的折中办法是提高铰链摩擦：`microwave_test.py --hinge-friction 1.5,1.2`，起步力会随之升到约 4.6 N。
+这两个都没有放进本层，交由任务负责人决定。
+
+## 给任务 USD 的改动建议（已发给 `Isaac Sim 资产 + 仿真场景` 会话，由它改 `build_tasks.py`）
+
+见 `results/` 和上面；要点：(1) 任务文件里的 `physics:mass` 在 root layer，会被本覆盖层（session）压住；若要写进任务文件，
+请把本层作为 sublayer 并删掉 build_tasks 里的 mass 覆盖，或直接把数值抄进 build_tasks；(2) `add_cart_colliders`
+按上面的轮/底盘/把手/筐体改；(3) 购物车不要 kinematic；(4) 机器人换 Dex1 时带上手指覆盖。
+
+## 行走（第 4 项）：现状盘点（不做策略，只记录有什么、缺什么）
+
+盘点日期 2026-11-24，只读检查，没有跑仿真。
+
+**已有**
+- **Unitree 下肢速度指令策略**（离 Isaac Sim 6.2 里「速度指令行走 + 手臂/Dex1 自由」最近的一个）：
+  `genie_sim_assets/robot/unitree_g1/loco_policy/policy{,1}.{onnx,npz}`（HF `unitree_sim_isaaclab_usds`，
+  原用于 unitree_sim_isaaclab `action_provider_wh_dds.py`）。
+  - 结构：纯 MLP 910→512→256→128→12，ELU。
+  - 输入：10 帧 × 91 维历史，即 ang_vel 3 + 重力投影 3 + 指令 [vx, vy, wz, 高度 0.8] 4 + 26 关节 q−q0 + 26 dq + 上一动作 29。
+  - 输出：12 个腿关节，动作 ×0.25 加默认姿态；50 Hz。
+  - 腰保持 0；手臂和夹爪由外部指令控制。
+  - 机器上没有 onnxruntime，只能用 npz 做 numpy 前向。
+- **numpy 实现**：在别的会话里，正在做、未提交。仓库 `tools/g1/loco.py`（G1Loco：obs、增益、USD 配置），
+  `run_episode.py --base floating --loco`，`loco_nav_policy.py`（航点 → 速度指令），`loco_test.sh`。
+  第一次站立测试在 Isaac 6.2 里崩溃：`RigidPrim ... Failed to get rigid body velocities from backend`。
+  本目录的微波炉测试也撞到过同类错误：在关节体根上再建第二个 RigidPrim 视图会让视图失效。
+  做法是改用关节体自己的位姿接口。
+- **浮动基 Dex1 USD**：`genie_sim_assets/robot/unitree_g1/g1-29dof_wholebody_dex1/g1_29dof_with_dex1_rev_1_0.usd`，
+  与 `rax-humanoid-arena/.local-runtime/.../g1-29dof_wholebody_dex1` 是同一个文件。
+  - `fix_base: false`，根是 pelvis，脚踝有碰撞，总质量 33.4 kg。
+  - USD 里的驱动是占位值（100 N·m/rad，阻尼 1），真实增益必须在运行时写入。
+- **TWIST2**（`rax-humanoid-arena/HumanoidArena/TWIST2/assets/ckpts/twist2_1017_*.onnx`）、**SONIC**（GEAR-SONIC encoder/decoder）、
+  **realmimic/SuperMimic**：都是动作跟踪器，需要逐帧参考动作（遥操作、mocap 或 VLA）。
+  - TWIST2 的指令里有 vx/vy/wz，但仍然要腿部参考关节流。
+  - SONIC 的接口按 Dex3 配置。
+  - realmimic 是 CC-BY-NC 许可。
+  - 运行时都是 Isaac Lab（5.0 / 6.1 补丁），不是 6.2。
+
+**缺什么**（才能让 G1 + Dex1 在我们的 Isaac 6.2 runner 里真走路）
+1. 浮动基一回合能跑起来：先修好 6.2 下 RigidPrim 视图的崩溃。
+2. 核对 obs 布局、默认姿态、PD 增益与上游 `unitree_sim_isaaclab` 一致。上游源码不在机器上，需要拉取。
+   三套关节顺序（Isaac dof_names、策略交错腿序、29 维旧动作序）只能按关节名映射。
+3. 50 Hz 策略节拍要和 runner 的物理/控制频率对上。
+4. 脚底材料和接触设置，在扫描地面上验证：地面是三角网格、±8 mm 起伏。本目录发现简单碰撞体在这种地面上要小心生成高度。
+5. 验收测试，逐个做：站立 30 s 不倒 → vx 0.3 / wz 0.3 跟踪误差 → 原地转向 → 双臂端持姿态行走 → 推购物车。
+   推车时手上有约 20 N 外力，而策略训练时没有手臂外载。
+6. 手臂重力前馈：本目录微波炉 gripper 测试证明，没有前馈时 100 N·m/rad 的臂会下垂 5–10 cm，够不准把手。
+7. 本层的手指、物体覆盖要加到浮动基机器人上：路径同为 `/World/Robot/...`，可以直接复用。
+
+**风险**
+- 训练在 Isaac Lab（隐式 PD、特定版本），在 6.2 + isaacsim.core 上跑属于 sim2sim，求解器、armature、接触都不同。
+- policy 与 policy1 区别没有文档。
+- `loco_nav_policy.py` 的速度限幅较小（vx −0.2..0.4，wz ±0.5）。
+

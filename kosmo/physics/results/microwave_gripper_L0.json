@@ -1,0 +1,133 @@
+{
+  "door_mass_kg": 1.5295823812484741,
+  "cabinet_mass_kg": 10.488479614257812,
+  "hinge": {
+    "physxJointAxis:angular:staticFrictionEffort": 0.6539999842643738,
+    "physxJointAxis:angular:dynamicFrictionEffort": 0.49050000309944153,
+    "drive:angular:physics:damping": 0.0007853981805965304,
+    "drive:angular:physics:maxForce": 5.0
+  },
+  "lever_m": 0.327,
+  "stance": [
+    -4.012578049459617,
+    -2.3854559926954315,
+    7.373594611557226
+  ],
+  "arc_cmd_max_deg": 100,
+  "door_final_deg": 94.8,
+  "door_after_close_deg": -0.0,
+  "handle_slip_in_grip_max_mm": 11.1,
+  "handle_slip_whole_arc_mm": 70.2,
+  "cabinet_slide_mm": 0.5,
+  "track": [
+    [
+      5,
+      2.2
+    ],
+    [
+      10,
+      8.8
+    ],
+    [
+      15,
+      13.0
+    ],
+    [
+      20,
+      18.3
+    ],
+    [
+      25,
+      23.5
+    ],
+    [
+      30,
+      28.2
+    ],
+    [
+      35,
+      33.5
+    ],
+    [
+      40,
+      38.4
+    ],
+    [
+      45,
+      43.5
+    ],
+    [
+      50,
+      48.2
+    ],
+    [
+      55,
+      53.2
+    ],
+    [
+      60,
+      58.0
+    ],
+    [
+      65,
+      63.5
+    ],
+    [
+      70,
+      68.0
+    ],
+    [
+      75,
+      73.3
+    ],
+    [
+      80,
+      78.3
+    ],
+    [
+      85,
+      83.1
+    ],
+    [
+      90,
+      86.7
+    ],
+    [
+      95,
+      91.9
+    ],
+    [
+      100,
+      96.5
+    ]
+  ],
+  "criteria": {
+    "door_ge_90": {
+      "pass": true,
+      "deg": 94.8
+    },
+    "grip_kept": {
+      "pass": true,
+      "handle_slip_to_90deg_mm": 11.1,
+      "handle_slip_whole_arc_mm": 70.2
+    },
+    "body_stays": {
+      "pass": true,
+      "slide_mm": 0.5
+    }
+  },
+  "pass": true,
+  "args": {
+    "mode": "gripper",
+    "level": "L0",
+    "forces": "0.5,1,2,3,5,10,20",
+    "no_overrides": false,
+    "sweep_s": 6.0,
+    "hinge_friction": null,
+    "rest_s": 40.0,
+    "gcomp": 1.0,
+    "tag": ""
+  },
+  "test": "microwave_gripper_L0",
+  "written": "2026-11-24 14:24:24"
+}
