@@ -99,4 +99,5 @@ action:                   # action message (dict); every array has one row per c
   rows: "chunk length = max rows over q/gripper/base_vel; a shorter field holds its last row"
   limits:
     base_vel: {vx: [-0.2, 0.4], vy: [-0.2, 0.2], wz: [-0.5, 0.5]}   # real G1 loco firmware (g1_follow_demo realg1)
+    base_vel_status: provisional   # sim loco policy 2026-11-24: vx 0.3 -> 0.18 m/s, wz +-0.5 in place -> ~0.01 rad/s, vy +-0.2 -> 0.007 m/s; range to be re-set from the loco session's turn-while-walking numbers
     max_chunk: 50
