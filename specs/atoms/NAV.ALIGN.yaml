@@ -1,0 +1,86 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.ALIGN 规格卡转写。
+id: NAV.ALIGN
+version: "0.1.0"
+category: NAV
+name_zh: 操作位对准
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [SPA], secondary: [MOB]}
+
+# 【参数】操作对象（货架层、冰柜开口、微波炉、收银台）；用哪只手
+params:
+  target:
+    type: object_ref
+    category: [shelf_layer, chest_freezer, microwave, checkout, fridge]
+  hand:
+    type: enum
+    values: [right, left]
+
+related: []
+
+# 【前置条件】机器人在对象 2 m 以内
+init:
+  - robot_pose: {near: $target, dist: [1.0, 2.0], offset_cm: $difficulty.initial_offset_cm}
+
+# 【成功判据】目标点落在指定手臂的可达空间内（由 IK 可解判定），且底盘正对对象、偏角 < 15°（加 NAV 类统一的静止 1 s）
+# IK 可解由适配层计算后写入 WorldState.reachable（"<目标>|<手>"）。
+# 另加：底盘不能站进门扫过区域（2026-11-23 用户定：挡住门的开合判失败）。契约没标 door_swing 的目标此条恒成立。
+success:
+  all:
+    - reachable: {target: $target, hand: $hand}
+    - facing: {target: $target, max_deg: 15}
+    - robot_still: {}
+    - not: {robot_in_region: {region: $target.door_swing}}
+
+t_max: 20
+t_hold: 1.0
+
+violations:
+  - collision_scene
+  - knock_over
+  - fallen
+
+# 【失败模式】站太远够不到、站太近挡住门的开合轨迹、偏角过大
+failure_tags:
+  too_far:
+    desc: 站太远够不到
+    when:
+      all:
+        - not: {reachable: {target: $target}}
+        - not: {robot_near: {target: $target, dist_m: 0.8}}
+    applies_to: [timeout]
+  blocks_door:
+    desc: 站太近挡住门的开合轨迹（底盘外接圆进入门扫过区域 door_swing，已计入成功判据；契约没标 door_swing 的目标不判）
+    when: {robot_in_region: {region: $target.door_swing}}
+  bad_angle:
+    desc: 偏角过大（够得到但没正对）
+    when:
+      all:
+        - reachable: {target: $target, hand: $hand}
+        - not: {facing: {target: $target, max_deg: 15}}
+    applies_to: [timeout]
+  wrong_side:
+    desc: 只有另一只手够得到（站位偏向了错误的一侧）
+    when:
+      all:
+        - reachable: {target: $target}
+        - not: {reachable: {target: $target, hand: $hand}}
+    applies_to: [timeout]
+
+metrics:
+  dist_m: {robot_dist: {target: $target}}
+
+# 【难度轴】初始偏差；对象前方的可站立空间大小；是否需要为开门留出空间
+difficulty:
+  initial_offset_cm: [20, 50, 100]
+  standing_space_m: [1.5, 1.0, 0.7]
+  door_clearance: [false, false, true]
+
+instructions:
+  - 站到{target}前面，准备操作
+  - 在{target}前站好位置
+  - 对准{target}，方便伸手
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

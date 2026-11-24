@@ -1,0 +1,97 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PLACE.IN 规格卡转写。
+# 改阈值只改这里：报告里的规格卡、Agent 的 E1 工具定义、评测代码都应从这份配置生成。
+id: PLACE.IN
+version: "0.1.0"
+category: PLACE
+name_zh: 放进容器
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, SPA], secondary: []}
+
+# 【参数】所持物体；目标容器（购物篮 / 袋子 / 微波炉 / 冰箱 / 周转箱）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box, parcel, rubbish]
+  container:
+    type: object_ref
+    category: [basket, bag, microwave, fridge, tote, trash_can]
+
+# 不算“无关商品”的参数：被放的物体本身。容器被撞倒仍然判违规（失败模式“撞倒容器”）。
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；容器开口可进入（门已开 / 袋口已张开）
+init:
+  - robot_pose: {near: $container, dist: [0.4, 0.7]}
+  - fill_container: {container: $container, count: $difficulty.items_inside}
+  - joint_state: {target: $container.door, value: open, optional: true}   # 无门的容器跳过
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】inside(obj, container) ≥ 90%；holding = false；稳定（PLACE 类统一：松手后 2 s 内位移 < 1 cm）
+# stable 不写 window_s：以保持段起点为基准，和 t_hold 合成一条——
+# “入袋且已松手”成立后连续 2 s 保持成立，且这 2 s 内位移 < 1 cm。
+success:
+  all:
+    - inside: {a: $obj, b: $container.cavity, ratio: 0.9}
+    - not_holding: {obj: $obj}
+    - stable: {obj: $obj, max_disp_cm: 1.0}
+
+# 【本体与时限】通用；15 s。PLACE 类保持时间 2 s（即上面的稳定窗口）。
+t_max: 15
+t_hold: 2.0
+debounce_s: 0.1
+judge_hz: 20
+
+# J4：PLACE 类适用的违规事件
+violations:
+  - knock_over          # 无关商品倾角 > 30° 或掉出支撑面；容器本身也算
+  - push                # 只计数，不判失败
+  - damage              # 接触力超过商品承压上限（压坏已有商品）
+  - collision_scene
+  - drop_outside        # 物体落到容器外的地面
+  - fallen              # 双足才会触发
+
+# 【失败模式】
+failure_tags:
+  on_rim:
+    desc: 搭在容器边沿
+    when:
+      all:
+        - not_holding: {obj: $obj}
+        - touching: {a: $obj, b: $container}
+        - not: {inside: {a: $obj, b: $container.cavity, ratio: 0.5}}
+  container_knocked:
+    desc: 撞倒容器
+    when: {tilted: {obj: $container, min_deg: 30}}
+  crushed_items:
+    desc: 压坏已有商品
+    when: {event: {type: damage}}
+  sticks_out:
+    desc: 物体突出门外导致关不上
+    when:
+      all:
+        - not_holding: {obj: $obj}
+        - inside: {a: $obj, b: $container.cavity, ratio: 0.5}
+        - not: {inside: {a: $obj, b: $container.cavity, ratio: 0.9}}
+  still_holding:
+    desc: 没有松手
+    when: {holding: {obj: $obj}}
+    applies_to: [timeout]      # 违规中途结束时手里有东西是正常的，不贴这个标签
+
+# 连续指标：部分达成时也记录，用于画难度曲线
+metrics:
+  inside_ratio: {inside_ratio: {a: $obj, b: $container.cavity}}
+
+# 【难度轴】开口与物体尺寸之比；容器内已有物品数；（容器软硬由 container 类别体现）
+difficulty:
+  opening_ratio: [2.0, 1.5, 1.2]
+  items_inside: [0, 3, 6]
+
+instructions:
+  - 把{obj}放进{container}
+  - "{obj}放到{container}里去"
+  - 帮我把手上的{obj}装进{container}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

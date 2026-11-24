@@ -1,0 +1,50 @@
+# 子任务 ST09 拿起火腿肠和竹签并固定（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.LOCATE → GRASP.OPEN → DEX.HOLD → PER.LOCATE → GRASP.OPEN
+# 起始状态：火腿肠、竹签平放在台面
+# 成功条件：一手稳固火腿肠，另一手持竹签
+id: ST09
+version: 0.1.0
+level: subtask
+name_zh: 拿起火腿肠和竹签并固定
+params:
+  sausage:
+    type: object_ref
+    category: [sausage]
+  skewer:
+    type: object_ref
+    category: [skewer]
+related: [$sausage, $skewer]
+init:
+- place: {obj: $sausage, 'on': counter}
+- place: {obj: $skewer, 'on': counter}
+- robot_pose:
+    near: $sausage
+    dist: [0.4, 0.6]
+steps:
+- id: take_sausage
+  atom: GRASP.OPEN
+  with: {obj: $sausage, hand: left}
+  keep_until: end
+  keep:
+    holding: {obj: $sausage, hand: left}
+- id: take_skewer
+  atom: GRASP.OPEN
+  with: {obj: $skewer, hand: right}
+  keep_until: end
+  keep:
+    holding: {obj: $skewer, hand: right}
+goal:
+  all:
+  - holding: {obj: $sausage, hand: left}
+  - holding: {obj: $skewer, hand: right}
+  - not:
+      tilted: {obj: $sausage, min_deg: 30}
+order: any
+t_max: 40
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: [左手拿起火腿肠拿稳，右手拿竹签, 一只手拿火腿肠，另一只手拿竹签]
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true
+notes: DEX.HOLD 的判据要另一只手完成操作，这里只要求两手分别拿稳。

@@ -1,0 +1,49 @@
+# 任务 T04 商品装袋（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST06 → ST07 ×n → DEF.LIFT
+# 考察能力：DFM,BIM,REP,STT
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T04
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 商品装袋
+capabilities: [DFM, BIM, REP, STT]
+params:
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+  items:
+    type: object_list
+    category: [beverage_bottle, rice_ball, snack_box]
+    count: 3
+  biggest:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+related: [$bag]
+init:
+- robot_pose:
+    near: $bag
+    dist: [0.4, 0.6]
+steps:
+- id: open
+  sub: ST06
+  with: {bag: $bag, product: $biggest}
+- id: put
+  sub: ST07
+  with: {obj: $item, container: $bag}
+  foreach: {var: item, in: items}
+  keep_until: end
+- id: lift
+  atom: DEF.LIFT
+  with: {bag: $bag}
+goal:
+  all:
+  - group_ok: {id: put, step: goal}
+  - step_ok: {id: lift}
+t_max: 300
+t_hold: 3.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: [把这些东西装进袋子，提起来]
+body:
+  embodiments: [wheeled, biped]
+notes: $biggest 是要装的商品里截面最大的一件（判袋口够不够大用），由采样器在 items 里指定。

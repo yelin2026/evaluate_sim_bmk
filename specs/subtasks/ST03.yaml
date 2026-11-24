@@ -1,0 +1,65 @@
+# 子任务 ST03 调正并归位商品（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.STATE → PER.LOCATE → GRASP.CONSTRAINED → DEX.REORIENT → PLACE.AT
+# 起始状态：已站在货架前；有若干商品朝向错误
+# 成功条件：所有被指定商品正面朝外、排面对齐
+id: ST03
+version: 0.1.0
+level: subtask
+name_zh: 调正并归位商品
+params:
+  items:
+    type: object_list
+    category: [beverage_bottle, snack_box, sauce_bottle]
+    count: 2
+  slots:
+    type: object_list
+    category: [shelf_slot]
+    count: 2
+  layer:
+    type: object_ref
+    category: [shelf_layer]
+related: [$layer]
+init:
+- robot_pose:
+    near: $layer
+    dist: [0.4, 0.6]
+steps:
+- id: inspect
+  atom: PER.STATE
+  with: {obj: $layer, question: facing_wrong}
+  scored: false
+- id: take
+  atom: GRASP.CONSTRAINED
+  with: {obj: $item, space: $layer}
+  foreach:
+    var: item
+    in: items
+    zip: {slot: slots}
+  keep_until: place
+  keep:
+    holding: {obj: $item}
+- id: turn
+  atom: DEX.REORIENT
+  with: {obj: $item, target: front_out}
+  foreach:
+    var: item
+    in: items
+    zip: {slot: slots}
+- id: place
+  atom: PLACE.AT
+  with: {obj: $item, slot: $slot}
+  foreach:
+    var: item
+    in: items
+    zip: {slot: slots}
+  keep_until: end
+goal:
+  group_ok: {id: place}
+order: any
+t_max: 120
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: [把这一层朝向不对的商品摆正、对齐, '整理一下{layer}，正面朝外排好']
+body:
+  embodiments: [wheeled, biped]
+notes: '逐件做：每件商品的 抓取 → 转正 → 摆放 是一组，组与组之间不限先后，所以 order: any。朝向错误的商品由场景生成摆放（init 暂不支持列表参数）。'

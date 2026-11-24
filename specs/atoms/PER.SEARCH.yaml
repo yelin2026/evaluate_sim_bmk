@@ -1,0 +1,73 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.SEARCH 规格卡转写。
+id: PER.SEARCH
+version: "0.1.0"
+category: PER
+name_zh: 主动搜索
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [PER], secondary: [MEM, SPA]}
+
+# 【参数】目标描述；搜索范围（当前货架 / 当前区域）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream, sauce_bottle]
+  scope:
+    type: enum
+    values: [shelf, zone]
+
+# 【前置条件】目标不在初始视野内（由场景生成保证，初始化时校验 visible 为假）
+init:
+  - robot_pose: {near: $obj, dist: [1.0, 3.0]}
+
+# 【成功判据】目标进入视野且被正确定位（同 PER.LOCATE）
+success:
+  all:
+    - visible: {obj: $obj}
+    - answer_eq: {key: object_id, value: $obj}
+
+t_max: 30
+t_hold: 0
+
+fail_fast:
+  wrong_object:
+    all:
+      - answered: {key: object_id}
+      - not: {answer_eq: {key: object_id, value: $obj}}
+
+violations:
+  - collision_scene     # 转身 / 移动搜索时撞货架
+  - fallen
+
+# 【失败模式】漏搜、重复搜同一区域、超时
+failure_tags:
+  never_seen:
+    desc: 漏搜（目标从没进入过视野）
+    when: {not: {ever: {visible: {obj: $obj}}}}
+    applies_to: [timeout]
+  seen_not_reported:
+    desc: 看到过但没有作答（看漏了）
+    when:
+      all:
+        - ever: {visible: {obj: $obj}}
+        - not: {answered: {key: object_id}}
+    applies_to: [timeout]
+  repeated_search:
+    desc: 重复搜同一区域（看到目标之前，视角回到 3 s 前看过的位置和朝向，并停留 ≥ 1 s）
+    when: {view_revisits_ge: {n: 1, obj: $obj}}
+
+# 【难度轴】目标是否在柜内 / 货架背面；需要转头还是转身
+difficulty:
+  hidden_in: [other_side_of_aisle, back_of_shelf, inside_cabinet]
+  motion_needed: [turn_head, turn_body, walk]
+  distractors: [0, 2, 5]
+
+instructions:
+  - 找一下{obj}
+  - 帮我看看这附近有没有{obj}
+  - 去找到{obj}，告诉我它在哪
+
+body:
+  embodiments: [wheeled, biped]
+
+notes: 规格卡要求“记录视角变化次数”，需要适配层统计头部 / 底盘朝向变化，作为后续连续指标。

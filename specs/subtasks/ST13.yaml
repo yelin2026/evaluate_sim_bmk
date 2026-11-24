@@ -1,0 +1,42 @@
+# 子任务 ST13 关门并确认（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：ART.HINGE.CLOSE / ART.SLIDE → PER.VERIFY
+# 起始状态：门开着，门轨迹上无物体
+# 成功条件：门完全关闭，PER.VERIFY 结论正确
+id: ST13
+version: 0.1.0
+level: subtask
+name_zh: 关门并确认
+params:
+  appliance:
+    type: object_ref
+    category: [fridge, microwave, chest_freezer]
+related: [$appliance]
+init:
+- joint_state: {target: $appliance.door, value: open}
+- robot_pose:
+    near: $appliance
+    dist: [0.5, 0.7]
+steps:
+- id: close
+  atom: ART.HINGE.CLOSE
+  with: {appliance: $appliance}
+- id: verify
+  atom: PER.VERIFY
+  with: {subgoal: door_closed}
+  scored: false
+goal:
+  step_ok: {id: close}
+t_max: 30
+t_hold: 1.0
+violations: [knock_over, collision_scene, fallen]
+failure_tags:
+  verify_wrong:
+    desc: 报告的“门已关好”结论与真值不符
+    when:
+      all:
+      - answered: {key: verified}
+      - not:
+          answer_eq: {key: verified, truth: subgoal_done}
+instructions: ['把{appliance}的门关好，确认一下关上了']
+body:
+  embodiments: [wheeled, biped]

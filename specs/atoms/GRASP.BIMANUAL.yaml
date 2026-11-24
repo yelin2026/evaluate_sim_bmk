@@ -1,0 +1,83 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.BIMANUAL 规格卡转写。
+id: GRASP.BIMANUAL
+version: "0.1.0"
+category: GRASP
+name_zh: 双手抱取
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [BIM], secondary: [DEX]}
+
+# 【参数】目标物体（整箱货、大件商品、周转箱）
+params:
+  obj:
+    type: object_ref
+    category: [carton, tote, big_item]
+
+related: [$obj]
+
+# 【前置条件】物体宽度超过单手张开宽度或质量超过单臂载荷；双手空
+init:
+  - place: {obj: $obj, on: floor_or_pallet, mass_kg: $difficulty.mass_kg}
+  - robot_pose: {near: $obj, dist: [0.3, 0.5]}
+
+# 【成功判据】物体抬离 ≥ 5 cm，保持 2 s，倾角 < 15°（双手都接触且闭合）
+success:
+  all:
+    - holding: {obj: $obj, hand: left}
+    - holding: {obj: $obj, hand: right}
+    - lifted: {obj: $obj, min_cm: 5}
+    - not: {tilted: {obj: $obj, min_deg: 15}}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over
+  - damage
+  - collision_scene
+  - drop_outside
+  - fallen          # 双足重心失稳
+  - self_collision  # 两臂相撞
+
+# 【失败模式】两手不同步导致倾斜、滑落、双足重心失稳
+failure_tags:
+  tilted_unsync:
+    desc: 两手不同步导致倾斜（抱起后倾角 ≥ 15°）
+    when:
+      all:
+        - lifted: {obj: $obj, min_cm: 2}
+        - tilted: {obj: $obj, min_deg: 15}
+  slipped:
+    desc: 滑落（抬起过，后来脱手）
+    when:
+      all:
+        - ever: {all: [{holding: {obj: $obj}}, {lifted: {obj: $obj, min_cm: 2}}]}
+        - not_holding: {obj: $obj}
+  one_hand_only:
+    desc: 只有一只手抓住
+    when:
+      any:
+        - all: [{holding: {obj: $obj, hand: left}}, {not: {holding: {obj: $obj, hand: right}}}]
+        - all: [{holding: {obj: $obj, hand: right}}, {not: {holding: {obj: $obj, hand: left}}}]
+    applies_to: [timeout]
+  lost_balance:
+    desc: 双足重心失稳
+    when: {event: {type: fallen}}
+
+metrics:
+  lift_cm: {lift_cm: {obj: $obj}}
+
+# 【难度轴】质量 2 / 5 / 10 kg；尺寸；表面摩擦
+difficulty:
+  mass_kg: [2, 5, 10]
+  size: [small, medium, large]
+  friction: [0.8, 0.5, 0.3]
+
+instructions:
+  - 把{obj}抱起来
+  - 双手把{obj}搬起来
+  - 帮我把地上的{obj}抬起来
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true

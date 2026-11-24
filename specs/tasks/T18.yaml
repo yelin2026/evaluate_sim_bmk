@@ -1,0 +1,85 @@
+# 任务 T18 热食代购（长程任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST01 → ST12 → ST02 → ST13 → ST14 → ST15 → ST16 → ST17 → ST06 → ST07
+# 考察能力：PLN,LHZ,MEM,STT
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T18
+version: 0.1.0
+level: task
+kind: long_horizon
+name_zh: 热食代购
+capabilities: [PLN, LHZ, MEM, STT]
+params:
+  freezer_area:
+    type: object_ref
+    category: [freezer_area]
+  freezer:
+    type: object_ref
+    category: [fridge, chest_freezer]
+  food:
+    type: object_ref
+    category: [rice_ball]
+  mw_goal:
+    type: object_ref
+    category: [nav_goal]
+  mw:
+    type: object_ref
+    category: [microwave]
+  counter:
+    type: object_ref
+    category: [counter, checkout_counter]
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+related: [$food]
+init:
+- joint_state: {target: $freezer.door, value: closed}
+- joint_state: {target: $mw.door, value: closed}
+- robot_pose:
+    near: $freezer
+    dist: [4.0, 8.0]
+steps:
+- id: go
+  sub: ST01
+  with: {area: $freezer_area, target: $freezer, hand: right}
+- id: open_freezer
+  sub: ST12
+  with: {appliance: $freezer}
+- id: take
+  sub: ST02
+  with: {obj: $food, space: $freezer}
+- id: close_freezer
+  sub: ST13
+  with: {appliance: $freezer}
+  keep_until: end
+- id: to_mw
+  sub: ST14
+  with: {obj: $food, dest: $mw_goal, target: $mw}
+- id: open_mw
+  sub: ST15
+  with: {mw: $mw}
+- id: cook
+  sub: ST16
+  with: {food: $food, mw: $mw}
+- id: unload
+  sub: ST17
+  with: {food: $food, mw: $mw, surface: $counter}
+- id: open_bag
+  sub: ST06
+  with: {bag: $bag, product: $food}
+- id: bag_it
+  sub: ST07
+  with: {obj: $food, container: $bag}
+goal:
+  all:
+  - inside: {a: $food, b: $bag.cavity}
+  - step_done: {id: cook.goal}
+  - any:
+    - joint_le: {joint: $freezer.door, deg: 3}
+    - latched: {door: $freezer.door}
+t_max: 360
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['顾客要一个热的{food}，帮他拿好、加热、装袋']
+body:
+  embodiments: [wheeled, biped]
+notes: “微波炉以饭团在腔内的状态运行 ≥ 30 s”需要设备运行时长真值（truth），适配层接上后加进 goal。这里用“放入并启动”子目标达成过代替。

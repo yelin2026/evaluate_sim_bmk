@@ -1,0 +1,107 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.PREP 规格卡（修订版：推拨，非抓握）转写。
+id: GRASP.PREP
+version: "0.1.0"
+category: GRASP
+name_zh: 推拨（非抓握）
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [NPH], secondary: [PHY]}
+
+# 【参数】目标物体；用途（抓取前预操作 / 拉排面 / 推开腾位 / 扶正倒伏商品）；
+#        目标区域或目标姿态（如“货架前沿 5 cm 内”“直立”）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, chips_bag, sauce_bottle]
+  purpose:
+    type: enum
+    values: [pre_grasp, pull_front, make_room, upright]
+  zone:
+    type: object_ref
+    category: [shelf_front_zone]     # 目标区域标记（扶正时不用，但仍绑定所在货架层的前沿区）
+
+related: [$obj]
+
+# 【前置条件】物体当前无法直接抓取（太靠里、紧贴侧壁、太扁），或需要整理：后排商品待拉到前沿、倒伏商品待扶正
+init:
+  - place: {obj: $obj, on: shelf_layer, depth_cm: $difficulty.depth_cm}   # 用途为 upright 时物体初始倒伏
+  - robot_pose: {near: $zone, dist: [0.4, 0.6]}
+
+# 【成功判据】物体进入目标区域且未倾倒、未掉落；扶正时物体直立（倾角 < 10°）并保持 2 s
+# 用途不同判据不同，用 param_is 分支；“推拨”不要求也不禁止手接触物体。
+success:
+  any:
+    - all:
+        - not: {param_is: {name: purpose, value: upright}}
+        - center_in: {obj: $obj, region: $zone}
+        - not: {tilted: {obj: $obj, min_deg: 30}}
+    - all:
+        - param_is: {name: purpose, value: upright}
+        - not: {tilted: {obj: $obj, min_deg: 10, absolute: true}}   # 扶正看绝对竖直，不看相对变化
+        - not_holding: {obj: $obj}
+
+t_max: 15
+t_hold: 2.0
+
+# 推倒、推过头掉下货架：一旦发生就不可挽回，提前判失败
+fail_fast:
+  toppled:
+    all:
+      - not: {param_is: {name: purpose, value: upright}}
+      - tilted: {obj: $obj, min_deg: 30}
+  fell_off:
+    not: {lifted: {obj: $obj, min_cm: -5}}     # 比初始高度低 5 cm 以上 = 掉下层板
+
+violations:
+  - knock_over
+  - push
+  - damage
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】推倒、推过头掉下货架、拉不动
+failure_tags:
+  pushed_over:
+    desc: 推倒
+    when:
+      all:
+        - not: {param_is: {name: purpose, value: upright}}
+        - tilted: {obj: $obj, min_deg: 30}
+  fell_off_shelf:
+    desc: 推过头掉下货架
+    when: {not: {lifted: {obj: $obj, min_cm: -5}}}
+  not_moved:
+    desc: 拉不动（物体几乎没动）
+    when:
+      all:
+        - not: {param_is: {name: purpose, value: upright}}
+        - not: {displaced: {obj: $obj, min_cm: 1}}
+    applies_to: [timeout]
+  short_of_zone:
+    desc: 动了但没进目标区域
+    when:
+      all:
+        - not: {param_is: {name: purpose, value: upright}}
+        - displaced: {obj: $obj, min_cm: 1}
+        - not: {center_in: {obj: $obj, region: $zone}}
+    applies_to: [timeout]
+
+# 【难度轴】初始深度；物体高宽比（高瘦易倒）；摩擦
+difficulty:
+  depth_cm: [10, 20, 35]
+  aspect_ratio: [1.0, 2.5, 4.0]
+  friction: [0.4, 0.6, 0.9]
+
+instructions:
+  - 把{obj}拨到{zone}
+  - 把里面的{obj}拉到前面来
+  - 把{obj}整理一下
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  instructions 只能引用物体参数；用途（purpose）不同的说法（如“把倒了的{obj}扶起来”）需要按用途分模板，
+  当前编译器不支持按枚举参数挑模板，先用通用说法。

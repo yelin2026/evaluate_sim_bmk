@@ -1,0 +1,69 @@
+# 由《商超具身 BMK 评测体系》第 1 页 HRI.REPORT 规格卡转写。
+# 报告按固定字段提交：answers.report = [{item, location, count, reason}, …]，由程序逐项比对；自由文本表述不计分。
+id: HRI.REPORT
+version: "0.1.0"
+category: HRI
+name_zh: 报告结果
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [LNG, STT], secondary: [MEM]}
+
+# 【参数】报告内容（缺货位置 / 盘点数量 / 失败原因）；报告对象
+params:
+  content:
+    type: enum
+    values: [out_of_stock, stock_count, failure_reason]
+  audience:
+    type: enum
+    values: [clerk, customer]
+
+# 【前置条件】需要报告的信息已经获得（如已完成盘点）；运行器从获得信息后的快照开始
+init: []
+
+# 【成功判据】关键事实（数量、位置、商品名）逐项与仿真真值一致；无编造；在任务结束前提交
+success:
+  facts_match: {key: report, truth: report, fields: [item, location, count, reason]}
+
+t_max: 10
+t_hold: 0
+
+fail_fast:
+  wrong_report:
+    all:
+      - answered: {key: report}
+      - not: {facts_match: {key: report, truth: report, fields: [item, location, count, reason]}}
+
+violations: []
+
+# 【失败模式】漏报、报错数量或位置、把未完成说成完成
+failure_tags:
+  not_submitted:
+    desc: 任务结束前没有提交报告
+    when: {not: {answered: {key: report}}}
+    applies_to: [timeout]
+  missed_items:
+    desc: 漏报（真值里有、报告里没有的条目，按 item 比对）
+    when: {facts_missing: {key: report, truth: report, fields: [item]}}
+  fabricated:
+    desc: 编造了真值里没有的条目（按 item 比对）
+    when: {facts_extra: {key: report, truth: report, fields: [item]}}
+  false_completion:
+    desc: 把未完成说成完成（同一条目报告里 reason 写 done，真值不是 done）
+    when: {facts_field_as: {key: report, truth: report, match: [item], field: reason, value: done}}
+
+metrics:
+  recall: {facts_recall: {key: report, truth: report, fields: [item, location, count, reason]}}
+
+# 【难度轴】需报告的条目数 1 / 3 / 10；是否需要汇总多处观察；是否包含失败说明
+difficulty:
+  n_items: [1, 3, 10]
+  multi_location: [false, true, true]
+  include_failure: [false, false, true]
+
+instructions:
+  - 把刚才看到的情况报告一下
+  - 汇报一下结果
+  - 告诉店员你发现了什么
+
+body:
+  embodiments: [wheeled, biped]

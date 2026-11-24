@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Genie Sim 用 GENIESIM_PY_CMD 指定启动 app.py 的解释器；指向本脚本即可挂上评测钩子。
+exec /usr/bin/python3.12 "$(dirname "$(readlink -f "$0")")/../bmk/adapters/geniesim_launch.py" "$@"

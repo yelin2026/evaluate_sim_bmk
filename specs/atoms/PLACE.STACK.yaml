@@ -1,0 +1,81 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PLACE.STACK 规格卡转写。
+id: PLACE.STACK
+version: "0.1.0"
+category: PLACE
+name_zh: 叠放
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [SPA, PHY], secondary: [DEX]}
+
+# 【参数】所持物体；下方物体
+params:
+  obj:
+    type: object_ref
+    category: [snack_box, carton, tote]
+  below:
+    type: object_ref
+    category: [snack_box, carton, tote, chips_bag]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；下方物体顶面可支撑
+init:
+  - robot_pose: {near: $below, dist: [0.4, 0.6]}
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】on(obj, below) = true；两者中心水平偏差 < 3 cm；整堆稳定 3 s
+success:
+  all:
+    - "on": {a: $obj, b: $below}
+    - centered: {a: $obj, b: $below, max_cm: 3.0}
+    - not_holding: {obj: $obj}
+    - stable: {obj: $obj, max_disp_cm: 1.0}
+    - stable: {obj: $below, max_disp_cm: 1.0}
+
+t_max: 20
+t_hold: 3.0          # 卡片：整堆稳定 3 s
+
+violations:
+  - knock_over       # 堆倒塌（下方物体倾倒或掉落）
+  - damage           # 压变形下方软包装
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】堆倒塌、压变形下方软包装
+failure_tags:
+  pile_collapsed:
+    desc: 堆倒塌
+    when: {event: {type: knock_over}}
+  crushed_below:
+    desc: 压变形下方软包装
+    when: {event: {type: damage}}
+  off_center:
+    desc: 叠上了但中心偏差 ≥ 3 cm
+    when:
+      all:
+        - "on": {a: $obj, b: $below}
+        - not: {centered: {a: $obj, b: $below, max_cm: 3.0}}
+    applies_to: [timeout]
+  still_holding:
+    desc: 没有松手
+    when: {holding: {obj: $obj}}
+    applies_to: [timeout]
+
+metrics:
+  center_offset_cm: {center_offset_cm: {a: $obj, b: $below}}
+
+# 【难度轴】堆叠层数；上下尺寸比；下方是否可变形
+difficulty:
+  layers: [1, 2, 3]
+  size_ratio: [0.8, 1.0, 1.2]
+  below_deformable: [false, false, true]
+
+instructions:
+  - 把{obj}叠到{below}上面
+  - "{obj}摞在{below}上"
+  - 帮我把{obj}码到{below}上
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

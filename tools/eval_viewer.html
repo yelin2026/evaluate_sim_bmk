@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>评测回放</title>
+<!--
+  评测回放播放器：读 tools/eval_video.py 生成的 eval.mp4 + eval.json。
+  打开方式：eval_viewer.html?video=<mp4 路径>&data=<json 路径>（相对本页面，需用 http 服务打开），
+  或者直接打开本页面后用右上角两个按钮选本地文件。
+  快捷键：空格 播放/暂停；← / → 上一帧 / 下一帧；Shift+← / → 跳 10 帧；[ / ] 减速 / 加速；Home / End 首帧 / 末帧。
+-->
+<style>
+  :root { --bg:#141417; --panel:#1d1d22; --line:#33333b; --fg:#e8e8ea; --dim:#9a9aa3; --ok:#5adc78; --bad:#f05a5a; --warn:#f0c850; --acc:#6aa8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; flex:1; min-width:200px; }
+  header label { color:var(--dim); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 420px; gap:0; height:calc(100vh - 45px); }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; height:auto; } }
+  #left { padding:10px 14px; overflow:auto; }
+  video { width:100%; background:#000; display:block; border-radius:4px; }
+  .bar { display:flex; gap:6px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  button, select { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  #pos { font-variant-numeric:tabular-nums; color:var(--fg); margin-left:8px; }
+  #timeline { position:relative; height:34px; background:var(--panel); border:1px solid var(--line); border-radius:4px; cursor:pointer; margin-top:4px; }
+  #timeline .lane { position:absolute; left:0; right:0; height:8px; }
+  #timeline .seg { position:absolute; height:8px; }
+  #timeline .mark { position:absolute; top:0; width:2px; height:100%; }
+  #cursor { position:absolute; top:-3px; width:2px; height:40px; background:var(--fg); pointer-events:none; }
+  #events { margin-top:10px; }
+  #events div { padding:2px 6px; cursor:pointer; border-radius:3px; }
+  #events div:hover { background:var(--panel); }
+  aside { border-left:1px solid var(--line); overflow:auto; padding:10px 14px; background:#18181c; }
+  .spec { border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:10px; background:var(--panel); }
+  .spec h3 { margin:0 0 2px; font-size:14px; }
+  .dim { color:var(--dim); font-size:12px; }
+  .status { font-weight:600; margin:4px 0; }
+  .row { display:flex; gap:6px; align-items:flex-start; font-size:13px; padding:1px 3px; border-radius:3px; }
+  .row.changed { background:rgba(240,200,80,.18); }
+  .mk { width:14px; font-weight:700; flex:none; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  pre { margin:4px 0 0; font-size:12px; color:var(--dim); white-space:pre-wrap; word-break:break-all; }
+  .legend span { margin-right:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">评测回放</h1>
+  <label>视频 <input type="file" id="fv" accept="video/*"></label>
+  <label>数据 <input type="file" id="fd" accept=".json"></label>
+</header>
+<main>
+  <div id="left">
+    <video id="v" preload="auto" muted playsinline></video>
+    <div class="bar">
+      <button id="b10" title="Shift+←">⏪ 10 帧</button>
+      <button id="b1" title="←">◀ 上一帧</button>
+      <button id="bp" title="空格">▶ 播放</button>
+      <button id="f1" title="→">下一帧 ▶</button>
+      <button id="f10" title="Shift+→">10 帧 ⏩</button>
+      <label class="dim">速度
+        <select id="speed">
+          <option>0.05</option><option>0.1</option><option>0.25</option><option selected>0.5</option><option>1</option><option>2</option>
+        </select></label>
+      <span id="pos"></span>
+    </div>
+    <div id="timeline"><div id="cursor"></div></div>
+    <div class="dim legend" style="margin-top:4px">每张卡一条：<span style="color:#888">■ 落稳中 / 等待前置条件</span><span style="color:#ddd">■ 判定中</span><span class="warn">■ 保持中</span><span class="ok">■ 成功</span><span class="bad">■ 失败</span>；红竖线 = 违规事件</div>
+    <div id="events"></div>
+    <p class="dim">快捷键：空格 播放/暂停；← / → 逐帧；Shift+← / → 跳 10 帧；[ / ] 减速 / 加速。右侧黄色底的判据 = 这一帧和上一帧相比结果变了。</p>
+  </div>
+  <aside id="side"><p class="dim">加载视频和 eval.json 后显示每一帧的评测状态。</p></aside>
+</main>
+<script>
+const v = document.getElementById('v'), side = document.getElementById('side');
+let D = null, fps = 30, lastI = -1;
+
+const q = new URLSearchParams(location.search);
+// 整个读进内存再播：简单的静态服务器（python -m http.server）不支持 Range 请求，直接给 URL 时视频不能定位 / 逐帧
+if (q.get('video')) fetch(q.get('video')).then(r => r.blob()).then(b => v.src = URL.createObjectURL(b))
+  .catch(e => side.textContent = '读取视频失败：' + e);
+if (q.get('data')) fetch(q.get('data')).then(r => r.json()).then(load).catch(e => side.textContent = '读取数据失败：' + e);
+document.getElementById('fv').onchange = e => { v.src = URL.createObjectURL(e.target.files[0]); };
+document.getElementById('fd').onchange = e => e.target.files[0].text().then(t => load(JSON.parse(t)));
+
+function frameIdx() { return Math.min(Math.floor(v.currentTime * fps + 1e-3), (D ? D.n_frames + D.hold_frames : 1e9) - 1); }
+function seekFrame(i) {
+  const n = D ? D.n_frames + D.hold_frames : Math.floor(v.duration * fps);
+  i = Math.max(0, Math.min(n - 1, i));
+  v.pause(); v.currentTime = (i + 0.5) / fps;
+}
+function step(d) { seekFrame(frameIdx() + d); }
+
+document.getElementById('b10').onclick = () => step(-10);
+document.getElementById('b1').onclick = () => step(-1);
+document.getElementById('f1').onclick = () => step(1);
+document.getElementById('f10').onclick = () => step(10);
+const bp = document.getElementById('bp');
+bp.onclick = () => v.paused ? v.play() : v.pause();
+v.onplay = () => bp.textContent = '⏸ 暂停';
+v.onpause = () => bp.textContent = '▶ 播放';
+const sp = document.getElementById('speed');
+sp.onchange = () => v.playbackRate = +sp.value;
+v.onloadedmetadata = () => { v.playbackRate = +sp.value; render(); };
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === ' ') { e.preventDefault(); bp.onclick(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -10 : -1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? 10 : 1); }
+  else if (e.key === 'Home') seekFrame(0);
+  else if (e.key === 'End') seekFrame(1e9);
+  else if (e.key === '[' || e.key === ']') {
+    const k = sp.selectedIndex + (e.key === ']' ? 1 : -1);
+    if (k >= 0 && k < sp.options.length) { sp.selectedIndex = k; sp.onchange(); }
+  }
+});
+
+function load(d) {
+  D = d; fps = d.fps || 30;
+  document.getElementById('title').textContent = '评测回放　' + (d.title || '');
+  buildTimeline(); render();
+}
+
+function kind(st) {
+  if (!st) return 'none';
+  const s = st.status;
+  if (!st.settled) return 'settle';
+  if (s.startsWith('成功')) return 'ok';
+  if (s.startsWith('失败')) return 'bad';
+  if (s.includes('保持')) return 'hold';
+  return 'judge';
+}
+const KC = { none:'transparent', settle:'#666', judge:'#cfcfcf', hold:'#f0c850', ok:'#5adc78', bad:'#f05a5a' };
+
+function buildTimeline() {
+  const tl = document.getElementById('timeline'), N = D.n_frames + D.hold_frames;
+  tl.querySelectorAll('.lane,.mark').forEach(x => x.remove());
+  const ns = D.specs.length, laneH = 30 / ns;
+  const evList = [];
+  D.specs.forEach((spc, k) => {
+    const lane = document.createElement('div');
+    lane.className = 'lane'; lane.style.top = (2 + k * laneH) + 'px'; lane.style.height = (laneH - 2) + 'px';
+    let start = 0, cur = null, seen = new Set();
+    const flush = (end) => {
+      if (cur === null) return;
+      const s = document.createElement('div');
+      s.className = 'seg'; s.style.left = (100 * start / N) + '%'; s.style.width = (100 * (end - start) / N) + '%';
+      s.style.height = '100%'; s.style.background = KC[cur]; s.title = spc.id;
+      lane.appendChild(s);
+    };
+    D.frames.forEach((f, i) => {
+      const st = f.specs[k], kk = kind(st);
+      if (kk !== cur) { flush(i); start = i; cur = kk; }
+      (st ? st.events : []).forEach(e => {
+        if (!seen.has(e)) { seen.add(e); evList.push({ i, spec: spc.id, text: e }); }
+      });
+    });
+    flush(D.frames.length);
+    tl.appendChild(lane);
+  });
+  evList.forEach(ev => {
+    const m = document.createElement('div');
+    m.className = 'mark'; m.style.left = (100 * ev.i / N) + '%'; m.style.background = '#f05a5a'; m.title = ev.spec + '：' + ev.text;
+    tl.appendChild(m);
+  });
+  const box = document.getElementById('events');
+  box.innerHTML = '<div class="dim" style="cursor:default">违规事件（点击跳到该帧）：' + (evList.length ? '' : '无') + '</div>';
+  evList.forEach(ev => {
+    const d = document.createElement('div');
+    d.innerHTML = `<span class="bad">${ev.text}</span> <span class="dim">· ${ev.spec} · 帧 ${ev.i}</span>`;
+    d.onclick = () => seekFrame(ev.i);
+    box.appendChild(d);
+  });
+  // 每张卡的结束时刻
+  D.specs.forEach((spc, k) => {
+    const i = D.frames.findIndex(f => { const kk = kind(f.specs[k]); return kk === 'ok' || kk === 'bad'; });
+    if (i < 0) return;
+    const d = document.createElement('div');
+    d.innerHTML = `<span class="${kind(D.frames[i].specs[k]) === 'ok' ? 'ok' : 'bad'}">${spc.id} 判定结束</span> <span class="dim">· 帧 ${i}</span>`;
+    d.onclick = () => seekFrame(i);
+    box.appendChild(d);
+  });
+  tl.onclick = e => { const r = tl.getBoundingClientRect(); seekFrame(Math.floor((e.clientX - r.left) / r.width * N)); };
+}
+
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[c])); }
+
+function render() {
+  const i = frameIdx();
+  const N = D ? D.n_frames + D.hold_frames : 0;
+  document.getElementById('cursor').style.left = N ? (100 * i / N) + '%' : '0';
+  if (!D) { document.getElementById('pos').textContent = `帧 ${i}`; return; }
+  const fi = Math.min(i, D.frames.length - 1), f = D.frames[fi], prev = fi > 0 ? D.frames[fi - 1] : null;
+  const tail = i >= D.n_frames ? '（结尾定格）' : '';
+  document.getElementById('pos').textContent =
+    `帧 ${i} / ${N - 1}　t = ${f.t === null ? '钩子未启动' : f.t.toFixed(3) + ' s'}　速度 ${v.playbackRate}×${tail}`;
+  if (fi === lastI && !tail) return;
+  lastI = fi;
+  let h = '';
+  D.specs.forEach((spc, k) => {
+    const st = f.specs[k], ps = prev ? prev.specs[k] : null;
+    const r0 = spc.result || {}, st0 = r0.started_t;
+    const why = (r0.failure_tags || []).includes('previous_step_failed') ? '上一步没完成，未开始' : '前置条件一直没满足，未开始';
+    const how = { settle: '回合开始（场景落稳）', at: '上一步判成功', precondition: '前置条件满足' }[r0.start_mode] || '回合开始';
+    const clock = r0.end_reason === 'not_started' ? why
+                : (st0 != null ? `从 ${st0.toFixed(2)} s（${how}）起算` : '从回合开始起算');
+    h += `<div class="spec"><h3>${esc(spc.id)} ${esc(spc.name_zh)}</h3><div class="dim">${esc(spc.bindings)}　时限 ${spc.t_max} s，保持 ${spc.t_hold} s；${clock}</div>`;
+    if (!st) { h += '<div class="status dim">钩子未启动</div></div>'; return; }
+    const kk = kind(st);
+    h += `<div class="status ${kk === 'ok' ? 'ok' : kk === 'bad' ? 'bad' : kk === 'hold' ? 'warn' : ''}">${esc(st.status)}</div>`;
+    st.rows.forEach((r, j) => {
+      const [lab, val] = r, pv = ps && ps.rows[j] ? ps.rows[j][1] : val;
+      const mk = val === true ? '<span class="mk ok">√</span>' : val === false ? '<span class="mk bad">×</span>' : '<span class="mk warn">?</span>';
+      h += `<div class="row ${pv !== val ? 'changed' : ''}">${mk}<span>${esc(lab)}${typeof val === 'string' ? '<br><span class="warn">' + esc(val) + '</span>' : ''}</span></div>`;
+    });
+    h += `<div class="dim" style="margin-top:4px">违规事件：${st.events.length ? '' : '无'}</div>`;
+    st.events.forEach(e => h += `<div class="bad" style="font-size:13px">${esc(e)}</div>`);
+    const o = Object.entries(st.objects || {}).map(([n, x]) => `${n}: pos=(${x.pos.join(', ')})  上方向偏离竖直 ${x.up_tilt_deg}°`).join('\n');
+    const g = Object.entries(st.grippers || {}).map(([n, x]) => `${n} 手: ${x.closed ? '闭合' : '张开'}  接触 [${x.contacts.join(', ')}]`).join('\n');
+    h += `<pre>${esc(o)}\n${esc(g)}</pre>`;
+    if (i >= D.n_frames - 1) {
+      const r = spc.result;
+      h += `<div class="status ${r.success ? 'ok' : 'bad'}">最终：${r.success ? '成功' : '失败'}（${esc(r.end_reason)}）</div>`;
+      h += `<pre>标签：${esc((r.failure_tags || []).filter(Boolean).join(', ') || '无')}\n指标：${esc(JSON.stringify(r.metrics))}\n首次达成：${r.first_achieved_t ?? '—'}　最长保持：${r.hold_s} s</pre>`;
+    }
+    h += '</div>';
+  });
+  side.innerHTML = h;
+}
+
+v.addEventListener('seeked', render);
+v.addEventListener('timeupdate', render);
+(function loop() {
+  if (!v.paused) render();
+  if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
+})();
+v.addEventListener('play', () => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(function cb() { render(); if (!v.paused) v.requestVideoFrameCallback(cb); }); });
+</script>
+</body>
+</html>

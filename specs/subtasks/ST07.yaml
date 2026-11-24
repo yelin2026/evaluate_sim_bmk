@@ -1,0 +1,55 @@
+# 子任务 ST07 把一件商品放入容器（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.LOCATE → GRASP.OPEN / GRASP.CLUTTER → PLACE.IN
+# 起始状态：容器开口可进入；商品在可达范围
+# 成功条件：inside(商品, 容器)，容器内原有商品未掉出
+id: ST07
+version: 0.1.0
+level: subtask
+name_zh: 把一件商品放入容器
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  container:
+    type: object_ref
+    category: [basket, bag, tote, plastic_bag]
+related: [$obj, $container]
+init:
+- place: {obj: $obj, 'on': counter}
+- robot_pose:
+    near: $obj
+    dist: [0.4, 0.6]
+steps:
+- id: locate
+  atom: PER.LOCATE
+  with: {obj: $obj}
+  scored: false
+  note: 需要结构化作答，只在作答时记录
+- id: grasp
+  atom: [GRASP.OPEN, GRASP.CLUTTER]
+  with: {obj: $obj}
+  keep_until: place
+  keep:
+    holding: {obj: $obj}
+  note: 抓起要抬过 5 cm，之后要保持的只是“拿着”
+- id: place
+  atom: PLACE.IN
+  with: {obj: $obj, container: $container}
+goal:
+  all:
+  - step_ok: {id: place}
+  - contents_kept: {container: $container.cavity}
+t_max: 40
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+failure_tags:
+  spilled_contents:
+    desc: 容器里原有商品掉出来了
+    when:
+      not:
+        contents_kept: {container: $container.cavity}
+difficulty:
+  items_inside: [0, 3, 6]
+instructions: ['把{obj}放进{container}', '拿起{obj}，放到{container}里']
+body:
+  embodiments: [wheeled, biped]

@@ -1,0 +1,41 @@
+# 子任务 ST25 把商品递给顾客（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：[HRI.ASK] → PER.LOCATE → GRASP.OPEN → [NAV.CARRY] → HRI.GIVE
+# 起始状态：顾客在 3 m 内提出要求
+# 成功条件：顾客握稳后才松手，商品未掉落
+id: ST25
+version: 0.1.0
+level: subtask
+name_zh: 把商品递给顾客
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, egg_box]
+  receiver:
+    type: enum
+    values: [customer, clerk]
+related: [$obj]
+init:
+- place: {obj: $obj, 'on': counter}
+- robot_pose:
+    near: $obj
+    dist: [0.4, 0.6]
+steps:
+- {id: ask, atom: HRI.ASK, scored: false}
+- id: grasp
+  atom: GRASP.OPEN
+  with: {obj: $obj}
+  keep_until: give
+  keep:
+    holding: {obj: $obj}
+- id: give
+  atom: HRI.GIVE
+  with: {obj: $obj, receiver: $receiver}
+goal:
+  step_ok: {id: give}
+t_max: 60
+t_hold: 1.0
+violations: [human_contact_force, drop_outside, knock_over, collision_human, collision_scene]
+instructions: ['把{obj}递给顾客']
+body:
+  embodiments: [wheeled, biped]
+notes: NAV.CARRY 视顾客距离出现，不单列检查点。

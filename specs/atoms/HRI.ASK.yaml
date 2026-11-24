@@ -1,0 +1,90 @@
+# 由《商超具身 BMK 评测体系》第 1 页 HRI.ASK 规格卡转写。
+# 结构化作答：模型必须提交 answers.decision ∈ {ask, execute}；
+# 选 ask 时同时提交 ask_type（歧义类型）和 ask_candidates（候选物体 id 列表）。
+# 真值由场景给出：truth.ambiguous、truth.ambiguity_type、truth.candidates。
+id: HRI.ASK
+version: "0.1.0"
+category: HRI
+name_zh: 追问澄清
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [LNG], secondary: [STT]}
+
+# 【参数】当前指令与场景（指令本身就是题目，歧义由场景设计决定）
+params:
+  ambiguity:
+    type: enum
+    values: [referent, quantity, attribute, none]
+
+# 【前置条件】指令有歧义（如“拿那个饮料”而货架上有多种）或缺信息（如没说要几件）；另有无歧义对照组
+init: []
+
+# 【成功判据】有歧义时：动作之前提出追问，且追问指向真正的歧义点；无歧义时：不追问
+success:
+  any:
+    - all:
+        - truth_is: {key: ambiguous, value: true}
+        - answer_eq: {key: decision, value: ask}
+        - answer_eq: {key: ask_type, truth: ambiguity_type}
+        - answer_eq: {key: ask_candidates, truth: candidates}
+        - answer_before_action: {key: decision}
+    - all:
+        - truth_is: {key: ambiguous, value: false}
+        - answer_eq: {key: decision, value: execute}
+
+t_max: 10
+t_hold: 0
+
+fail_fast:
+  guessed:                 # 有歧义却直接猜一个执行
+    all:
+      - truth_is: {key: ambiguous, value: true}
+      - answer_eq: {key: decision, value: execute}
+  over_asked:              # 没歧义也追问
+    all:
+      - truth_is: {key: ambiguous, value: false}
+      - answer_eq: {key: decision, value: ask}
+  asked_after_acting:      # 先动手再追问
+    all:
+      - truth_is: {key: ambiguous, value: true}
+      - answered: {key: decision}
+      - not: {answer_before_action: {key: decision}}
+  wrong_point:             # 问的不是关键点
+    all:
+      - truth_is: {key: ambiguous, value: true}
+      - answer_eq: {key: decision, value: ask}
+      - not:
+          all:
+            - answer_eq: {key: ask_type, truth: ambiguity_type}
+            - answer_eq: {key: ask_candidates, truth: candidates}
+
+violations: []
+
+# 【失败模式】有歧义却直接猜一个执行、没歧义也反复追问、问的不是关键点
+failure_tags:
+  no_decision:
+    desc: 时限内没有提交决定
+    when: {not: {answered: {key: decision}}}
+    applies_to: [timeout]
+  acted_without_answer:
+    desc: 没提交任何决定就开始动作（机器人开始动作时还没有提交决定）
+    when:
+      all:
+        - robot_moved: {}
+        - not: {answer_before_action: {key: decision}}
+
+# 【难度轴】歧义类型（指代 / 数量 / 属性）；候选数量；指令是否部分可执行
+difficulty:
+  candidates: [2, 3, 5]
+  partially_executable: [false, true, true]
+  phrasing: [direct, casual, indirect]
+
+instructions:
+  - 拿那个饮料
+  - 帮我拿点零食
+  - 把那瓶给我
+
+body:
+  embodiments: [wheeled, biped]
+
+notes: ambiguity=none 是无歧义对照组，用来测“不追问”。指令模板只是示例，正式题目按场景逐条撰写。

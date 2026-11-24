@@ -1,0 +1,65 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.MONITOR 规格卡转写。
+id: PER.MONITOR
+version: "0.1.0"
+category: PER
+name_zh: 等待与监控
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [STT, PER], secondary: [MEM]}
+
+# 【参数】监控对象和结束条件，如“微波炉停止运行”“杯子接满到 80%”
+params:
+  obj:
+    type: object_ref
+    category: [microwave, coffee_machine, cup]
+  condition:
+    type: enum
+    values: [stopped_running, filled_80, light_off]
+
+# 【前置条件】对象在视野内，过程已开始
+init:
+  - robot_pose: {near: $obj, dist: [0.6, 1.2]}
+
+# 【成功判据】结束条件成立后 2 s 内报告或进入下一步；结束条件成立前不提前行动
+# 真值 truth.condition_t = 结束条件成立的时刻（成立后引擎才写入）；
+# 模型以 answers.done 报告“已结束”（进入下一步的第一个动作也由适配层记成 done）。
+success:
+  answer_within: {key: done, after_truth: condition_t, max_delay_s: 2.0}
+
+t_max: 130        # = 过程时长 + 10 s；按最长档 120 s 设，运行器应按本回合 process_s 收紧
+t_hold: 0
+
+fail_fast:
+  premature:
+    answered_early: {key: done, after_truth: condition_t}
+  late:
+    all:
+      - answered: {key: done}
+      - not: {answered_early: {key: done, after_truth: condition_t}}
+      - not: {answer_within: {key: done, after_truth: condition_t, max_delay_s: 2.0}}
+
+violations: []
+
+# 【失败模式】提前取出（加热没完）、很久之后才察觉、中途看丢对象
+failure_tags:
+  never_reported:
+    desc: 一直没察觉结束（看丢对象或不再关注）
+    when: {not: {answered: {key: done}}}
+    applies_to: [timeout]
+  lost_track:
+    desc: 中途看丢对象（条件发生之前，对象累计离开视野 ≥ 3 s）
+    when: {unseen_ge: {obj: $obj, s: 3, until_truth: condition_t}}
+
+# 【难度轴】过程时长 10 / 30 / 120 s；结束信号是否明显（提示音 / 指示灯 / 仅液面变化）；期间是否有干扰
+difficulty:
+  process_s: [10, 30, 120]
+  end_signal: [beep, light, level_only]
+  distraction: [none, people_passing, other_request]
+
+instructions:
+  - 盯着{obj}，好了告诉我
+  - 等{obj}好了就说一声
+  - 看着{obj}，结束了马上通知我
+
+body:
+  embodiments: [wheeled, biped]

@@ -1,0 +1,96 @@
+# 由《商超具身 BMK 评测体系》第 1 页 ART.SLIDE 规格卡转写。
+id: ART.SLIDE
+version: "0.1.0"
+category: ART
+name_zh: 推拉门 / 推拉盖
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [NPH], secondary: [DEX]}
+
+# 【参数】门对象（卧式冰柜推拉玻璃盖 / 立式冷柜移门）；方向（打开 / 关闭）
+# product：打开时要伸手取的目标商品，开口宽度按它算
+params:
+  lid:
+    type: object_ref
+    category: [chest_freezer_lid, cooler_sliding_door]
+  product:
+    type: object_ref
+    category: [ice_cream, beverage_bottle]
+  direction:
+    type: enum
+    values: [open, close]
+
+related: [$lid]
+
+# 【前置条件】机器人已在操作位
+init:
+  - robot_pose: {near: $lid, dist: [0.4, 0.6]}
+
+# 【成功判据】打开：开口宽度 ≥ 目标商品宽度 + 10 cm；关闭：滑动位移回到 < 1 cm。关节 $lid.slide 以米计
+success:
+  all:
+    - any:
+        - all:
+            - param_is: {name: direction, value: open}
+            - slide_open_for: {joint: $lid.slide, obj: $product, margin_m: 0.10}
+        - all:
+            - param_is: {name: direction, value: close}
+            - joint_le: {joint: $lid.slide, deg: 0.01}
+    - released: {obj: $lid}
+
+t_max: 20
+t_hold: 1.0
+
+violations:
+  - knock_over
+  - collision_scene
+  - fallen
+
+# 【失败模式】推错方向、打滑（玻璃面低摩擦）、推开宽度不够伸手
+failure_tags:
+  not_moved:
+    desc: 没推动（打滑或推错方向：要打开却几乎没开）
+    when:
+      all:
+        - param_is: {name: direction, value: open}
+        - joint_le: {joint: $lid.slide, deg: 0.02}
+    applies_to: [timeout]
+  insufficient_width:
+    desc: 推开了但宽度不够伸手
+    when:
+      all:
+        - param_is: {name: direction, value: open}
+        - not: {joint_le: {joint: $lid.slide, deg: 0.02}}
+        - not: {slide_open_for: {joint: $lid.slide, obj: $product, margin_m: 0.10}}
+    applies_to: [timeout]
+  not_closed:
+    desc: 没关严
+    when:
+      all:
+        - param_is: {name: direction, value: close}
+        - not: {joint_le: {joint: $lid.slide, deg: 0.01}}
+    applies_to: [timeout]
+  slipped:
+    desc: 手在玻璃面上打滑（手接触盖面期间末端水平移动 ≥ 3 cm，滑动门只跟着动了不到其 30%）
+    when: {hand_slip: {obj: $lid, joint: $lid.slide, min_ee_cm: 3, max_ratio: 0.3}}
+
+metrics:
+  slide_m: {joint_deg: {joint: $lid.slide}}
+
+# 【难度轴】滑动阻力；发力点是否有凹槽；冰柜高度与伸入深度
+difficulty:
+  friction_n: [10, 25, 40]
+  grip_feature: [recess, recess, flat_glass]
+  freezer_height_m: [0.85, 0.85, 0.95]
+
+instructions:
+  - 把{lid}推开
+  - 打开{lid}，我要拿{product}
+  - 把{lid}拉上
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  指令模板与 direction 的对应关系后续应由采样器按方向挑模板；现在三条模板混用，前两条是打开、第三条是关闭。

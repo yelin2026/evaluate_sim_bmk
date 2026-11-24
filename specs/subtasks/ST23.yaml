@@ -1,0 +1,63 @@
+# 子任务 ST23 取杯并夹取熟食（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：GRASP.SEPARATE → PLACE.ON → GRASP.HANDLE → DEX.TOOL
+# 起始状态：纸杯叠放，食品夹在夹架上
+# 成功条件：杯中食物件数等于指定数，杯子未倒
+id: ST23
+version: 0.1.0
+level: subtask
+name_zh: 取杯并夹取熟食
+params:
+  stack:
+    type: object_ref
+    category: [cup_stack]
+  cup:
+    type: object_ref
+    category: [paper_cup]
+  surface:
+    type: object_ref
+    category: [counter]
+  tool:
+    type: object_ref
+    category: [tongs, ladle, skimmer]
+  food:
+    type: object_ref
+    category: [bun_group, oden_group, candy_group]
+related: [$cup, $tool, $stack]
+init:
+- place: {obj: $stack, 'on': counter}
+- robot_pose:
+    near: $stack
+    dist: [0.4, 0.6]
+steps:
+- id: separate
+  atom: GRASP.SEPARATE
+  with: {stack: $stack}
+- id: set_cup
+  atom: PLACE.ON
+  with: {obj: $cup, surface: $surface}
+  note: $cup 是叠放的纸杯里最上面那只（场景生成指定）
+- id: take_tool
+  expr:
+    holding: {obj: $tool}
+  hold_s: 0.5
+  keep_until: serve
+- id: serve
+  atom: DEX.TOOL
+  with:
+    tool: $tool
+    food: $food
+    container: $cup
+    difficulty: {count: $difficulty.count}
+goal:
+  all:
+  - step_ok: {id: serve}
+  - not:
+      tilted: {obj: $cup, min_deg: 30}
+t_max: 90
+t_hold: 2.0
+violations: [collision_scene, fallen, knock_over]
+difficulty:
+  count: [1, 2, 3]
+instructions: ['拿一个杯子，夹{count}个丸子进去']
+body:
+  embodiments: [wheeled, biped]

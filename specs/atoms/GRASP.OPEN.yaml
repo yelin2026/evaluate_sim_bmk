@@ -1,0 +1,95 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.OPEN 规格卡转写。
+id: GRASP.OPEN
+version: "0.1.0"
+category: GRASP
+name_zh: 开放空间抓取
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: []}
+
+# 【参数】目标物体；可选用哪只手。物体几何 7 档（盒装、瓶罐、软包装、易变形、细长件、小件、易碎品）用类别表达
+params:
+  obj:
+    type: object_ref
+    category: [snack_box, beverage_bottle, chips_bag, bread, sausage, gum, egg_box]
+  hand:
+    type: enum
+    values: [right, left]
+
+related: [$obj]
+
+# 【前置条件】物体在台面、收银台或开口容器上方，上方无遮挡；物体在手臂可达空间内；手中无物
+init:
+  - place: {obj: $obj, on: counter, pose: $difficulty.initial_pose}
+  - robot_pose: {near: $obj, dist: [0.4, 0.6]}
+
+# 【成功判据】holding(obj) = true，物体抬离 ≥ 5 cm 并保持 2 s；易碎品另加接触力上限（由 J4 damage 监控按契约 max_force_n 判）
+success:
+  all:
+    - holding: {obj: $obj, hand: $hand}
+    - lifted: {obj: $obj, min_cm: 5}
+
+t_max: 15
+t_hold: 2.0      # GRASP 类统一：抬离 ≥ 5 cm 并保持 2 s
+
+violations:
+  - knock_over
+  - push
+  - damage          # 挤破（力超限）
+  - collision_scene
+  - drop_outside    # 抓起后掉到地上
+  - fallen
+
+# 【失败模式】抓空、滑落、挤破（力超限）、推跑物体
+failure_tags:
+  grasp_miss:
+    desc: 抓空（从未接触到物体）
+    when: {not: {ever: {holding: {obj: $obj}}}}
+    applies_to: [timeout]
+  slipped:
+    desc: 滑落（抬起过，后来脱手）
+    when:
+      all:
+        - ever: {all: [{holding: {obj: $obj}}, {lifted: {obj: $obj, min_cm: 2}}]}
+        - not_holding: {obj: $obj}
+  crushed:
+    desc: 挤破（接触力超过承压上限）
+    when: {event: {type: damage}}
+  pushed_away:
+    desc: 推跑物体（从没抓住过，物体被推离原位 ≥ 3 cm）
+    when:
+      all:
+        - not: {ever: {holding: {obj: $obj}}}
+        - displaced: {obj: $obj, min_cm: 3}
+  insufficient_lift:
+    desc: 抓住了但抬起不足 5 cm
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: {lifted: {obj: $obj, min_cm: 5}}
+    applies_to: [timeout]
+  wrong_hand:
+    desc: 用错了手
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: {holding: {obj: $obj, hand: $hand}}
+    applies_to: [timeout]
+
+metrics:
+  lift_cm: {lift_cm: {obj: $obj}}
+
+# 【难度轴】质量；摩擦；初始姿态（站立 / 倒伏）
+difficulty:
+  mass_kg: [0.2, 0.5, 1.0]
+  friction: [0.8, 0.5, 0.3]
+  initial_pose: [upright, upright, lying]
+
+instructions:
+  - 把{obj}拿起来
+  - 拿起{obj}
+  - 帮我把台面上的{obj}拿起来
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

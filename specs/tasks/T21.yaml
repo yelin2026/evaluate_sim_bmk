@@ -1,0 +1,61 @@
+# 任务 T21 收银装袋（长程任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST26 ×n → ST06 → ST21 ×n → DEF.LIFT → HRI.GIVE
+# 考察能力：DFM,REP,STT,LHZ,SAF
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T21
+version: 0.1.0
+level: task
+kind: long_horizon
+name_zh: 收银装袋
+capabilities: [DFM, REP, STT, LHZ, SAF]
+params:
+  items:
+    type: object_list
+    category: [beverage_bottle, snack_box, chips_bag, egg_box]
+    count: 3
+  surface:
+    type: object_ref
+    category: [checkout_counter]
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+  biggest:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  scanner:
+    type: object_ref
+    category: [scan_window, scanner_gun]
+related: [$bag]
+init:
+- robot_pose:
+    near: $surface
+    dist: [0.4, 0.8]
+steps:
+- id: receive
+  sub: ST26
+  with: {obj: $item, surface: $surface}
+  foreach: {var: item, in: items}
+- id: open
+  sub: ST06
+  with: {bag: $bag, product: $biggest}
+- id: scan
+  sub: ST21
+  with: {obj: $item, scanner: $scanner, bag: $bag}
+  foreach: {var: item, in: items}
+  keep_until: end
+- id: lift
+  atom: DEF.LIFT
+  with: {bag: $bag}
+- id: give
+  atom: HRI.GIVE
+  with: {obj: $bag}
+goal:
+  all:
+  - step_ok: {id: give}
+  - group_ok: {id: scan, step: goal}
+t_max: 480
+t_hold: 1.0
+violations: [human_contact_force, finger_contact, drop_outside, knock_over, collision_scene, collision_human]
+instructions: [给顾客结账：接过商品，扫码装袋，把袋子递给顾客]
+body:
+  embodiments: [wheeled, biped]

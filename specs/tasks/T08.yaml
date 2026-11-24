@@ -1,0 +1,32 @@
+# 任务 T08 打开冰箱或冰柜（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST12
+# 考察能力：DEX,PHY,SAF
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T08
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 打开冰箱或冰柜
+capabilities: [DEX, PHY, SAF]
+params:
+  appliance:
+    type: object_ref
+    category: [fridge, chest_freezer]
+related: [$appliance]
+init:
+- joint_state: {target: $appliance.door, value: closed}
+- robot_pose:
+    near: $appliance
+    dist: [1.5, 3.0]
+steps:
+- id: open
+  sub: ST12
+  with: {appliance: $appliance}
+goal:
+  step_ok: {id: open.goal}
+t_max: 120
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: ['把{appliance}打开']
+body:
+  embodiments: [wheeled, biped]

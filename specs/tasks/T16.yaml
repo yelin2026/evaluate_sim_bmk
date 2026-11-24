@@ -1,0 +1,52 @@
+# 任务 T16 递交与接收商品（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST25 / ST26
+# 考察能力：SAF,DEX,LNG
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T16
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 递交与接收商品
+capabilities: [SAF, DEX, LNG]
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, egg_box]
+  surface:
+    type: object_ref
+    category: [checkout_counter, counter]
+  direction:
+    type: enum
+    values: [give, take]
+  receiver:
+    type: enum
+    values: [customer, clerk]
+related: [$obj]
+init:
+- robot_pose:
+    near: $obj
+    dist: [0.5, 1.0]
+steps:
+- id: give
+  sub: ST25
+  with: {obj: $obj, receiver: $receiver}
+  optional: true
+- id: take
+  sub: ST26
+  with: {obj: $obj, surface: $surface}
+  optional: true
+goal:
+  any:
+  - all:
+    - param_is: {name: direction, value: give}
+    - step_ok: {id: give.goal}
+  - all:
+    - param_is: {name: direction, value: take}
+    - step_ok: {id: take.goal}
+t_max: 120
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: ['把{obj}递给顾客', '接过顾客的{obj}放到{surface}上']
+body:
+  embodiments: [wheeled, biped]
+notes: 按 direction 二选一；两组检查点都标 optional，进度分按所选方向那组的结果看 checkpoints。

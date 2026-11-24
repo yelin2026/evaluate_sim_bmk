@@ -1,0 +1,64 @@
+{
+  "task": "g2op_manip_stock_and_straighten_shelf",
+  "spec": "specs/tasks/GS01.yaml",
+  "bindings": {
+    "oj": "genie_beverage_bottle_008",
+    "gj": "genie_beverage_bottle_009_06",
+    "layer": "market00_shelf_012.layer_2"
+  },
+  "note": "参考解（读真值的脚本，诊断层 O5 特权控制器 / O3 接触参数 / O4 步骤序列都取自这里）。2026-11-24 实测 GS01 0.2.0 判成功（20261124-135104）。站位（O2）= env.BASE_SHIFT：G2 底盘固定，不前移 0.12 m 时顶抓够不到购物车里的橙汁。step_of：脚本每一步对应的检查点（隔离模式从某个检查点开跑时，专家只执行它及以后的技能）",
+  "env": {
+    "BASE_SHIFT": 0.12,
+    "GRASP_DZ": -0.015,
+    "STEPOUT_SCALE": 4
+  },
+  "script": [
+    {
+      "skill": "pick",
+      "args": {
+        "object": "genie_beverage_bottle_008",
+        "arm": "right",
+        "grasp": "top"
+      }
+    },
+    {
+      "skill": "place",
+      "args": {
+        "arm": "right",
+        "xyz": [
+          0.74,
+          0.0,
+          1.13
+        ],
+        "wrist": "forward",
+        "upright": true
+      }
+    },
+    {
+      "skill": "upright",
+      "args": {
+        "object": "genie_beverage_bottle_009_06",
+        "arm": "right"
+      }
+    },
+    {
+      "skill": "done",
+      "args": {
+        "success": true,
+        "summary": "参考解"
+      }
+    }
+  ],
+  "steps_zh": [
+    "用右手从上方抓起购物车里的味全橙汁（genie_beverage_bottle_008）",
+    "把橙汁竖着放到货架第 2 层（market00_shelf_012.layer_2）",
+    "把倒下的味全葡萄汁（genie_beverage_bottle_009_06）就地扶正",
+    "结束"
+  ],
+  "step_of": [
+    "grasp_oj",
+    "place_oj",
+    "upright_gj",
+    null
+  ]
+}

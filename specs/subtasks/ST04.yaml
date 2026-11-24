@@ -1,0 +1,52 @@
+# 子任务 ST04 抱箱搬运（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：GRASP.BIMANUAL → NAV.CARRY → NAV.ALIGN → PLACE.ON
+# 起始状态：站在纸箱前，双手空
+# 成功条件：纸箱稳定放在目标台面上，途中未掉落
+id: ST04
+version: 0.1.0
+level: subtask
+name_zh: 抱箱搬运
+params:
+  box:
+    type: object_ref
+    category: [carton, tote, big_item]
+  dest:
+    type: object_ref
+    category: [nav_goal]
+  surface:
+    type: object_ref
+    category: [counter, checkout_counter, shelf_layer]
+related: [$box]
+init:
+- place: {obj: $box, 'on': floor_or_pallet}
+- robot_pose:
+    near: $box
+    dist: [0.3, 0.5]
+steps:
+- id: lift
+  atom: GRASP.BIMANUAL
+  with: {obj: $box}
+  keep_until: place
+  keep:
+    not:
+      released: {obj: $box}
+- id: carry
+  atom: NAV.CARRY
+  with: {goal: $dest, obj: $box, mode: bimanual}
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $surface}
+  optional: true
+- id: place
+  atom: PLACE.ON
+  with: {obj: $box, surface: $surface}
+goal:
+  step_ok: {id: place}
+t_max: 110
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['把这箱货抱到{surface}上', '搬起纸箱，放到{surface}']
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true
+notes: NAV.ALIGN 依赖 IK 可达信号，适配层还没接，记作可选检查点。

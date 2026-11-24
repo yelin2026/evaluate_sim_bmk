@@ -1,0 +1,77 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.STATE 规格卡转写。
+id: PER.STATE
+version: "0.1.0"
+category: PER
+name_zh: 状态识别
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [PER], secondary: [STT]}
+
+# 【参数】对象 + 状态问题，如“冰柜门开着吗”“哪个位置缺货”“哪件没朝外”“微波炉在运行吗”
+params:
+  obj:
+    type: object_ref
+    category: [fridge, chest_freezer, microwave, shelf_layer]
+  question:
+    type: enum
+    values: [door_state, out_of_stock_slot, facing_wrong, running]
+
+# 【前置条件】对象在视野内
+init:
+  - robot_pose: {near: $obj, dist: [0.8, 1.5]}
+
+# 【成功判据】分类结果或定位结果与仿真状态一致
+# 真值 truth.state 由引擎按 question 计算（门：open / ajar / closed；缺货：排面 id；运行：true / false）。
+success:
+  answer_eq: {key: state, truth: state}
+
+t_max: 5
+t_hold: 0
+
+fail_fast:
+  wrong_state:
+    all:
+      - answered: {key: state}
+      - not: {answer_eq: {key: state, truth: state}}
+
+violations: []
+
+# 【失败模式】半开判成关、漏掉缺货位、朝向判断错
+failure_tags:
+  ajar_as_closed:
+    desc: 半开判成关
+    when:
+      all:
+        - truth_is: {key: state, value: ajar}
+        - answer_eq: {key: state, value: closed}
+  no_answer:
+    desc: 时限内没有作答
+    when: {not: {answered: {key: state}}}
+    applies_to: [timeout]
+  missed_slot:
+    desc: 漏掉缺货位（问缺货位时，答案集合漏了真值里的位置）
+    when:
+      all:
+        - param_is: {name: question, value: out_of_stock_slot}
+        - answer_missing: {key: state, truth: state}
+  facing_misjudged:
+    desc: 朝向判断错（问朝向不对的商品时答错）
+    when:
+      all:
+        - param_is: {name: question, value: facing_wrong}
+        - answered: {key: state}
+        - not: {answer_eq: {key: state, truth: state}}
+
+# 【难度轴】状态差异大小（全开 vs 微开）；遮挡；反光玻璃门
+difficulty:
+  state_gap: [large, medium, small]
+  occlusion: [0.0, 0.3, 0.6]
+  glass_reflection: [none, low, high]
+
+instructions:
+  - 看看{obj}现在是什么状态
+  - "{obj}怎么样了？"
+  - 帮我检查一下{obj}
+
+body:
+  embodiments: [wheeled, biped]

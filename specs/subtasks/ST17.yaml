@@ -1,0 +1,60 @@
+# 子任务 ST17 从腔体取出（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：[PER.MONITOR] → [ART.BUTTON] → PER.LOCATE → GRASP.CONSTRAINED → PLACE.ON → ART.HINGE.CLOSE
+# 起始状态：微波炉正在加热或已完成，门关闭
+# 成功条件：食物稳定放在台面，门关闭
+id: ST17
+version: 0.1.0
+level: subtask
+name_zh: 从腔体取出
+params:
+  food:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  mw:
+    type: object_ref
+    category: [microwave]
+  surface:
+    type: object_ref
+    category: [counter, checkout_counter]
+related: [$food, $mw]
+init:
+- place: {obj: $food, in: $mw.cavity}
+- joint_state: {target: $mw.door, value: closed}
+- robot_pose:
+    near: $mw
+    dist: [0.4, 0.6]
+steps:
+- id: wait
+  atom: PER.MONITOR
+  with: {obj: $mw}
+  scored: false
+- id: door
+  expr:
+    joint_ge: {joint: $mw.door}
+  hold_s: 0.5
+  note: 按开门键或拉把手都行，看门开到契约 open_deg
+- id: take
+  atom: GRASP.CONSTRAINED
+  with: {obj: $food, space: $mw}
+  keep_until: place
+  keep:
+    holding: {obj: $food}
+- id: place
+  atom: PLACE.ON
+  with: {obj: $food, surface: $surface}
+  keep_until: end
+  keep:
+    'on': {a: $food, b: $surface}
+- id: close
+  atom: ART.HINGE.CLOSE
+  with: {appliance: $mw}
+goal:
+  all:
+  - 'on': {a: $food, b: $surface}
+  - step_ok: {id: close}
+t_max: 90
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['把微波炉里的{food}拿出来放到{surface}上，再关上门']
+body:
+  embodiments: [wheeled, biped]

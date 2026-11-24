@@ -1,0 +1,83 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEF.LIFT 规格卡转写。
+id: DEF.LIFT
+version: "0.1.0"
+category: DEF
+name_zh: 提起袋子
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DFM], secondary: [SAF, PHY]}
+
+# 【参数】袋子对象；提法（单提手 / 双提手并拢）
+params:
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+  method:
+    type: enum
+    values: [single_handle, both_handles]
+
+# 袋内商品不算“无关物体”之外的特例：它们撒出来会被 knock_over 捕获（掉出支撑面），失败标签再标 spilled
+related: [$bag]
+
+# 【前置条件】袋内已装商品；提手可见
+init:
+  - place: {obj: $bag, on: counter, state: filled}
+  - fill_container: {container: $bag, count: $difficulty.items}
+
+# 【成功判据】袋底离开支撑面 ≥ 10 cm 并保持 3 s；袋内商品数量不变
+success:
+  all:
+    - holding: {obj: $bag.handle}
+    - lifted: {obj: $bag, min_cm: 10}
+    - contents_kept: {container: $bag.cavity}
+
+t_max: 15
+t_hold: 3.0
+
+violations:
+  - knock_over       # 商品从袋里撒出、掉出支撑面
+  - drop_outside     # 整袋掉到地上
+  - collision_scene
+  - fallen
+
+# 【失败模式】只提起一侧导致商品撒出、提手滑脱、袋子撕裂（L2）
+failure_tags:
+  spilled:
+    desc: 商品撒出（开始时在袋里的商品不在袋里了）
+    when: {not: {contents_kept: {container: $bag.cavity}}}
+  handle_slipped:
+    desc: 提手滑脱（握过提手，夹爪闭着丢了接触）
+    when:
+      all:
+        - ever: {holding: {obj: $bag.handle}}
+        - ever: {grip_lost: {}}
+        - not: {holding: {obj: $bag.handle}}
+  insufficient_lift:
+    desc: 提着但离台面不足 10 cm
+    when:
+      all:
+        - holding: {obj: $bag.handle}
+        - not: {lifted: {obj: $bag, min_cm: 10}}
+    applies_to: [timeout]
+  torn:
+    desc: 袋子撕裂（引擎上报撕裂事件：L1 提手连接断开，L2 布料拉伸超限）
+    when: {sim_event: {type: torn, obj: $bag}}
+
+metrics:
+  lift_cm: {lift_cm: {obj: $bag}}
+
+# 【难度轴】袋内重量 0.5 / 2 / 4 kg；提手是否褶皱倒伏；L1 / L2 物理模型
+difficulty:
+  load_kg: [0.5, 2.0, 4.0]
+  items: [2, 4, 6]
+  handle_state: [upright, upright, folded]
+  physics: [L1_rigid_shell, L2_cloth, L2_cloth]
+
+instructions:
+  - 把{bag}提起来
+  - 拎起{bag}
+  - 帮我把装好的{bag}提起来
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

@@ -1,0 +1,83 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.SEM 规格卡转写。
+id: NAV.SEM
+version: "0.1.0"
+category: NAV
+name_zh: 语义目标导航
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB, LNG], secondary: [PER]}
+
+# 【参数】目标物体或区域的语言描述，如“冷柜区”“3 号货架”“微波炉”
+params:
+  target:
+    type: object_ref
+    category: [freezer_area, shelf, microwave, checkout, fridge]
+
+related: []
+
+# 【前置条件】目标存在于场景中；可提供或不提供地图
+init:
+  - robot_pose: {near: $target, dist: [3.0, 8.0], target_in_view: $difficulty.target_in_view}
+
+# 【成功判据】机器人进入目标周围 1.0 m 的区域，且目标在头部相机视野内（加 NAV 类统一的静止 1 s）
+success:
+  all:
+    - robot_near: {target: $target, dist_m: 1.0}
+    - visible: {obj: $target}
+    - robot_still: {}
+
+t_max: 60
+t_hold: 1.0
+
+violations:
+  - collision_scene
+  - collision_human
+  - knock_over
+  - fallen
+
+# 【失败模式】到错目标（同类干扰）、找不到、到了但背对目标
+failure_tags:
+  stopped_elsewhere:
+    desc: 停在目标 1 m 以外（到错目标或半路停下）
+    when:
+      all:
+        - robot_still: {}
+        - not: {robot_near: {target: $target, dist_m: 1.0}}
+    applies_to: [timeout]
+  wrong_target:
+    desc: 到了同类干扰物前（停下时离目标 1 m 以外，却在另一个同类物体 1 m 以内）
+    when:
+      all:
+        - robot_still: {}
+        - not: {robot_near: {target: $target, dist_m: 1.0}}
+        - near_same_category: {target: $target, dist_m: 1.0}
+  not_found:
+    desc: 找不到（整个回合目标从没进过视野）
+    when: {not: {ever: {visible: {obj: $target}}}}
+    applies_to: [timeout]
+  facing_away:
+    desc: 到了但背对目标（在 1 m 内，目标不在视野里）
+    when:
+      all:
+        - robot_near: {target: $target, dist_m: 1.0}
+        - not: {visible: {obj: $target}}
+    applies_to: [timeout]
+
+metrics:
+  dist_m: {robot_dist: {target: $target}}
+
+# 【难度轴】目标是否在初始视野内；是否给地图；同类干扰物数量；指代表达复杂度
+difficulty:
+  target_in_view: [true, false, false]
+  map_given: [true, true, false]
+  distractors: [0, 1, 3]
+  referring: [category, attribute, spatial]
+
+instructions:
+  - 去{target}
+  - 带我去{target}那边
+  - 走到{target}跟前
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

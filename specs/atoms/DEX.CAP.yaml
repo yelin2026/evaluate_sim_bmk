@@ -1,0 +1,113 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.CAP 规格卡转写。
+id: DEX.CAP
+version: "0.1.0"
+category: DEX
+name_zh: 盖盖 / 拧盖
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, PHY], secondary: [BIM]}
+
+# 【参数】所持盖子；目标容器（热饮杯 / 瓶子 / 餐盒）；方式（压合 / 旋拧）；拧紧或拧开
+# 盖合状态由适配层写入 WorldState.caps[盖子] = {on: 容器, latched: 卡扣扣上或螺纹拧到位, torque_nm}；
+# 压合后的 5 N 上拉测试由运行器施加，结果写入 probes["lid_pull_5n"]。
+params:
+  lid:
+    type: object_ref
+    category: [cup_lid, bottle_cap, box_lid]
+  container:
+    type: object_ref
+    category: [paper_cup, beverage_bottle, food_box]
+  mode:
+    type: enum
+    values: [press, twist_close, twist_open]
+
+related: [$lid]
+
+# 【前置条件】holding(盖子) = true（拧开时盖子已在容器上）；容器由另一只手、夹具或台面固定
+init:
+  - holding: {hand: right, obj: $lid}
+  - place: {obj: $container, on: counter, fixed_by: $difficulty.fixture}
+
+# 【成功判据】
+#   压合：卡扣扣上，向上施加 5 N 不脱落；
+#   旋拧：拧紧到目标力矩（暂取 0.6 N·m，待按瓶型校准），或拧开后盖子与容器分离；
+#   容器未倾倒（J4 knock_over）、无洒出（需液体仿真，先不判）。
+success:
+  any:
+    - all:
+        - param_is: {name: mode, value: press}
+        - capped: {lid: $lid, container: $container, latched: true}
+        - probe: {name: lid_pull_5n}
+    - all:
+        - param_is: {name: mode, value: twist_close}
+        - capped: {lid: $lid, container: $container, latched: true, min_torque_nm: 0.6}
+    - all:
+        - param_is: {name: mode, value: twist_open}
+        - not: {capped: {lid: $lid, container: $container, latched: false}}
+        - not: {touching: {a: $lid, b: $container}}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over                                  # 容器倾倒
+  - force_limit: {obj: $container, max_n: 30}   # 压瘪纸杯，阈值待按杯型校准
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】盖子没对正、螺纹错扣、压瘪纸杯、拧时整瓶跟着转
+failure_tags:
+  not_seated:
+    desc: 盖子没对正（盖子搭在容器上但没扣上 / 没拧到位）
+    when:
+      all:
+        - touching: {a: $lid, b: $container}
+        - not: {capped: {lid: $lid, container: $container, latched: true}}
+    applies_to: [timeout]
+  pull_off:
+    desc: 扣上了但 5 N 上拉测试脱落
+    when:
+      all:
+        - capped: {lid: $lid, container: $container, latched: true}
+        - not: {probe: {name: lid_pull_5n}}
+    applies_to: [timeout]
+  cup_crushed:
+    desc: 压瘪纸杯
+    when: {event: {type: force_limit}}
+  container_tipped:
+    desc: 容器倾倒
+    when: {tilted: {obj: $container, min_deg: 30}}
+  cross_threaded:
+    desc: 螺纹错扣（旋紧时盖子搭在容器上、没拧到位，且两者轴线歪斜 ≥ 5°；适配层给了 caps.cross_threaded 时以它为准）
+    when:
+      all:
+        - param_is: {name: mode, value: twist_close}
+        - not: {capped: {lid: $lid, container: $container, latched: true}}
+        - cap_misaligned: {lid: $lid, container: $container, min_deg: 5}
+  container_spun:
+    desc: 拧时整瓶跟着转（旋紧 / 旋开过程中容器绕竖直轴转过 ≥ 30°）
+    when:
+      all:
+        - any:
+            - param_is: {name: mode, value: twist_close}
+            - param_is: {name: mode, value: twist_open}
+        - ever: {rotated: {obj: $container, min_deg: 30}}
+
+# 【难度轴】盖子与杯口间隙；螺纹圈数；容器软硬；是否允许双手
+difficulty:
+  lid_clearance_mm: [2, 1, 0.5]
+  thread_turns: [1, 2, 3]
+  container_softness: [rigid, medium, soft]
+  fixture: [clamp, other_hand, table]
+
+instructions:
+  - 把{lid}盖到{container}上
+  - 帮我把{container}的盖子盖好
+  - 拧一下{container}的{lid}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: 通用；固定容器建议双臂或夹具。

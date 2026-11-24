@@ -1,0 +1,88 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.CART 规格卡转写。
+id: NAV.CART
+version: "0.1.0"
+category: NAV
+name_zh: 推车移动
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB, BIM], secondary: [SAF]}
+
+# 【参数】目标位姿；推车对象（购物车 / 理货车）
+params:
+  goal:
+    type: object_ref
+    category: [nav_goal]
+  cart:
+    type: object_ref
+    category: [shopping_cart, stock_cart]
+
+related: [$cart]   # 车上的货物不算 related，掉下来会被 knock_over 抓到
+
+# 【前置条件】双手已握住推车把手
+init:
+  - holding: {hand: right, obj: $cart.handle}
+  - holding: {hand: left, obj: $cart.handle}
+  - robot_pose: {near: $goal, dist: 5.0, still: true}
+
+# 【成功判据】推车中心到达目标 0.3 m 内；推车未碰撞货架或行人；车上货物未掉落（加 NAV 类统一的静止 1 s）
+# 保持期间不能松开推车（脱手是失败模式）。
+success:
+  all:
+    - centered: {a: $cart, b: $goal, max_cm: 30}
+    - robot_still: {}
+    - not: {released: {obj: $cart}}
+
+# 【本体与时限】轮式（双臂）/ 双足；同 NAV.P2P 的 2 倍：35 × 2 = 70 s（5 m 档）
+t_max: 70
+t_hold: 1.0
+
+violations:
+  - knock_over                          # 车上货物掉落、甩尾带倒货架商品
+  - collision_scene
+  - collision_human
+  - fallen
+
+fail_fast:
+  let_go: {released: {obj: $cart}}
+
+# 【失败模式】转弯甩尾擦货架、脱手、推不动
+failure_tags:
+  swing_hit:
+    desc: 转弯甩尾擦货架（转向时推车碰到了开始时没接触的物体；带倒商品时另由 knock_over 判）
+    when:
+      ever:
+        all:
+          - new_contact: {obj: $cart, exclude: [$goal]}
+          - robot_turning: {min_deg_s: 10}
+  let_go:
+    desc: 脱手
+    when: {released: {obj: $cart}}
+  cannot_push:
+    desc: 推不动（停在半路）
+    when:
+      all:
+        - robot_still: {}
+        - not: {centered: {a: $cart, b: $goal, max_cm: 30}}
+    applies_to: [timeout]
+  cargo_fell:
+    desc: 车上货物掉落
+    when: {event: {type: knock_over}}
+
+metrics:
+  cart_offset_cm: {center_offset_cm: {a: $cart, b: $goal}}
+
+# 【难度轴】车上载重；万向轮阻尼；通道宽度；转弯数量
+difficulty:
+  cart_load_kg: [0, 10, 30]
+  caster_damping: [low, mid, high]
+  corridor_m: [1.5, 1.2, 0.9]
+  turns: [0, 1, 2]
+
+instructions:
+  - 把{cart}推到{goal}
+  - 推着{cart}去{goal}
+  - 帮我把{cart}推过去，停在{goal}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true

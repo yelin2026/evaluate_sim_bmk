@@ -1,0 +1,46 @@
+# 子任务 ST22 散装称重（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PLACE.ON → PER.READ → ART.BUTTON
+# 起始状态：手持散装商品，站在电子秤前
+# 成功条件：读数与真值一致，打印键触发 1 次
+id: ST22
+version: 0.1.0
+level: subtask
+name_zh: 散装称重
+params:
+  item:
+    type: object_ref
+    category: [bulk_item, rice_ball, snack_box]
+  scale:
+    type: object_ref
+    category: [scale]
+related: [$item, $scale]
+init:
+- holding: {hand: right, obj: $item}
+- robot_pose:
+    near: $scale
+    dist: [0.4, 0.6]
+steps:
+- id: put_on
+  atom: PLACE.ON
+  with: {obj: $item, surface: $scale.pan}
+  keep_until: print
+  keep:
+    'on': {a: $item, b: $scale.pan}
+- id: read
+  atom: PER.READ
+  with: {obj: $scale, field: price}
+  note: 读秤上的显示：真值 truth.label 由场景写入当前读数
+- id: print
+  expr:
+    pressed: {button: $scale.print, times: 1}
+  note: ART.BUTTON 卡的按钮枚举里没有打印键，直接看打印键触发次数
+goal:
+  all:
+  - step_done: {id: read}
+  - pressed: {button: $scale.print, times: 1}
+t_max: 40
+t_hold: 0.5
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['称一下{item}，读出价格，打印标签']
+body:
+  embodiments: [wheeled, biped]

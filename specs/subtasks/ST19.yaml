@@ -1,0 +1,54 @@
+# 子任务 ST19 翻看标签并读出（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.LOCATE → GRASP.OPEN → DEX.REORIENT → PER.READ → PLACE.ON
+# 起始状态：标签背对机器人
+# 成功条件：读出字段完全正确，商品放回原位
+id: ST19
+version: 0.1.0
+level: subtask
+name_zh: 翻看标签并读出
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, sauce_bottle, rice_ball]
+  field:
+    type: enum
+    values: [name, price, expiry, spec, barcode]
+  surface:
+    type: object_ref
+    category: [counter, shelf_layer]
+related: [$obj]
+init:
+- place: {obj: $obj, 'on': counter}
+- robot_pose:
+    near: $obj
+    dist: [0.4, 0.6]
+steps:
+- id: grasp
+  atom: GRASP.OPEN
+  with: {obj: $obj}
+  keep_until: place
+  keep:
+    holding: {obj: $obj}
+- id: turn
+  atom: DEX.REORIENT
+  with: {obj: $obj, target: label_to_camera}
+- id: read
+  atom: PER.READ
+  with: {obj: $obj, field: $field}
+- id: place
+  atom: PLACE.ON
+  with: {obj: $obj, surface: $surface}
+goal:
+  all:
+  - step_done: {id: read}
+  - step_ok: {id: place}
+  - not:
+      displaced: {obj: $obj, min_cm: 5}
+order: any
+t_max: 70
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['拿起{obj}看看标签上的{field}，看完放回去']
+body:
+  embodiments: [wheeled, biped]
+notes: '读和转可以穿插进行，order: any；“放回原位”= 放回支撑面且水平位移 < 5 cm。'

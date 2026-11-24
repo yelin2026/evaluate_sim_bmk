@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 out/
+.venv/
+.venv_agent/
+.pytest_cache/
+._*

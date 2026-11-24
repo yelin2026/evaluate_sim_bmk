@@ -1,0 +1,47 @@
+# 子任务 ST16 放入微波炉并启动（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PLACE.IN → ART.HINGE.CLOSE → ART.BUTTON / ART.KNOB
+# 起始状态：手持食物，微波炉门已开
+# 成功条件：食物在腔内、门锁上、运行状态为开
+id: ST16
+version: 0.1.0
+level: subtask
+name_zh: 放入微波炉并启动
+params:
+  food:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  mw:
+    type: object_ref
+    category: [microwave]
+related: [$food, $mw]
+init:
+- joint_state: {target: $mw.door, value: open}
+- robot_pose:
+    near: $mw
+    dist: [0.4, 0.6]
+- holding: {hand: right, obj: $food}
+steps:
+- id: put_in
+  atom: PLACE.IN
+  with: {obj: $food, container: $mw}
+  keep_until: end
+  keep:
+    inside: {a: $food, b: $mw.cavity}
+  note: 放进去以后到回合结束都要在腔内（关门时没被推出来）
+- id: close
+  atom: ART.HINGE.CLOSE
+  with: {appliance: $mw}
+- id: start
+  atom: [ART.BUTTON, ART.KNOB]
+  with: {device: $mw, button: start}
+goal:
+  all:
+  - inside: {a: $food, b: $mw.cavity}
+  - step_ok: {id: close}
+  - step_done: {id: start}
+t_max: 60
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['把{food}放进微波炉，关门，开始加热']
+body:
+  embodiments: [wheeled, biped]

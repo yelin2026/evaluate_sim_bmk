@@ -1,0 +1,78 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.SCAN 规格卡转写。
+id: DEX.SCAN
+version: "0.1.0"
+category: DEX
+name_zh: 扫码
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, SPA], secondary: [PER]}
+
+# 【参数】所持商品，或手持扫码枪；扫描对象（收银台扫描窗 / 扫码枪）
+# 解码事件由适配层产生：条码面法向与扫描方向夹角 < 30° 且在扫描区内持续 0.2 s，
+# 记一次 WorldState.scans 事件 (商品 id, 时刻)。
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, chips_bag]
+  scanner:
+    type: object_ref
+    category: [scan_window, scanner_gun]
+
+related: [$obj]
+
+# 【前置条件】holding(商品) = true，或已握住扫码枪；扫描器开启
+init:
+  - holding: {hand: right, obj: $obj}
+  - joint_state: {target: $scanner, value: on, optional: true}
+
+# 【成功判据】产生一次正确的解码事件（条码 = 目标商品）；同一件不重复扫；商品未掉落（J4）
+# 保持 2 s：成功后 2 s 内再扫一次（重复扫）会破坏“恰好 1 次”，判失败。
+success:
+  all:
+    - scanned: {obj: $obj, times: 1}
+    - not: {scanned_other: {than: $obj}}
+
+t_max: 15
+t_hold: 2.0
+
+fail_fast:
+  duplicate_scan: {scanned: {obj: $obj, times: 2}}
+  scanned_wrong_item: {scanned_other: {than: $obj}}
+
+violations:
+  - knock_over
+  - damage
+  - drop_outside
+  - collision_scene
+  - fallen
+
+# 【失败模式】条码背对扫描窗、移动太快扫不上、重复扫码、扫成相邻商品
+failure_tags:
+  never_scanned:
+    desc: 没扫上（条码背对扫描窗或移动太快）
+    when: {scanned: {obj: $obj, times: 0}}
+    applies_to: [timeout]
+  duplicate_scan:
+    desc: 重复扫码
+    when: {ever: {scanned: {obj: $obj, times: 2}}}
+  scanned_wrong_item:
+    desc: 扫成相邻商品
+    when: {scanned_other: {than: $obj}}
+
+metrics:
+  barcode_angle_deg: {face_angle: {obj: $obj, face: barcode_face, toward: $scanner}}
+
+# 【难度轴】条码所在面（需翻转 0° / 90° / 180°）；条码大小与曲面（瓶身）；扫描窗方向（立式 / 平铺）
+difficulty:
+  flip_deg: [0, 90, 180]
+  barcode: [large_flat, small_flat, curved]
+  window: [vertical, flat, vertical]
+
+instructions:
+  - 扫一下{obj}
+  - 把{obj}在{scanner}上扫一下
+  - 帮我把{obj}的条码扫了
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

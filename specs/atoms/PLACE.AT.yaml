@@ -1,0 +1,83 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PLACE.AT 规格卡转写。
+id: PLACE.AT
+version: "0.1.0"
+category: PLACE
+name_zh: 精确放置
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [SPA, DEX], secondary: [LNG]}
+
+# 【参数】所持物体；目标位姿（货架层 + 第几个排面 + 朝向）
+# 目标位姿由场景里的排面位置标记（shelf_slot）给出：标记位置 = 物体应在的中心，标记朝向 = 正面朝外的方向。
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, sauce_bottle]
+  slot:
+    type: object_ref
+    category: [shelf_slot]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；目标位置空闲
+init:
+  - robot_pose: {near: $slot, dist: [0.4, 0.6]}
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】位置误差 < 2 cm；偏航角误差 < 10°（正面朝外）；与相邻商品前沿对齐误差 < 2 cm；稳定
+# 前沿对齐：标记就在排面中心，同尺寸商品中心误差 < 2 cm 即前沿误差 < 2 cm，暂不单列谓词。
+success:
+  all:
+    - at_pose: {obj: $obj, target: $slot, pos_cm: 2.0, yaw_deg_tol: 10}
+    - not_holding: {obj: $obj}
+    - stable: {obj: $obj, max_disp_cm: 1.0}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over      # 挤倒邻位商品
+  - push
+  - damage
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】位置偏、朝向反、挤倒邻位商品
+failure_tags:
+  position_off:
+    desc: 位置偏（中心误差 ≥ 2 cm）
+    when:
+      all:
+        - not_holding: {obj: $obj}
+        - not: {at_pose: {obj: $obj, target: $slot, pos_cm: 2.0, yaw_deg_tol: 181}}   # 朝向容差 > 180° = 只看位置
+  facing_wrong:
+    desc: 朝向反（位置对，偏航误差 ≥ 10°）
+    when:
+      all:
+        - not_holding: {obj: $obj}
+        - at_pose: {obj: $obj, target: $slot, pos_cm: 2.0, yaw_deg_tol: 181}
+        - not: {at_pose: {obj: $obj, target: $slot, pos_cm: 2.0, yaw_deg_tol: 10}}
+  neighbor_knocked:
+    desc: 挤倒邻位商品
+    when: {event: {type: knock_over}}
+  still_holding:
+    desc: 没有松手
+    when: {holding: {obj: $obj}}
+    applies_to: [timeout]
+
+# 【难度轴】位置容差 5 / 2 / 1 cm；相邻空隙；层高可达性
+# 位置容差档位需要 at_pose 支持 $引用（pos_cm: $difficulty.pos_tol_cm），当前判据固定按卡片的 2 cm。
+difficulty:
+  pos_tol_cm: [5, 2, 1]
+  neighbor_gap_cm: [5, 2, 0.5]
+  layer_height_m: [1.0, 1.5, 0.3]
+
+instructions:
+  - 把{obj}放到{slot}，正面朝外
+  - 把{obj}摆到{slot}上
+  - 帮我把{obj}补到{slot}，摆正
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

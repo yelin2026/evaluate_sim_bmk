@@ -1,0 +1,84 @@
+# 由《商超具身 BMK 评测体系》第 1 页 ART.HINGE.CLOSE 规格卡转写。
+id: ART.HINGE.CLOSE
+version: "0.1.0"
+category: ART
+name_zh: 关闭旋转门
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [PHY, SAF]}
+
+# 【参数】门对象
+params:
+  appliance:
+    type: object_ref
+    category: [fridge, microwave, chest_freezer]
+
+related: [$appliance]
+
+# 【前置条件】门开度 ≥ 30°；门轨迹上没有物体突出
+init:
+  - joint_state: {target: $appliance.door, value: open, deg: $difficulty.initial_open_deg}
+  - robot_pose: {near: $appliance, dist: [0.5, 0.7]}
+
+# 【成功判据】门关节角 < 3°（微波炉门锁信号为已锁）；ART 类统一：松手后保持 1 s 不回弹
+success:
+  all:
+    - any:
+        - joint_le: {joint: $appliance.door, deg: 3}
+        - latched: {door: $appliance.door}
+    - released: {obj: $appliance}
+
+t_max: 20
+t_hold: 1.0
+
+violations:
+  - knock_over        # 关门时把门架上的商品碰掉
+  - damage            # 夹到商品（接触力超过承压上限）
+  - collision_scene
+  - fallen
+
+# 【失败模式】关不严、夹到商品、用力过猛弹开
+failure_tags:
+  not_closed:
+    desc: 关不严（松手后门角 ≥ 3° 且没锁上）
+    when:
+      all:
+        - not: {joint_le: {joint: $appliance.door, deg: 3}}
+        - not: {latched: {door: $appliance.door}}
+        - released: {obj: $appliance}
+    applies_to: [timeout]
+  pinched_item:
+    desc: 夹到商品
+    when: {event: {type: damage}}
+  bounced_open:
+    desc: 用力过猛弹开（关到位过，最后又开了）
+    when:
+      all:
+        - ever: {joint_le: {joint: $appliance.door, deg: 3}}
+        - not: {joint_le: {joint: $appliance.door, deg: 3}}
+        - not: {latched: {door: $appliance.door}}
+  still_touching:
+    desc: 门关上了但一直扶着
+    when:
+      all:
+        - joint_le: {joint: $appliance.door, deg: 3}
+        - not: {released: {obj: $appliance}}
+    applies_to: [timeout]
+
+metrics:
+  door_deg: {joint_deg: {joint: $appliance.door}}
+
+# 【难度轴】初始开度；是否可以用手背推关（非抓握）；门内商品摆放
+difficulty:
+  initial_open_deg: [90, 60, 30]
+  push_mode: [grasp_handle, back_of_hand, back_of_hand]
+  door_rack_items: [none, few, full]
+
+instructions:
+  - 把{appliance}门关上
+  - 关上{appliance}
+  - 帮我把{appliance}的门关好
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

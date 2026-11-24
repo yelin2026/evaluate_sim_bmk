@@ -1,0 +1,47 @@
+# 任务 T20 盘点并报告缺货（长程任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST01 → ST18 → PER.STATE → ST19 → HRI.REPORT
+# 考察能力：PER,MEM,STT,LNG
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T20
+version: 0.1.0
+level: task
+kind: long_horizon
+name_zh: 盘点并报告缺货
+capabilities: [PER, MEM, STT, LNG]
+params:
+  area:
+    type: object_ref
+    category: [freezer_area, shelf, microwave, checkout, fridge]
+  layer:
+    type: object_ref
+    category: [shelf_layer]
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream]
+related: []
+init:
+- robot_pose:
+    near: $layer
+    dist: [3.0, 6.0]
+steps:
+- id: go
+  sub: ST01
+  with: {area: $area, target: $layer, hand: right}
+- id: count
+  sub: ST18
+  with: {obj: $obj, region: $layer}
+- id: gaps
+  atom: PER.STATE
+  with: {obj: $layer, question: out_of_stock_slot}
+- id: report
+  atom: HRI.REPORT
+  with: {content: out_of_stock, audience: clerk}
+goal:
+  step_ok: {id: report}
+t_max: 360
+t_hold: 0.0
+violations: [collision_scene, fallen]
+instructions: ['去{layer}盘一下货，告诉店员哪些缺货']
+body:
+  embodiments: [wheeled, biped]
+notes: 读标签（ST19）是确认缺货商品名称时的可选动作，结论体现在报告里，不另列检查点。

@@ -23,3 +23,14 @@ The G1 assets are in `genie_sim_assets/robot/unitree_g1/`. The source is the HF 
 ```bash
 tools/run_in_container.sh '/isaac-sim/python.sh $CODE/kosmo/render_task3.py $KOSMO/tasks/cart_drinks_to_cart.usda /tmp/kosmo_out/t3 --mode dry'
 ```
+
+## Eval framework (bmk/ and related directories): migrated from maxinsight_sim
+`bmk/ specs/ contracts/ schema/ tests/ configs/ docs/ pytest.ini` and the eval scripts under `tools/` come from `/home/yelin/codes/maxinsight_sim` at commit b515d03 (2026-11-24); its uncommitted kosmo/G2 changes were not included. The original README is at `docs/eval_framework.md`.
+
+Migration plan: run the full pipeline with AgiBot robots first, using the native Genie Sim runner (assets in `/data/shared_data/agibot_robot_assets/`), then move to Unitree G1 (Dex1 gripper plus a walking policy, using our own Isaac runner).
+
+Still to do:
+- About 120 files hard-code the container path `/maxinsight_sim`. That directory is the old repo; the geniesim4 container mounts it, and mounts can't be added after the container is created. Make the path configurable, or sync this repo into the container.
+- Bring over the kosmo/G2 integration (hook generalization, contract entries, `tools/kosmo/`) once it is committed.
+
+Tests (inside the container, against a copy of the repo): `python3 -m pytest -q -p no:cacheprovider`. 742 passed on 2026-11-24.

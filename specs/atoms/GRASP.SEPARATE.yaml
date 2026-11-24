@@ -1,0 +1,81 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.SEPARATE 规格卡转写。
+id: GRASP.SEPARATE
+version: "0.1.0"
+category: GRASP
+name_zh: 从叠放中取出单件
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, PHY], secondary: [DFM]}
+
+# 【参数】目标叠放物（纸杯叠 / 塑料袋叠 / 一沓纸巾）；取出件数（默认 1）
+# 叠放物是一组物体，成员由适配层写进 WorldState.groups[<叠放物 id>]。
+params:
+  stack:
+    type: object_ref
+    category: [cup_stack, bag_stack, tissue_stack]
+  count:
+    type: enum
+    values: [1]
+
+related: [$stack]
+
+# 【前置条件】物体叠放或套叠在一起，相邻件之间有摩擦或吸附；手空
+init:
+  - place: {obj: $stack, on: counter, tightness: $difficulty.tightness, remaining: $difficulty.remaining}
+  - robot_pose: {near: $stack, dist: [0.4, 0.6]}
+
+# 【成功判据】手中件数恰好等于指定数并保持 2 s；剩余叠放物未倒塌、未散落（J4 knock_over）
+success:
+  holding_count: {group: $stack, n: $count}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over      # 碰倒整叠、剩余件散落
+  - damage          # 捏变形
+  - collision_scene
+  - fallen
+
+# 【失败模式】一次带出多件、分不开、捏变形、碰倒整叠
+failure_tags:
+  took_multiple:
+    desc: 一次带出多件（按默认取 1 件写；取 n 件时需要“多于 n”的谓词）
+    when:
+      any:
+        - holding_count: {group: $stack, n: 2}
+        - holding_count: {group: $stack, n: 3}
+        - holding_count: {group: $stack, n: 4}
+  not_separated:
+    desc: 分不开（从没拿到任何一件）
+    when:
+      not:
+        ever:
+          any:
+            - holding_count: {group: $stack, n: 1}
+            - holding_count: {group: $stack, n: 2}
+            - holding_count: {group: $stack, n: 3}
+    applies_to: [timeout]
+  squashed:
+    desc: 捏变形（以受力超限近似）
+    when: {event: {type: damage}}
+  stack_toppled:
+    desc: 碰倒整叠
+    when: {event: {type: knock_over}}
+
+# 【难度轴】套叠紧密度；单件厚度（纸杯 / 塑料袋 / 纸巾）；剩余件数
+difficulty:
+  tightness: [loose, medium, tight]
+  item_thickness_mm: [2.0, 0.5, 0.1]
+  remaining: [3, 10, 30]
+
+instructions:
+  - 从{stack}里取一个出来
+  - 拿一个，从{stack}上
+  - 帮我从{stack}里抽一个
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: 塑料袋需可变形物理（同 DEF 类 L1 / L2 两档）。

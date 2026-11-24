@@ -1,0 +1,61 @@
+# 子任务 ST11 上架（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：NAV.CARRY → NAV.ALIGN → [NAV.POSTURE] → [DEX.REORIENT] → PLACE.AT → PER.VERIFY
+# 起始状态：手持商品，离货架数米
+# 成功条件：商品在指定排面，位置和朝向达标
+id: ST11
+version: 0.1.0
+level: subtask
+name_zh: 上架
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, sauce_bottle]
+  slot:
+    type: object_ref
+    category: [shelf_slot]
+  dest:
+    type: object_ref
+    category: [nav_goal]
+  layer:
+    type: object_ref
+    category: [shelf_layer]
+related: [$obj]
+init:
+- holding: {hand: right, obj: $obj}
+- robot_pose:
+    near: $dest
+    dist: [2.0, 4.0]
+steps:
+- id: carry
+  atom: NAV.CARRY
+  with: {goal: $dest, obj: $obj, mode: hand}
+  keep_until: place
+  keep:
+    holding: {obj: $obj}
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $layer}
+  optional: true
+- id: posture
+  atom: NAV.POSTURE
+  with: {target: $layer}
+  optional: true
+- id: turn
+  atom: DEX.REORIENT
+  with: {obj: $obj, target: front_out}
+  optional: true
+- id: place
+  atom: PLACE.AT
+  with: {obj: $obj, slot: $slot}
+- id: verify
+  atom: PER.VERIFY
+  with: {subgoal: item_on_shelf}
+  scored: false
+goal:
+  step_ok: {id: place}
+t_max: 120
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['把{obj}放到{layer}的指定位置', '把手里的{obj}上架']
+body:
+  embodiments: [wheeled, biped]

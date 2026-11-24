@@ -1,0 +1,72 @@
+{
+  "task": "g2op_manip_stock_and_straighten_shelf",
+  "spec": "specs/tasks/GS01.yaml",
+  "bindings": {
+    "oj": "genie_beverage_bottle_008",
+    "gj": "genie_beverage_bottle_009_06",
+    "layer": "market00_shelf_012.layer_2"
+  },
+  "note": "原始站位参考解：底座留在 Genie Sim 出生位置（x 0.539，不前移），先腰前倾 0.2 rad（waist index 1）再执行；base_link 系放置点比前移版本往前 12 cm。另一窗口 2026-11-24 实测 GS01 5/5 成功、无违规（20261124-152315、152811、153233 缺省夹爪力；153658、154116 夹持 27–30 N）。这是正式评测该用的站位。用作 O5 / O3 / O4 的参考时，O2（真值站位）等于对照组：底盘不动、转腰就够得着，站位不是瓶颈。",
+  "env": {
+    "BASE_SHIFT": 0,
+    "GRASP_DZ": -0.015,
+    "STEPOUT_SCALE": 4
+  },
+  "script": [
+    {
+      "skill": "waist",
+      "args": {
+        "index": 1,
+        "delta_rad": 0.2
+      }
+    },
+    {
+      "skill": "pick",
+      "args": {
+        "object": "genie_beverage_bottle_008",
+        "arm": "right",
+        "grasp": "top"
+      }
+    },
+    {
+      "skill": "place",
+      "args": {
+        "arm": "right",
+        "xyz": [
+          0.86,
+          0.0,
+          1.13
+        ],
+        "wrist": "forward",
+        "upright": true
+      }
+    },
+    {
+      "skill": "upright",
+      "args": {
+        "object": "genie_beverage_bottle_009_06",
+        "arm": "right"
+      }
+    },
+    {
+      "skill": "done",
+      "args": {
+        "success": true,
+        "summary": "参考解（原始站位）"
+      }
+    }
+  ],
+  "step_of": [
+    "grasp_oj",
+    "grasp_oj",
+    "place_oj",
+    "upright_gj",
+    null
+  ],
+  "steps_zh": [
+    "腰前倾 0.2 rad，再用右手从上方抓起购物车里的味全橙汁（genie_beverage_bottle_008）",
+    "把橙汁竖着放到货架第 2 层（market00_shelf_012.layer_2）",
+    "把倒下的味全葡萄汁（genie_beverage_bottle_009_06）就地扶正",
+    "结束"
+  ]
+}

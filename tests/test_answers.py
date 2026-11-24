@@ -1,0 +1,108 @@
+"""结构化作答接口（bmk/answers.py）与真值（bmk/truth.py）。"""
+import json
+from pathlib import Path
+
+from bmk.answers import AnswerChannel, answer_keys, answer_schema, submit, truth_keys
+from bmk.composite import load_any_spec
+from bmk.contract import AssetContract
+from bmk.judge import AtomJudge
+from bmk.state import AABB, ObjState, WorldState
+from bmk.truth import TruthProvider
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_schema_from_specs():
+    count = load_any_spec(ROOT / "specs/atoms/PER.COUNT.yaml")
+    assert set(answer_keys(count)) == {"count"} and truth_keys(count) == ["count"]
+    ask = load_any_spec(ROOT / "specs/atoms/HRI.ASK.yaml")
+    assert set(answer_keys(ask)) == {"decision", "ask_type", "ask_candidates"}
+    assert set(truth_keys(ask)) == {"ambiguous", "ambiguity_type", "candidates"}
+    rep = answer_schema(load_any_spec(ROOT / "specs/atoms/HRI.REPORT.yaml"))
+    assert rep["keys"]["report"]["fields"] == ["count", "item", "location", "reason"]
+    st22 = load_any_spec(ROOT / "specs/subtasks/ST22.yaml")     # 子任务卡：从引用的原子卡里展开
+    assert "label" in answer_keys(st22)
+
+
+def test_channel_first_answer_wins(tmp_path):
+    f = tmp_path / "answers.jsonl"
+    f.write_text('{"key": "count", "value": 99}\n')           # 上一回合留下的，不算
+    ch = AnswerChannel(f, allowed={"count", "decision"})
+    assert ch.poll(0.0) == {}
+    submit(f, "count", 3)
+    with open(f, "a") as h:
+        h.write('{"key": "count", "va')                        # 半行：下一次再读
+    a = ch.poll(1.0, step=30)
+    assert a["count"].value == 3 and a["count"].t == 1.0
+    with open(f, "a") as h:
+        h.write('lue": 4}\n')
+    submit(f, answers={"decision": "ask", "cnt": 1})
+    with open(f, "a") as h:
+        h.write("not json\n")
+    a = ch.poll(2.0)
+    assert a["count"].value == 3                                # 改口无效
+    assert a["decision"].value == "ask" and "cnt" not in a
+    st = [r["status"] for r in ch.log]
+    assert st == ["accepted", "resubmitted", "accepted", "rejected"]
+    assert len(ch.errors) == 1
+
+
+SHELF = {"version": "t", "categories": {
+    "beverage_bottle": {"instances": [
+        {"id": "oj", "attrs": {"name": "橙汁", "price": 5.5, "price_promo": 4.5}},
+        {"id": "gj", "attrs": {"name": "葡萄汁", "price": 6.0}},
+        {"id": "oj2", "attrs": {"name": "橙汁", "price": 5.5}}]},
+    "shelf_layer": {"instances": [
+        {"id": "shelf", "parts": {"layer_2": {"derive": "world_box", "lo": [0, 0, 1.0], "hi": [1, 1, 1.02]}}}]}}}
+
+
+def _bottle(x, y, z0):
+    return ObjState((x, y, z0 + 0.1), AABB((x - 0.03, y - 0.03, z0), (x + 0.03, y + 0.03, z0 + 0.2)))
+
+
+def _state(t=0.0):
+    return WorldState(t=t, objects={"oj": _bottle(0.2, 0.5, 1.02), "gj": _bottle(0.4, 0.5, 1.02),
+                                    "oj2": _bottle(0.3, 1.5, 0.0)}, grippers={})   # oj2 在地上，不在这一层
+
+
+def test_truth_count_distractors_label():
+    c = AssetContract(SHELF)
+    tp = TruthProvider(c, {"obj": "oj", "region": "shelf.layer_2", "field": "price"},
+                       ["count", "distractors", "label", "label_promo", "label_neighbors", "ambiguous"])
+    s = _state()
+    tp.fill(s)
+    assert s.truth["count"] == 3 - 1     # 同类别（没写 sku）：oj、gj 在层上，oj2 在地上
+    assert s.truth["distractors"] == ["gj", "oj2"]
+    assert s.truth["label"] == 5.5 and s.truth["label_promo"] == 4.5
+    assert s.truth["label_neighbors"] == [6.0]
+    assert tp.missing == {"ambiguous"}   # 场景没给静态真值：记下来，不瞎编
+    tp2 = TruthProvider(c, {"obj": "oj"}, ["ambiguous"], static={"ambiguous": True})
+    s2 = _state()
+    tp2.fill(s2)
+    assert s2.truth["ambiguous"] is True and not tp2.missing
+
+
+def _judge_count(answer, at=1.0):
+    spec = load_any_spec(ROOT / "specs/atoms/PER.COUNT.yaml")
+    c = AssetContract(SHELF)
+    bind = {"obj": "oj", "region": "shelf.layer_2", "difficulty": {k: v[0] for k, v in spec["difficulty"].items()}}
+    j = AtomJudge(spec, bind, c)
+    tp = TruthProvider(c, bind, truth_keys(spec))
+    from bmk.state import Answer
+    for i in range(0, 700):
+        s = _state(i * 0.05)
+        if answer is not None and s.t >= at:
+            s.answers = {"count": Answer(answer, at)}
+        tp.fill(s)
+        if j.step(s):
+            break
+    return j.result()
+
+
+def test_per_count_judged_from_answers():
+    ok = _judge_count(2)
+    assert ok["success"] is True
+    over = _judge_count(3)
+    assert over["success"] is False and "overcount" in over["failure_tags"]
+    none = _judge_count(None)
+    assert none["success"] is False and "no_answer" in none["failure_tags"]

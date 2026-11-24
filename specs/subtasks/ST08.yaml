@@ -1,0 +1,43 @@
+# 子任务 ST08 提起袋子或篮子带走（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：GRASP.HANDLE / DEF.LIFT → NAV.CARRY
+# 起始状态：袋子或篮子已装好
+# 成功条件：到达目标位置，内装商品数量不变
+id: ST08
+version: 0.1.0
+level: subtask
+name_zh: 提起袋子或篮子带走
+params:
+  container:
+    type: object_ref
+    category: [basket, bag, plastic_bag]
+  dest:
+    type: object_ref
+    category: [nav_goal]
+related: [$container]
+init:
+- place: {obj: $container, 'on': counter, state: filled}
+- fill_container: {container: $container, count: 3}
+- robot_pose:
+    near: $container
+    dist: [0.4, 0.6]
+steps:
+- id: lift
+  atom: DEF.LIFT
+  with: {bag: $container}
+  keep_until: carry
+  keep:
+    holding: {obj: $container.handle}
+  note: 提手握住、抬离台面 10 cm、东西没撒（GRASP.HANDLE 卡要 5 N 拉力测试，这里用 DEF.LIFT 的判据）
+- id: carry
+  atom: NAV.CARRY
+  with: {goal: $dest, obj: $container, mode: basket}
+goal:
+  all:
+  - step_ok: {id: carry}
+  - contents_kept: {container: $container.cavity}
+t_max: 70
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['提起{container}，拿到{dest}', '把装好的{container}提走']
+body:
+  embodiments: [wheeled, biped]

@@ -1,0 +1,35 @@
+# 子任务 ST06 撑开袋子（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.LOCATE → DEF.OPEN → DEF.HOLD
+# 起始状态：袋子平放在收银台，袋口闭合
+# 成功条件：袋口张开且保持面积 ≥ 70%
+id: ST06
+version: 0.1.0
+level: subtask
+name_zh: 撑开袋子
+params:
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+  product:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+related: [$bag]
+init:
+- place: {obj: $bag, 'on': counter, state: closed}
+steps:
+- id: open
+  atom: DEF.OPEN
+  with: {bag: $bag, product: $product}
+- id: keep_open
+  expr:
+    mouth_area_ge: {bag: $bag, obj: $product, factor: 1.05}
+  hold_s: 3.0
+  note: 撑开后袋口面积保持在要求值（1.5 倍商品截面）的 70% 以上 3 s；DEF.HOLD 卡要求另一只手完成操作（truth.partner_done），子任务里没有这一方
+goal:
+  step_ok: {id: keep_open}
+t_max: 40
+t_hold: 1.0
+violations: [knock_over, collision_scene, fallen]
+instructions: [把袋子撑开, 打开购物袋，袋口撑大一点]
+body:
+  embodiments: [wheeled, biped]

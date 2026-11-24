@@ -1,0 +1,49 @@
+# 子任务 ST12 打开冰箱或冰柜（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：NAV.ALIGN → GRASP.HANDLE → ART.HINGE.OPEN / ART.SLIDE → PER.VERIFY
+# 起始状态：站在柜前 2 m 内，门关闭
+# 成功条件：开度达标并保持，机器人不挡门
+id: ST12
+version: 0.1.0
+level: subtask
+name_zh: 打开冰箱或冰柜
+params:
+  appliance:
+    type: object_ref
+    category: [fridge, chest_freezer]
+related: [$appliance]
+init:
+- joint_state: {target: $appliance.door, value: closed}
+- robot_pose:
+    near: $appliance
+    dist: [1.0, 2.0]
+steps:
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $appliance}
+  optional: true
+- id: grip
+  expr:
+    holding: {obj: $appliance.handle}
+  hold_s: 0.3
+  optional: true
+  note: 握住把手（GRASP.HANDLE 卡要求 5 N 拉力测试，子任务里只看握住）；推门开的做法可以跳过
+- id: open
+  atom: ART.HINGE.OPEN
+  with: {appliance: $appliance}
+goal:
+  all:
+  - step_ok: {id: open}
+  - not:
+      robot_in_region: {region: $appliance.door_swing}
+t_max: 40
+t_hold: 1.0
+violations: [knock_over, collision_scene, fallen]
+failure_tags:
+  blocks_door:
+    desc: 站在门扫过区域里挡住门
+    when:
+      robot_in_region: {region: $appliance.door_swing}
+instructions: ['打开{appliance}的门', '把{appliance}打开']
+body:
+  embodiments: [wheeled, biped]
+notes: 推拉门冰柜（ART.SLIDE）需要 lid / product 参数，另做变体；本卡只覆盖铰链门和上翻盖。

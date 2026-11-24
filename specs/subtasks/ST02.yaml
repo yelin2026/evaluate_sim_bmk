@@ -1,0 +1,52 @@
+# 子任务 ST02 从货架或柜内取出指定商品（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：[NAV.POSTURE] → PER.LOCATE → [GRASP.PREP] → GRASP.CONSTRAINED / GRASP.CLUTTER → PER.VERIFY
+# 起始状态：已站在操作位；柜门已开（如需）
+# 成功条件：holding(目标) 且目标已完全离开货架或柜体，保持 2 s
+id: ST02
+version: 0.1.0
+level: subtask
+name_zh: 从货架或柜内取出指定商品
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream, sauce_bottle]
+  space:
+    type: object_ref
+    category: [shelf_layer, chest_freezer, fridge_door_rack, microwave]
+related: [$obj]
+init:
+- joint_state: {target: $space.door, value: open, optional: true}
+- place: {obj: $obj, in: $space.cavity}
+- robot_pose:
+    near: $space
+    dist: [0.4, 0.6]
+steps:
+- id: posture
+  atom: NAV.POSTURE
+  with: {target: $space}
+  optional: true
+- id: locate
+  atom: PER.LOCATE
+  with: {obj: $obj}
+  scored: false
+  note: 需要结构化作答，只在作答时记录
+- id: take
+  atom: [GRASP.CONSTRAINED, GRASP.CLUTTER]
+  with: {obj: $obj, space: $space}
+goal:
+  all:
+  - holding: {obj: $obj}
+  - outside: {a: $obj, b: $space.cavity}
+t_max: 40
+t_hold: 2.0
+violations:
+- knock_over
+- push: {push_cm: 5.0}
+- damage
+- collision_scene
+- drop_outside
+- fallen
+instructions: ['从{space}里拿出{obj}', '把{obj}从{space}取出来']
+body:
+  embodiments: [wheeled, biped]
+notes: GRASP.PREP（先拉出 / 腾位置）需要前沿区域标注，暂不单列检查点。

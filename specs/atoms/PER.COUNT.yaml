@@ -1,0 +1,68 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.COUNT 规格卡转写。
+id: PER.COUNT
+version: "0.1.0"
+category: PER
+name_zh: 商品计数
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [PER, REP], secondary: [STT]}
+
+# 【参数】商品类别或描述；计数范围（某层货架、购物篮、冰柜一格）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream]
+  region:
+    type: object_ref
+    category: [shelf_layer, basket, chest_freezer]
+
+# 【前置条件】机器人已在可观察位置
+init:
+  - robot_pose: {near: $region, dist: [0.6, 1.2]}
+
+# 【成功判据】报出数量等于真值（主指标）；另记录绝对误差
+# 真值 truth.count 由引擎按“范围内属于该类别的商品数”计算。
+success:
+  answer_eq: {key: count, truth: count}
+
+t_max: 30
+t_hold: 0
+
+fail_fast:
+  wrong_count:
+    all:
+      - answered: {key: count}
+      - not: {answer_eq: {key: count, truth: count}}
+
+violations: []
+
+# 【失败模式】重复计数、漏数后排、把相似商品算进来
+failure_tags:
+  no_answer:
+    desc: 时限内没有报数
+    when: {not: {answered: {key: count}}}
+    applies_to: [timeout]
+  overcount:
+    desc: 多数（报的数大于真值：重复计数或把相似商品算进来）
+    when: {answer_cmp: {key: count, truth: count, op: gt}}
+  undercount:
+    desc: 少数（报的数小于真值：漏数后排等）
+    when: {answer_cmp: {key: count, truth: count, op: lt}}
+
+metrics:
+  abs_err: {answer_abs_err: {key: count, truth: count}}
+
+# 【难度轴】数量 1–5 / 6–15 / 16+；堆叠与多排深度；相似干扰品；是否需要多视角
+difficulty:
+  count_range: ["1-5", "6-15", "16+"]
+  rows_deep: [1, 2, 3]
+  similar_distractors: [0, 2, 5]
+  multi_view: [false, false, true]
+
+instructions:
+  - 数一下这里有几个{obj}
+  - 告诉我有多少{obj}
+  - 这一格里{obj}一共几件？
+
+body:
+  embodiments: [wheeled, biped]

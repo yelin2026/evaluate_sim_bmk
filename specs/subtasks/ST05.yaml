@@ -1,0 +1,43 @@
+# 子任务 ST05 推车到位（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：GRASP.HANDLE → NAV.CART → NAV.ALIGN
+# 起始状态：站在推车把手后
+# 成功条件：推车停在目标 0.3 m 内，车上货物未掉落
+id: ST05
+version: 0.1.0
+level: subtask
+name_zh: 推车到位
+params:
+  cart:
+    type: object_ref
+    category: [shopping_cart, stock_cart]
+  dest:
+    type: object_ref
+    category: [nav_goal]
+related: [$cart]
+init:
+- robot_pose:
+    near: $cart
+    dist: [0.4, 0.6]
+steps:
+- id: grip
+  expr:
+    holding: {obj: $cart.handle}
+  hold_s: 0.5
+  keep_until: push
+  keep:
+    not:
+      released: {obj: $cart}
+  note: GRASP.HANDLE 卡要求运行器施加 5 N 拉力测试，子任务里直接看握住把手
+- id: push
+  atom: NAV.CART
+  with: {goal: $dest, cart: $cart}
+goal:
+  step_ok: {id: push}
+t_max: 90
+t_hold: 1.0
+violations: [knock_over, collision_scene, collision_human, fallen]
+instructions: ['把推车推到{dest}', '推着{cart}去{dest}']
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true
+notes: 车上货物掉落由 knock_over 判；NAV.CART 的成功判据已要求停在目标 0.3 m 内，不再单列 NAV.ALIGN。

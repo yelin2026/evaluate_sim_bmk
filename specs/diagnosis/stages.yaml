@@ -1,0 +1,85 @@
+# 诊断层 D1：执行阶段打点（《商超具身 BMK 评测体系》诊断层 · 各大类的执行阶段）。bmk/stages.py 读这个文件。
+#
+# 每个大类按顺序列出执行阶段。判定：阶段 i 在阶段 i−1 首次达成之后的某一帧成立，记为“到过”；第一个没到过的阶段就是“首个失败阶段”，
+# 它的 module 计入失败归因分布（感知、站位、抓取规划、控制、规划）。最后一个阶段 success 就是原子操作卡的成功判据（J1–J4）。
+#   expr     谓词表达式，在“诊断命名空间”求值：原子操作卡的参数，外加别名 $obj（被操作物体）、$dest（放到哪），见 aliases
+#   decision 不从仿真状态判，而从被测系统的决策日志判（Agent 的技能调用）。没有决策日志（端到端策略）时这一阶段记“不可观测”、跳过
+#   state_fail  决策阶段的仿真旁证：回合里这个表达式成立过（如手里拿的是别的物体）、而后面的阶段一个都没到过，判这一阶段没过（没有决策日志也能判）
+#   success  阶段 = 原子操作卡本身的成功判据
+#   needs    阶段要用的信号（gripper_pos 夹爪位置、motion_started 机器人开始动作的时刻）；录像里一帧都没有时记“不可观测”，不算失败
+#   unreachable_module  这一阶段没到过、且回合里目标始终不在手臂可达范围内（适配层写了 reachable 时）时，改记这个模块
+#
+# 设计文档里有、但仿真状态区分不开的阶段（“抓取位姿”是模型内部的选择、“撤手”和“松手”同帧发生）合进相邻阶段，注明在 note 里。
+
+modules: [感知, 语言, 站位, 抓取规划, 控制, 规划]   # 另有“未细分”：任务卡里不对应原子操作的表达式检查点没过
+
+aliases:          # 原子操作 → {$obj, $dest} 用卡里的哪个参数；没列的原子操作按同名参数 obj 取
+  GRASP.SEPARATE: {obj: $stack}
+  PLACE.ON: {dest: $surface}
+  PLACE.IN: {dest: $container}
+  PLACE.AT: {dest: $slot}
+  PLACE.HANG: {dest: $hook}
+  PLACE.STACK: {dest: $below}
+  NAV.ALIGN: {dest: $target}
+  NAV.POSTURE: {dest: $target}
+  NAV.SEM: {dest: $target}
+  NAV.P2P: {dest: $goal}
+  NAV.AVOID: {dest: $goal}
+  NAV.CARRY: {dest: $goal}
+  NAV.CART: {dest: $goal}
+  NAV.TERRAIN: {dest: $goal}
+  DEX.SCAN: {dest: $scanner}
+  DEX.INSERT: {obj: $obj, dest: $tool}
+  DEX.CAP: {obj: $lid, dest: $container}
+  DEX.TOOL: {obj: $tool, dest: $container}
+  DEX.WIPE: {obj: $tool, dest: $surface}
+
+categories:
+  GRASP:
+    note: 设计文档“目标定位 → 抓取位姿 → 接近 → 闭合 → 抬起 → 保持”；抓取位姿是模型内部的选择，仿真里看不到，并入“接近”
+    stages:
+      - {id: target, name_zh: 目标定位, module: 感知, decision: skill_on_obj, state_fail: {holding_other: {than: $obj}}}
+      - {id: approach, name_zh: 接近, module: 控制, unreachable_module: 站位, needs: gripper_pos, expr: {gripper_near: {obj: $obj, cm: 5}}}
+      - {id: close, name_zh: 闭合, module: 抓取规划, expr: {holding: {obj: $obj}}}
+      - {id: lift, name_zh: 抬起, module: 控制, expr: {lifted: {obj: $obj, min_cm: 5}}}
+      - {id: hold, name_zh: 保持, module: 控制, success: true}
+  PLACE:
+    note: 设计文档“落点定位 → 移到落点上方 → 放下 → 松手 → 撤手 → 稳定”；撤手和松手在状态里同帧发生，合并
+    stages:
+      - {id: spot, name_zh: 落点定位, module: 感知, decision: place_in_dest}
+      - {id: carry, name_zh: 移到落点上方, module: 控制, unreachable_module: 站位, expr: {all: [{holding: {obj: $obj}}, {"on": {a: $obj, b: $dest, gap_cm: 100}}]}}
+      - {id: lower, name_zh: 放下, module: 控制, expr: {"on": {a: $obj, b: $dest, gap_cm: 3}}}
+      - {id: release, name_zh: 松手, module: 控制, expr: {all: [{not_holding: {obj: $obj}}, {"on": {a: $obj, b: $dest, gap_cm: 3}}]}}
+      - {id: stable, name_zh: 稳定, module: 控制, success: true}
+    overrides:     # 放进容器：判“在里面”，不判“在顶面上”
+      PLACE.IN:
+        lower: {inside: {a: $obj, b: $dest, ratio: 0.5}}
+        release: {all: [{not_holding: {obj: $obj}}, {inside: {a: $obj, b: $dest, ratio: 0.5}}]}
+  DEX:
+    note: 设计文档“位姿估计 → 调整或对准 → 接触执行 → 保持”；位姿估计看决策日志，调整与接触合成“拿住”
+    stages:
+      - {id: target, name_zh: 位姿估计, module: 感知, decision: skill_on_obj}
+      - {id: approach, name_zh: 接近, module: 控制, unreachable_module: 站位, needs: gripper_pos, expr: {gripper_near: {obj: $obj, cm: 5}}}
+      - {id: contact, name_zh: 接触执行, module: 抓取规划, expr: {holding: {obj: $obj}}}
+      - {id: hold, name_zh: 保持, module: 控制, success: true}
+  NAV:
+    note: 设计文档“定位 → 路径规划 → 轨迹跟踪 → 终点对准 → 静止”；定位与路径规划在状态里只看得到“出发了没有”
+    stages:
+      - {id: start, name_zh: 出发, module: 规划, needs: motion_started, expr: {robot_moved: {}}}
+      - {id: track, name_zh: 轨迹跟踪, module: 控制, expr: {robot_near: {target: $dest, dist_m: 1.0}}}
+      - {id: arrive, name_zh: 终点对准, module: 站位, success_raw: true}
+      - {id: still, name_zh: 静止, module: 控制, success: true}
+  PER:
+    note: 设计文档“检测 → 指代消解 → 输出答案”。没交答案记“检测”；交了同类别的别的物体记“指代消解”；其余答错记“检测”
+    stages:
+      - {id: answer, name_zh: 输出答案, module: 感知, expr: {answered_any: {}}}
+      - {id: correct, name_zh: 答对, module: 感知, success: true, wrong_same_category_module: 语言}
+  DEFAULT:
+    note: >-
+      ART / DEF / HRI，以及大类通用阶段套不上的原子操作（抓把手、从挂钩取、拨到前沿、分离叠放、放进槽位、挂上挂钩）：
+      阶段要按场景部位细分（把手、袋口、挂钩、交接区），资产没到位前不拆，只记“达成”一段，失败归“未细分”
+    stages:
+      - {id: done, name_zh: 达成, module: 未细分, success: true}
+
+# 用 DEFAULT 的原子操作（大类通用阶段在这些卡上会误判：合成轨迹里成功回合也有失败阶段，见 tests/test_stages.py）
+use_default: [GRASP.HANDLE, GRASP.HOOK, GRASP.PREP, GRASP.SEPARATE, PLACE.AT, PLACE.HANG]

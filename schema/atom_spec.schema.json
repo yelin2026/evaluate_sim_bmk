@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shop-bmk/atom_spec/v0.1",
+  "title": "商超 BMK 原子操作配置（由规格卡转写）",
+  "type": "object",
+  "required": ["id", "version", "category", "params", "init", "success", "t_max", "t_hold", "violations", "failure_tags", "difficulty", "instructions", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "answers": {"type": "object", "additionalProperties": {"type": "object"}, "description": "结构化作答说明：键 → {type, desc, values?}；键本身由判据自动导出，这里只补说明（bmk/answers.py）"},
+    "probes": {"type": "object", "additionalProperties": {"type": "object"}, "description": "运行器施加的测试：名称 → {obj, when, force_n, dir, duration_s, ...}（bmk/probes.py）"},
+    "id": {"type": "string", "pattern": "^[A-Z0-9]+(\\.[A-Z0-9]+)+$", "description": "原子操作编码，如 PLACE.IN"},
+    "version": {"type": "string", "description": "本配置的版本号，进入评测集版本"},
+    "category": {"enum": ["NAV", "PER", "GRASP", "PLACE", "DEX", "ART", "DEF", "HRI"]},
+    "name_zh": {"type": "string"},
+    "capabilities": {"type": "object", "required": ["primary"], "additionalProperties": false, "description": "计入的能力：primary 主能力（权重 1），secondary 次能力（权重 0.5）；代号见 bmk/capability.py CAPS",
+      "properties": {"primary": {"type": "array", "minItems": 1, "items": {"enum": ["BIM","LHZ","PLN","PER","DEX","STT","NPH","SPA","TOOL","REP","PHY","MEM","SAF","DFM","MOB","LNG"]}}, "secondary": {"type": "array", "items": {"enum": ["BIM","LHZ","PLN","PER","DEX","STT","NPH","SPA","TOOL","REP","PHY","MEM","SAF","DFM","MOB","LNG"]}}}},
+
+    "params": {
+      "description": "规格卡【参数】。object_ref 类参数由资产契约按 category 枚举具体实例",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"enum": ["object_ref", "enum", "float", "int", "text"]},
+          "category": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+          "values": {"type": "array"},
+          "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+        }
+      }
+    },
+
+    "related": {
+      "description": "与本操作直接相关、不算“无关商品”的参数（J4 碰倒检测会跳过它们）",
+      "type": "array", "items": {"$ref": "#/$defs/ref"}
+    },
+
+    "init": {
+      "description": "规格卡【前置条件】→ 场景初始化指令，按顺序执行",
+      "type": "array",
+      "items": {"$ref": "#/$defs/init_op"}
+    },
+
+    "success": {"description": "J1 状态谓词表达式", "$ref": "#/$defs/expr"},
+    "t_max": {"description": "J2 时限（秒）", "type": "number", "exclusiveMinimum": 0},
+    "t_hold": {"description": "J3 连续保持时间（秒）", "type": "number", "minimum": 0},
+    "debounce_s": {"description": "谓词短暂变假不到该时长不算中断（接触闪断）", "type": "number", "minimum": 0, "default": 0.1},
+    "judge_hz": {"description": "判定频率，不低于 20", "type": "number", "minimum": 20, "default": 20},
+
+    "violations": {
+      "description": "J4 违规监控项。字符串用默认参数；对象形式可覆盖参数",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"$ref": "#/$defs/monitor_name"},
+          {"type": "object", "minProperties": 1, "maxProperties": 1,
+           "propertyNames": {"$ref": "#/$defs/monitor_name"},
+           "additionalProperties": {"type": "object"}}
+        ]
+      }
+    },
+
+    "failure_tags": {
+      "description": "规格卡【失败模式】。when 为在回合结束状态上求值的谓词表达式；没有 when 的只作人工标注用",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["desc"],
+        "properties": {
+          "desc": {"type": "string"},
+          "when": {"$ref": "#/$defs/expr"},
+          "applies_to": {"description": "在哪类结局下才求值，默认两类都求", "type": "array",
+                         "items": {"enum": ["timeout", "violation"]}, "minItems": 1}
+        },
+        "additionalProperties": false
+      }
+    },
+
+    "fail_fast": {
+      "description": "提前判失败的条件：每帧求值，成立即结束回合，结束原因为 fail:<名字>（如答错后不必等到超时）",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/expr"}
+    },
+
+    "metrics": {
+      "description": "连续指标（回合结束时求值），用于部分达成和难度曲线",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/expr"}
+    },
+
+    "difficulty": {
+      "description": "规格卡【难度轴】。每个轴给出各档取值，所有轴档数相同；第 k 档取每个轴的第 k 个值",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "array", "minItems": 1}
+    },
+
+    "instructions": {
+      "description": "指令模板，{参数名} 替换为对象的中文名",
+      "type": "array", "items": {"type": "string"}, "minItems": 1
+    },
+
+    "body": {
+      "description": "规格卡【本体与时限】",
+      "type": "object",
+      "required": ["embodiments"],
+      "properties": {
+        "embodiments": {"type": "array", "items": {"enum": ["wheeled", "biped"]}, "minItems": 1},
+        "bimanual": {"type": "boolean", "default": false}
+      },
+      "additionalProperties": false
+    },
+
+    "notes": {"type": "string"}
+  },
+
+  "$defs": {
+    "ref": {"type": "string", "pattern": "^\\$[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)?$",
+            "description": "$参数 或 $参数.语义部位（部位名由资产契约提供，如 cavity、door、rim）"},
+    "monitor_name": {"enum": ["knock_over", "push", "damage", "collision_human", "fallen", "collision_scene", "drop_outside", "human_contact_force", "finger_contact", "self_collision", "force_limit"]},
+    "expr": {
+      "description": "谓词表达式：{all:[...]} / {any:[...]} / {not: expr} / {ever: expr} / {always: expr} / {ever_for: {s, expr}} / {谓词名: {参数}}",
+      "type": "object", "minProperties": 1, "maxProperties": 1,
+      "properties": {
+        "all": {"type": "array", "items": {"$ref": "#/$defs/expr"}, "minItems": 1},
+        "any": {"type": "array", "items": {"$ref": "#/$defs/expr"}, "minItems": 1},
+        "not": {"$ref": "#/$defs/expr"}
+      },
+      "additionalProperties": {"type": "object"}
+    },
+    "init_op": {
+      "type": "object", "minProperties": 1, "maxProperties": 1,
+      "properties": {
+        "holding": {"type": "object", "required": ["hand", "obj"]},
+        "joint_state": {"type": "object", "required": ["target", "value"]},
+        "robot_pose": {"type": "object", "required": ["near"]},
+        "fill_container": {"type": "object", "required": ["container", "count"]},
+        "place": {"type": "object", "required": ["obj"], "description": "on: 支撑面 / in: 空间部位，二选一"}
+      },
+      "additionalProperties": false
+    }
+  }
+}

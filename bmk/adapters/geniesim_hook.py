@@ -1,0 +1,901 @@
+"""Genie Sim 判定钩子：在物理步回调里按仿真时间 20 Hz 读出 WorldState，交给 AtomJudge，并录制状态。
+
+挂载方式见 geniesim_launch.py（不改 Genie Sim 的任何文件）。配置全部走环境变量：
+
+  BMK_SPEC       规格卡路径；不设时只录制状态、不判定（用来检查读到的状态对不对）
+  BMK_BINDINGS   参数绑定 JSON，如 '{"appliance": "benchmark_door_000"}'
+  BMK_CONTRACT   资产契约，默认 contracts/placeholder_geniesim.yaml
+  BMK_PRIMS      额外的 id → prim 路径 JSON（契约没写或写错时临时覆盖）
+  BMK_OUT        输出目录，默认 /maxinsight_sim/out/runs
+  BMK_RECORD     1（默认）录制每帧状态到 states.jsonl
+  BMK_GRIP_DELTA 夹爪关节离开“张开端限位”多少算闭合，默认 0.15（弧度或米）
+  BMK_GRIP_OPEN  张开端在关节限位的哪一头：upper（默认，omnipicker：0 rad 合死、0.785 rad 全开）或 lower；
+                 读不到限位时退回用回合开始时的关节值当张开基准
+  BMK_CONTROL_HZ 控制频率（Hz），判定时限按控制步数换算；默认按 physics_dt 推出（Genie Sim 每控制步 2 个物理步）
+  BMK_REACH      1（默认，有规格卡时）= 每 0.5 s 用 Hard IK 沿路径判断左右手能否够到绑定的目标（手指朝下 / 朝前两档），
+                 写进 reachable："<目标>|<手>"、"<目标>|<手>|down|forward"；0 = 关闭
+  BMK_FIND_PRIMS 标契约用：正则，回合开始时把名字匹配的 prim 及其世界包围盒写到 found_prims.json（如 "counter|shelf|bin"）
+  BMK_TARGET_FILE  测试用旁路：每 0.25 s 把各物体中心、两个夹爪中心在机器人 base_link 系下的位置写进这个 JSON，
+                 供 tools/scripted_grasp_server.py 做闭环抓取。正式评测不要设（被测模型不应拿到真值）
+  BMK_TEST_BASE_SHIFT  测试用：回合开始时把机器人底座沿自身朝向平移这么多米（底盘固定的任务里让目标进入可达范围）
+  BMK_INIT       1 = 回合开始时按规格卡 init 初始化前置状态（站位、关节、摆放、抓持），见 bmk/init.py
+  BMK_INIT_SETTLE  初始化后等多少秒再核对前置状态，默认 0.7（合拢期按回原位 0.6 s 刚结束；越晚，被测模型的动作影响越大）；核对结果写进 result.json 的 init / valid
+  BMK_SEED       初始化采样（站位距离等）的随机种子，默认 0
+  BMK_SNAPSHOT   每隔多少仿真秒存一份完整状态到 snapshots.jsonl（默认 1.0，0 关闭），见 geniesim_snapshot.py
+  BMK_RESTORE    <回合输出目录或 snapshots.jsonl>@<秒>：回合开始时从存档恢复（代替 BMK_INIT），
+                 BMK_RESTORE_LOCK 冻结秒数（默认 1.0）
+  BMK_CONTACTS   1（默认）= 给物体和机器人连杆开 PhysX 接触报告；0 = 不开（诊断用，接触 / 抓持 / 碰撞类信号都会缺失）
+  BMK_STAIN_VISUAL 1（默认）= 有污渍场时在台面上画可见贴片（深 / 中 / 浅三档，擦掉的格子消失），见 geniesim_stain_visual.py；0 = 只判定、画面上看不到
+  BMK_SELFTEST   自检（只用于验证状态读取和判定链路，不要在正式评测里设），两种写法：
+                 关节："joint:<物体 id>:<关节序号>:<起始度>:<终止度>:<开始秒>:<结束秒>"，如 "joint:benchmark_door_000:0:0:80:2:5"
+                 移动："move:<物体 id>:<x>,<y>,<z>:<开始秒>:<结束秒>[:<qw>,<qx>,<qy>,<qz>]"，物体在该时段内被逐帧瞬移到目标点（先竖直提起、再平移、再下放）
+                 （给了四元数就同时摆成该姿态），之后松开交给物理；BMK_SELFTEST_CLEAR 调提起余量（默认 0.08 m）
+
+当前能读的：物体位姿 / AABB、夹爪开合与指面接触（PhysX 接触报告）、物体两两接触与接触力、
+铰接物体关节值、机器人底盘位姿与速度、跌倒（底盘倾角 > 45°）。
+还不能读的（字段保持默认值）：可见性、IK 可达、人体模型、挂钩 / 插入 / 盖子 / 扫码 / 按键 / 污渍 / 袋口等派生关系、
+机身与场景的碰撞冲量。这些要按任务资产逐项接，见 docs/adapter_signals.md。
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+
+from ..contract import AssetContract
+from ..composite import load_any_spec, make_judge
+from ..judge import AtomJudge
+from ..spec import ROOT
+from ..state import AABB, GripperState, ObjState, RobotState, WorldState, state_to_dict, tilt_deg, yaw_deg
+from .geniesim_signals import SignalReader
+
+try:  # 只在 Genie Sim 环境里存在
+    from geniesim_benchmark.benchmark.hooks.hook_base import HookBase
+    from geniesim_benchmark.plugins.logger import Logger
+    logger = Logger()
+except ImportError:  # pragma: no cover - 本地单测时没有 Genie Sim
+    HookBase = object
+    import logging
+    logger = logging.getLogger("bmk")
+
+OBJECT_ROOTS = ("/Workspace/Objects", "/World/Objects", "/World/objects")
+_SIDE_RE = re.compile(r"(?:gripper|hand)_?(l|r)(?:_|$)|(left|right)", re.I)
+
+
+_ACTIVE = None   # 当前回合的钩子：录像帧打时间戳用（见 _patch_recorder）
+
+
+def _patch_recorder() -> None:
+    """给 Genie Sim 录像器的每个相机编码器打补丁：每成功送进编码队列一帧，记下当时的仿真时间（钩子时钟）。
+    合成“画面 + 评测信息”视频时按这个时间对齐到 states.jsonl（tools/eval_video.py）。不改 Genie Sim 文件。"""
+    try:
+        from geniesim_benchmark.plugins.output_system import local_recorder as lr
+    except ImportError:
+        return
+    enc = lr._CameraEncoder
+    if getattr(enc, "_bmk_patched", False):
+        return
+    orig = enc.submit
+
+    def submit(self, bgr_frame):
+        dropped = self.frames_dropped
+        orig(self, bgr_frame)
+        h = _ACTIVE
+        if h is not None and self.frames_dropped == dropped and not self._stop.is_set():
+            h.frame_log.setdefault(self.camera_name, []).append(
+                None if h._t_now is None else round(h._t_now, 4))
+    enc.submit = submit
+    enc._bmk_patched = True
+
+
+def _log(msg: str) -> None:
+    logger.info(f"[bmk] {msg}")
+
+
+def _side_of(link_path: str) -> Optional[str]:
+    """从机器人连杆路径判断是左手还是右手；不是手部连杆返回 None。"""
+    name = link_path.rsplit("/", 1)[-1]
+    if not re.search(r"gripper|hand|finger", link_path, re.I):
+        return None
+    m = _SIDE_RE.search(name) or _SIDE_RE.search(link_path)
+    if not m:
+        return None
+    s = (m.group(1) or m.group(2)).lower()
+    return "right" if s.startswith("r") else "left"
+
+
+class ContactCollector:
+    """PhysX 接触报告：维护“当前接触中的刚体对”，以及两次采样之间每对的峰值冲量。
+
+    拉取模式只返回最近一个物理步的事件，所以必须每个物理步都 poll（在 _on_tick 里做），
+    否则会漏掉 LOST 事件，造成“已经分开却仍显示接触”。
+    """
+
+    def __init__(self):
+        self.pairs: Dict[Tuple[str, str], float] = {}   # 当前接触中的对 → 最近一次冲量模长
+        self.peak: Dict[Tuple[str, str], float] = {}    # 自上次 snapshot 以来的峰值冲量
+        self.lock = threading.Lock()
+        self.sub = None
+        self.mode = "none"
+
+    def start(self):
+        try:
+            from omni.physx import get_physx_simulation_interface
+            self.iface = get_physx_simulation_interface()
+        except Exception as e:  # pragma: no cover
+            _log(f"接触报告不可用：{e}")
+            return
+        if hasattr(self.iface, "get_contact_report"):
+            self.mode = "pull"
+        else:
+            self.sub = self.iface.subscribe_contact_report_events(self._on_report)
+            self.mode = "push"
+        _log(f"接触报告模式：{self.mode}")
+
+    def stop(self):
+        self.sub = None
+
+    def poll(self):
+        if self.mode == "pull":
+            headers, data = self.iface.get_contact_report()
+            self._on_report(headers, data)
+
+    def _on_report(self, headers, data):
+        from pxr import PhysicsSchemaTools
+        with self.lock:
+            for h in headers:
+                a = str(PhysicsSchemaTools.intToSdfPath(h.actor0))
+                b = str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+                key = (a, b) if a < b else (b, a)
+                t = int(h.type)   # 0 FOUND, 1 LOST, 2 PERSIST（omni.physx ContactEventType 的取值）
+                if t == 1:
+                    self.pairs.pop(key, None)
+                    continue
+                ix = iy = iz = 0.0
+                for d in data[h.contact_data_offset:h.contact_data_offset + h.num_contact_data]:
+                    imp = d.impulse
+                    ix += float(getattr(imp, "x", imp[0])); iy += float(getattr(imp, "y", imp[1]))
+                    iz += float(getattr(imp, "z", imp[2]))
+                m = math.sqrt(ix * ix + iy * iy + iz * iz)
+                self.pairs[key] = m
+                self.peak[key] = max(self.peak.get(key, 0.0), m)
+
+    def snapshot(self) -> Tuple[Dict[Tuple[str, str], float], Dict[Tuple[str, str], float]]:
+        """返回（当前接触对, 区间峰值冲量），并清空峰值。"""
+        with self.lock:
+            cur, peak = dict(self.pairs), self.peak
+            self.peak = {}
+            return cur, peak
+
+
+class StateReader:
+    """在物理线程里读 Genie Sim 场景，拼成 WorldState。"""
+
+    def __init__(self, env, contract: AssetContract, prim_overrides: Dict[str, str], grip_delta: float):
+        self.env = env
+        self.api = env.api_core
+        self.contract = contract
+        self.grip_delta = grip_delta
+        self.objects: Dict[str, str] = {}          # id → prim 根路径
+        self.prim_overrides = prim_overrides
+        self.robot_root = getattr(self.api, "robot_prim_path", None) or ""
+        cfg = getattr(env, "cfg", {}) or {}
+        gj = list(cfg.get("gripper_joints", []))
+        self.gripper_joints = {"left": gj[0], "right": gj[1]} if len(gj) >= 2 else {}
+        self.grip_q0: Dict[str, float] = {}
+        self.grip_limits: Dict[str, Tuple[float, float]] = {}
+        self.contacts = ContactCollector()
+        self.signals = SignalReader(self)          # 补充派生信号（末端、相机视野、关节限位、手臂连杆……）
+
+    # ---------- 回合开始时（物理线程） ----------
+    def setup(self):
+        from isaacsim.core.utils.stage import get_current_stage
+        from pxr import PhysxSchema, UsdPhysics
+        stage = get_current_stage()
+        for root in OBJECT_ROOTS:
+            p = stage.GetPrimAtPath(root)
+            if p and p.IsValid():
+                for c in p.GetChildren():
+                    self.objects.setdefault(c.GetName(), str(c.GetPath()))
+        for oid, inst in self.contract.instances.items():
+            if inst.prim and stage.GetPrimAtPath(inst.prim).IsValid():
+                self.objects[oid] = inst.prim
+        self.objects.update(self.prim_overrides)
+        # 可搬动的物体：prim 下有非运动学的刚体（货架、台面、背景等固定物没有）。写进 targets.json 的 movable，
+        # Agent 按夹爪接触认“手里拿的是什么”时只认这些（2026-11-24：没抓住时指面碰着货架，被认成拿着货架）
+        from pxr import Usd
+        self.movable = set()
+        for oid, root in self.objects.items():
+            rp = stage.GetPrimAtPath(root)
+            if not rp or not rp.IsValid():
+                continue
+            for prim in Usd.PrimRange(rp):
+                if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                    kin = UsdPhysics.RigidBodyAPI(prim).GetKinematicEnabledAttr().Get()
+                    en = UsdPhysics.RigidBodyAPI(prim).GetRigidBodyEnabledAttr().Get()
+                    if not kin and en is not False:
+                        self.movable.add(oid)
+                        break
+        # 给物体刚体和手部连杆打开接触报告（阈值 0：任何接触都上报）
+        n = 0
+        roots = list(self.objects.values()) + ([self.robot_root] if self.robot_root else [])
+        if os.environ.get("BMK_CONTACTS", "1") == "0":    # 诊断用：完全不开接触报告（接触类信号都会缺失）
+            roots = []
+        for root in roots:
+            rp = stage.GetPrimAtPath(root)
+            if not rp or not rp.IsValid():
+                continue
+            from pxr import Usd
+            for prim in Usd.PrimRange(rp):
+                if not prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                    continue
+                path = str(prim.GetPath())
+                # 机身连杆也开：机身碰到门 / 货架等要记 robot_contacts。BMK_BODY_CONTACTS=0 时只开手部
+                if root == self.robot_root and _side_of(path) is None and os.environ.get("BMK_BODY_CONTACTS", "1") == "0":
+                    continue
+                api = PhysxSchema.PhysxContactReportAPI.Apply(prim)
+                api.CreateThresholdAttr().Set(0.0)
+                n += 1
+        self.contacts.start()
+        self.signals.setup(stage)
+        _log(f"补充信号：{self.signals.summary()}")
+        q = self._joint_state()
+        self.grip_q0 = {s: q.get(j, 0.0) for s, j in self.gripper_joints.items()}
+        try:
+            art = self.api._get_articulation()
+            names = list(art.dof_names)
+            view = getattr(art, "_articulation_view", None)
+            lim = (view.get_dof_limits() if view is not None else art.get_dof_limits())
+            lim = lim[0] if getattr(lim, "ndim", 2) == 3 else lim
+            lim = lim.cpu().numpy() if hasattr(lim, "cpu") else lim
+            for side, j in self.gripper_joints.items():
+                if j in names:
+                    lo, hi = (float(v) for v in lim[names.index(j)])
+                    self.grip_limits[side] = (lo, hi)
+        except Exception as e:
+            _log(f"读夹爪关节限位失败：{e}")
+        _log(f"跟踪 {len(self.objects)} 个物体，{n} 个刚体开启接触报告；夹爪关节 {self.gripper_joints} "
+             f"初值 {self.grip_q0} 限位 {self.grip_limits}")
+
+    def write_targets(self, path: str, t: float, objects: Dict[str, ObjState], grippers=None) -> None:
+        """测试旁路：物体中心和夹爪中心换算到 base_link 系后写文件（原子替换）。"""
+        import numpy as np
+        from isaacsim.core.utils.xforms import get_world_pose
+        from scipy.spatial.transform import Rotation as R
+        bp, bq = get_world_pose(self.robot_root + "/base_link")
+        rot = R.from_quat([bq[1], bq[2], bq[3], bq[0]]).as_matrix()
+        to_base = lambda p: (rot.T @ (np.asarray(p, dtype=float) - np.asarray(bp, dtype=float))).tolist()
+        rot_to_base = lambda q: (rot.T @ R.from_quat([q[1], q[2], q[3], q[0]]).as_matrix()).tolist()
+        hands, hands_rot = {}, {}
+        for side, link in (("left", "gripper_l_center_link"), ("right", "gripper_r_center_link")):
+            try:
+                hp, hq = get_world_pose(f"{self.robot_root}/{link}")
+                hands[side] = to_base(hp)
+                hands_rot[side] = rot_to_base(hq)
+            except Exception:
+                pass
+        data = {"t": t, "objects": {k: to_base(o.aabb.center()) for k, o in objects.items()},
+                "objects_size": {k: [h - l for l, h in zip(o.aabb.lo, o.aabb.hi)] for k, o in objects.items()},
+                "objects_rot": {k: rot_to_base(o.quat) for k, o in objects.items()},   # 物体姿态（base_link 系旋转矩阵）
+                "gripper_center": hands, "gripper_rot": hands_rot,
+                "base": {"pos": [float(v) for v in bp], "rot": rot.tolist()},            # 底座在世界系的位姿
+                "movable": sorted(getattr(self, "movable", ()))}                           # 可搬动的物体（动态刚体）
+        if grippers:                                                                 # 夹爪指面接触（Agent 技能判断抓没抓住）
+            data["gripper_contacts"] = {k: sorted(g.contacts) for k, g in grippers.items()}
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+
+    def open_ref(self, side: str) -> float:
+        lim = self.grip_limits.get(side)
+        if lim:
+            return lim[1] if os.environ.get("BMK_GRIP_OPEN", "upper") == "upper" else lim[0]
+        return self.grip_q0.get(side, 0.0)
+
+    def _joint_state(self) -> Dict[str, float]:
+        try:
+            return dict(self.api._get_joint_state_dict() or {})
+        except Exception:
+            return {}
+
+    def _owner(self, path: str) -> Tuple[str, Optional[str]]:
+        """刚体路径 → ("obj", id) / ("hand", side) / ("other", None)。"""
+        if self.robot_root and path.startswith(self.robot_root + "/"):
+            side = _side_of(path)
+            return ("hand", side) if side else ("robot", None)
+        for oid, root in self.objects.items():
+            if path == root or path.startswith(root + "/"):
+                return "obj", oid
+        return "other", None
+
+    # ---------- 每次采样（物理线程） ----------
+    def read(self, t: float, physics_dt: float) -> WorldState:
+        from isaacsim.core.utils.bounds import compute_aabb, create_bbox_cache
+        from isaacsim.core.utils.xforms import get_world_pose
+
+        cache = create_bbox_cache()
+        objects: Dict[str, ObjState] = {}
+        for oid, root in self.objects.items():
+            try:
+                pos, quat = self.api.get_obj_world_pose(root)
+                bb = compute_aabb(cache, prim_path=root)
+                objects[oid] = ObjState(tuple(float(x) for x in pos), AABB(tuple(map(float, bb[:3])), tuple(map(float, bb[3:]))),
+                                        tuple(float(x) for x in quat))
+            except Exception:
+                continue
+
+        # 接触：夹爪指面、物体两两、每个物体的最大接触力
+        hand_contacts: Dict[str, Set[str]] = {"left": set(), "right": set()}
+        pair_contacts: Set[frozenset] = set()
+        body_contacts: Set[str] = set()            # 机身（非手部连杆）接触到的物体
+        force: Dict[str, float] = {}
+        dt = physics_dt or 1 / 60
+        current, peak = self.contacts.snapshot()
+        for (a, b) in current:
+            ka, kb = self._owner(a), self._owner(b)
+            impulse = peak.get((a, b), current[(a, b)])
+            for (k1, v1), (k2, v2) in (((ka), (kb)), ((kb), (ka))):
+                if k1 == "hand" and k2 == "obj":
+                    hand_contacts[v1].add(v2)
+            if {ka[0], kb[0]} == {"robot", "obj"}:
+                body_contacts.add(ka[1] if ka[0] == "obj" else kb[1])
+            if ka[0] == "obj" and kb[0] == "obj" and ka[1] != kb[1]:
+                pair_contacts.add(frozenset((ka[1], kb[1])))
+            for k, v in (ka, kb):
+                if k == "obj":
+                    force[v] = max(force.get(v, 0.0), impulse / dt)
+
+        q = self._joint_state()
+        joints: Dict[str, float] = {}
+        grippers = {}
+        for side, j in self.gripper_joints.items():   # 原始值也录下来，便于标定开合方向
+            joints[f"robot.{j}"] = float(q.get(j, 0.0))
+        for side in ("left", "right"):
+            j = self.gripper_joints.get(side)
+            closed = j is not None and abs(q.get(j, 0.0) - self.open_ref(side)) > self.grip_delta
+            grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side])
+
+        # 铰接物体：关节值。转动关节换算成度；契约 part 可声明 unit: m（滑动）或 joint_index
+        arts = getattr(self.api, "articulat_objects", {}) or {}
+        for oid, root in self.objects.items():
+            art = arts.get(root) or arts.get(root + "/entity")
+            if art is None:
+                continue
+            try:
+                vals = [float(v) for v in art.get_joint_positions()]
+            except Exception:
+                continue
+            inst = self.contract.instances.get(oid)
+            parts = {k: v for k, v in (inst.parts.items() if inst else []) if "joint_index" in (v or {})}
+            if not parts:
+                parts = {"door": {"joint_index": 0}}
+            for part, attr in parts.items():
+                i = int(attr.get("joint_index", 0))
+                if i < len(vals):
+                    joints[f"{oid}.{part}"] = vals[i] if attr.get("unit") == "m" else math.degrees(vals[i])
+            for i, v in enumerate(vals):
+                joints.setdefault(f"{oid}.joint{i}", v)
+
+        # 机器人底盘
+        robot = RobotState()
+        fallen = False
+        try:
+            art = self.api._get_articulation()
+            pos, quat = art.get_world_pose()
+            quat = tuple(float(x) for x in quat)
+            robot.base = (float(pos[0]), float(pos[1]), yaw_deg(quat))
+            lv = art.get_linear_velocity(); av = art.get_angular_velocity()
+            robot.speed = math.hypot(float(lv[0]), float(lv[1]))
+            robot.yaw_rate = math.degrees(float(av[2]))
+            fallen = tilt_deg(quat) > 45.0
+        except Exception:
+            pass
+
+        s = WorldState(t=round(t, 4), objects=objects, grippers=grippers, contacts=pair_contacts,
+                       joints=joints, contact_force=force, robot=robot, robot_fallen=fallen, robot_contacts=body_contacts)
+        self.signals.augment(s)
+        return s
+
+
+class BmkJudgeHook(HookBase):
+    """每个回合：start 时建读取器、注册物理步回调；end 时注销并写出判定记录。"""
+
+    def __init__(self):
+        self.spec_path = os.environ.get("BMK_SPEC")
+        self.bindings = json.loads(os.environ.get("BMK_BINDINGS", "{}"))
+        self.contract = AssetContract.load(os.environ.get("BMK_CONTRACT", str(ROOT / "contracts/placeholder_geniesim.yaml")))
+        self.prims = json.loads(os.environ.get("BMK_PRIMS", "{}"))
+        self.out_root = Path(os.environ.get("BMK_OUT", "/maxinsight_sim/out/runs"))
+        self.record = os.environ.get("BMK_RECORD", "1") == "1"
+        self.grip_delta = float(os.environ.get("BMK_GRIP_DELTA", "0.15"))
+        self.spec = load_any_spec(self.spec_path) if self.spec_path else None   # 原子操作卡、子任务卡、任务卡都行
+        self.judge: Optional[AtomJudge] = None
+        self.reader: Optional[StateReader] = None
+        self._name = f"bmk_judge_{id(self)}"
+        self._t0 = None
+        self._next = 0.0
+        self._dt = 1.0 / float((self.spec or {}).get("judge_hz", 20))
+        self._fh = None
+        self.errors: List[str] = []
+        self.n = 0
+        self.diag = {"ticks": 0, "physics_dt": None, "sim_time_first": None, "sim_time_last": None,
+                     "env_step_start": None, "env_step_end": None, "wall_start": None, "wall_end": None}
+        st = os.environ.get("BMK_SELFTEST")
+        self.selftest = None
+        if st:
+            kind, *rest = st.split(":")
+            if kind == "joint":
+                oid, idx, d0, d1, t0, t1 = rest
+                self.selftest = ("joint", oid, int(idx), float(d0), float(d1), float(t0), float(t1))
+            elif kind == "move":
+                oid, xyz, t0, t1, *q = rest
+                quat = tuple(float(v) for v in q[0].split(",")) if q else None
+                self.selftest = ("move", oid, tuple(float(v) for v in xyz.split(",")), float(t0), float(t1), quat)
+            else:
+                raise ValueError(f"BMK_SELFTEST 写法不对：{st}")
+        self._move_start = None
+        self.init = None
+        self._ctrl_step = 0
+        self.reach = None
+        self.answers = None      # 结构化作答通道（bmk/answers.py）
+        self.truth = None        # 真值（bmk/truth.py）
+        self.probes = None       # 运行器施加的测试（bmk/probes.py）
+        self.derived = None      # 派生关系：挂上 / 插入 / 盖上 / 扫码 / 按键 / 门锁（bmk/derived.py）
+        self.stain = None        # 污渍覆盖（bmk/stain.py）
+        self.stain_visual = None  # 污渍可见贴片（geniesim_stain_visual.py）
+        self.stain_counts = {}
+        self.snapshotter = None  # 回合存档（adapters/geniesim_snapshot.py，BMK_SNAPSHOT）
+        self.restorer = None     # 从存档恢复（BMK_RESTORE）
+        self.human = None        # 脚本化人体替身（bmk/human.py、adapters/geniesim_human.py），BMK_HUMAN 给配置时才建
+        self.perturb = None      # 扰动测试：回合中途触发事件（bmk/perturb.py、adapters/geniesim_perturb.py），BMK_PERTURB 给配置时才建
+        self._probe_forces = []
+        self._bodies: Dict[str, Optional[str]] = {}
+        self._last_pos: Dict[str, Tuple[float, float, float]] = {}
+        self.control_hz: Optional[float] = None      # 控制频率，第一个物理步时由 physics_dt 推出（见 _on_tick）
+        self.frame_log: Dict[str, List[Optional[float]]] = {}   # 相机名 → 每帧的仿真时间
+        self._t_now: Optional[float] = None
+
+    # Genie Sim 回调签名：(env, action)
+    def start_callback(self, env, _):
+        global _ACTIVE
+        _ACTIVE = self
+        _patch_recorder()
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        task = getattr(env, "sub_task_name", None) or "task"
+        self.out_dir = self.out_root / f"{stamp}_{task}"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.ended = False
+        shift = float(os.environ.get("BMK_TEST_BASE_SHIFT", "0") or 0)
+        if shift:
+            pos, quat = env.api_core.get_obj_world_pose("robot")
+            yaw = math.radians(yaw_deg(tuple(float(v) for v in quat)))
+            new = [float(pos[0]) + shift * math.cos(yaw), float(pos[1]) + shift * math.sin(yaw), float(pos[2])]
+            env.api_core.reset_robot_base(new, [float(v) for v in quat])
+            _log(f"测试：底座平移 {shift} m → {new}")
+        self.reader = StateReader(env, self.contract, self.prims, self.grip_delta)
+        env.api_core.run_on_physics_loop(self.reader.setup)
+        self.human = None
+        if os.environ.get("BMK_HUMAN"):
+            try:
+                from .geniesim_human import GenieSimHuman
+                self.human = GenieSimHuman(json.loads(os.environ["BMK_HUMAN"]), self.reader, self.contract.robot_radius_m)
+                env.api_core.run_on_physics_loop(self.human.setup)
+                _log(f"人体替身：{self.human.summary()}")
+            except Exception as e:
+                self.errors.append(f"human init {type(e).__name__}: {e}")
+                self.human = None
+        if os.environ.get("BMK_FIND_PRIMS"):
+            try:
+                self._find_prims(os.environ["BMK_FIND_PRIMS"])
+            except Exception as e:
+                self.errors.append(f"find_prims {type(e).__name__}: {e}")
+        self.init = None
+        # 难度参数：没在 BMK_BINDINGS 里给的取第一档
+        diff = {k: v[0] for k, v in ((self.spec or {}).get("difficulty") or {}).items()}
+        bind = {**self.bindings, "difficulty": {**diff, **self.bindings.get("difficulty", {})}}
+        from .geniesim_snapshot import (Restorer, Snapshotter, load_snapshot, reset_cache, restore_lock_s, restore_spec,
+                                        snapshot_every)
+        reset_cache()
+        self.restorer = None
+        if restore_spec():      # 诊断：从某个回合的存档恢复，代替规格卡 init
+            try:
+                self.restorer = Restorer(env, self.reader, load_snapshot(restore_spec()), lock_s=restore_lock_s())
+                self.restorer.apply()
+                _log(f"从存档恢复：{self.restorer.report}")
+            except Exception as e:
+                self.errors.append(f"restore {type(e).__name__}: {e}")
+                _log(self.errors[-1])
+        self.snapshotter = Snapshotter(env, self.reader, self.out_dir, snapshot_every())
+        if self.spec and os.environ.get("BMK_INIT") == "1" and self.restorer is None:
+            from ..init import plan_init
+            from .geniesim_init import GenieSimInit
+            steps = plan_init(self.spec, bind, self.contract, seed=int(os.environ.get("BMK_SEED", "0")))
+            self.init = GenieSimInit(env, self.reader, steps, bind, self.contract,
+                                     settle_s=float(os.environ.get("BMK_INIT_SETTLE", "0.7")))
+            self.init.apply()
+            _log(f"初始化：{[(a['op'], a['status'], a.get('reason')) for a in self.init.applied]}")
+        if self.spec:
+            self.judge = make_judge(self.spec, bind, self.contract)
+            if os.environ.get("BMK_TIMING") == "precondition" and "steps" not in self.spec:
+                from ..gated import GatedAtomJudge   # 原子卡按“前置条件满足后”开始计时（如 HRI.GIVE 要先拿着商品）
+                self.judge = GatedAtomJudge(self.spec, bind, self.contract, start="precondition")
+        self.reach = None
+        if self.spec and os.environ.get("BMK_REACH", "1") != "0":
+            try:   # 机械臂能否够到规格卡绑定的目标（Hard IK 沿路径），写进每帧 reachable；见 geniesim_reach.py
+                from .geniesim_reach import ReachChecker
+                self.reach = ReachChecker(env, self.contract, bind)
+                _log(f"可达性信号：目标 {self.reach.targets}")
+            except Exception as e:
+                self.errors.append(f"reach init {type(e).__name__}: {e}")
+        self.answers = self.truth = None
+        self.probes, self._probe_forces = None, []
+        from ..derived import DerivedRelations
+        self.derived = DerivedRelations(self.contract) if os.environ.get("BMK_DERIVED", "1") != "0" else None
+        from ..stain import StainTracker
+        self.stain = StainTracker.maybe(self.contract, bind)     # 规格卡绑定了 tool + 标了 spill 的台面（DEX.WIPE）
+        self.stain_visual, self.stain_counts = None, {}
+        if self.stain:
+            _log(f"污渍：{self.stain.surface}.spill，工具 {self.stain.tool}，形状 {self.stain.shape}，{self.stain.kind}")
+        if self.spec:
+            try:
+                from ..probes import ProbeRunner
+                self.probes = ProbeRunner.from_spec(self.spec, bind, self.contract)
+                if self.probes:
+                    _log(f"施力测试：{[(p.name, p.obj, p.force_n, p.dir, p.duration_s) for p in self.probes.probes]}")
+            except Exception as e:
+                self.errors.append(f"probes init {type(e).__name__}: {e}")
+        self.perturb = None
+        try:
+            from .geniesim_perturb import PerturbAdapter
+            self.perturb = PerturbAdapter.from_env(self.reader, bind, self.contract)
+            if self.perturb:
+                _log(f"扰动测试：{[(e.name, e.kind, e.obj) for e in self.perturb.runner.events]}")
+        except Exception as e:
+            self.errors.append(f"perturb init {type(e).__name__}: {e}")
+        if self.spec:
+            try:   # 被测模型的结构化作答 + 真值，见 bmk/answers.py、bmk/truth.py
+                self._setup_answers(bind)
+            except Exception as e:
+                self.errors.append(f"answers init {type(e).__name__}: {e}")
+        if self.record:
+            self._fh = open(self.out_dir / "states.jsonl", "w", encoding="utf-8")
+        (self.out_dir / "meta.json").write_text(json.dumps({
+            "task": task, "spec": self.spec_path, "bindings": self.bindings,
+            "objects": self.reader.objects, "gripper_joints": self.reader.gripper_joints,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.diag["env_step_start"] = getattr(env, "current_step", None)
+        self.diag["wall_start"] = time.time()
+        env.api_core.register_physics_tick_callback(self._name, self._on_tick)
+        _log(f"钩子已启动，输出 {self.out_dir}")
+
+    def _setup_answers(self, bind: dict) -> None:
+        from ..answers import AnswerChannel, answer_schema
+        from ..truth import TruthProvider
+        schema = answer_schema(self.spec)
+        tf = os.environ.get("BMK_TARGET_FILE")
+        path = os.environ.get("BMK_ANSWER_FILE") or (str(Path(tf).with_name("answers.jsonl")) if tf
+                                                      else str(self.out_dir / "answers.jsonl"))
+        self.truth = TruthProvider.from_env(self.contract, bind, self.spec)
+        if not schema["keys"]:
+            return
+        self.answers = AnswerChannel(path, allowed=set(schema["keys"]))
+        Path(path).with_name("answer_schema.json").write_text(
+            json.dumps({**schema, "answer_file": path}, ensure_ascii=False, indent=2), encoding="utf-8")
+        _log(f"作答通道：{path}，键 {sorted(schema['keys'])}；真值键 {self.truth.keys}")
+
+    def _body_path(self, oid: str) -> Optional[str]:
+        """物体的刚体 prim（物体根下第一个带 RigidBodyAPI 的 prim）。"""
+        if oid not in self._bodies:
+            from isaacsim.core.utils.stage import get_current_stage
+            from pxr import Usd, UsdPhysics
+            root = self.reader.objects.get(oid) if self.reader else None
+            path = None
+            rp = get_current_stage().GetPrimAtPath(root) if root else None
+            if rp and rp.IsValid():
+                for prim in Usd.PrimRange(rp):
+                    if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                        path = str(prim.GetPath())
+                        break
+            self._bodies[oid] = path
+        return self._bodies[oid]
+
+    def _apply_probe_forces(self) -> None:
+        """PhysX 外力每步清零，所以每个物理步都要加一次。力作用在物体当前包围盒中心（世界系）。"""
+        import carb
+        import omni.physx
+        from isaacsim.core.utils.stage import get_current_stage
+        from pxr import PhysicsSchemaTools, UsdUtils
+        stage = get_current_stage()
+        sid = UsdUtils.StageCache.Get().GetId(stage).ToLongInt()
+        if sid < 0:
+            sid = UsdUtils.StageCache.Get().Insert(stage).ToLongInt()
+        sim = omni.physx.get_physx_simulation_interface()
+        for oid, f in self._probe_forces:
+            path = self._body_path(oid)
+            if path is None:
+                raise RuntimeError(f"{oid} 找不到刚体 prim")
+            pos = self._last_pos.get(oid, (0.0, 0.0, 0.0))
+            sim.apply_force_at_pos(sid, PhysicsSchemaTools.sdfPathToInt(path), carb.Float3(*f), carb.Float3(*pos), "Force")
+
+    def _find_prims(self, pattern: str) -> None:
+        """标契约用：在运行中的场景里找名字匹配正则的 prim，连同世界包围盒写到 found_prims.json。
+        只列“名字匹配、且父节点不匹配”的那一层（避免把一个物体的所有子网格都列出来），最多 300 个。"""
+        from isaacsim.core.utils.bounds import compute_aabb, create_bbox_cache
+        from isaacsim.core.utils.stage import get_current_stage
+        # "under:<prim 路径>"：列出这个 prim 下的所有后代（看一件家具由哪些部件组成，比如货架各层板）
+        under = pattern[len("under:"):] if pattern.startswith("under:") else None
+        cache = create_bbox_cache()
+        out = []
+        if pattern.startswith("at:"):
+            # "at:x,y,z"：列出世界包围盒包含这个点的所有 prim（按体积从小到大），找某处的支撑面属于哪件家具、哪个部件
+            pt = [float(v) for v in pattern[3:].split(",")]
+            for prim in get_current_stage().Traverse():
+                try:
+                    bb = compute_aabb(cache, prim_path=str(prim.GetPath()))
+                except Exception:
+                    continue
+                lo, hi = [float(v) for v in bb[:3]], [float(v) for v in bb[3:]]
+                if all(l - 0.005 <= v <= h + 0.005 for v, l, h in zip(pt, lo, hi)):
+                    vol = max(1e-9, (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]))
+                    out.append({"path": str(prim.GetPath()), "lo": [round(v, 3) for v in lo], "hi": [round(v, 3) for v in hi], "vol": vol})
+            out = sorted(out, key=lambda r: r["vol"])[:300]
+            (self.out_dir / "found_prims.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+            _log(f"BMK_FIND_PRIMS：点 {pt} 处找到 {len(out)} 个")
+            return
+        rx = re.compile(pattern, re.I) if under is None else None
+        for prim in get_current_stage().Traverse():
+            path = str(prim.GetPath())
+            if under is not None:
+                if not path.startswith(under + "/"):
+                    continue
+            elif not rx.search(prim.GetName()) or rx.search(prim.GetParent().GetName() or ""):
+                continue
+            try:
+                bb = compute_aabb(cache, prim_path=path)
+                out.append({"path": path, "lo": [round(float(v), 3) for v in bb[:3]],
+                            "hi": [round(float(v), 3) for v in bb[3:]]})
+            except Exception:
+                out.append({"path": path})
+            if len(out) >= 300:
+                break
+        (self.out_dir / "found_prims.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+        _log(f"BMK_FIND_PRIMS：找到 {len(out)} 个，写入 found_prims.json")
+
+    def _drive_selftest(self, t):
+        import numpy as np
+        if self.selftest[0] == "joint":
+            _, oid, idx, d0, d1, t0, t1 = self.selftest
+            root = self.reader.objects.get(oid)
+            arts = getattr(self.reader.api, "articulat_objects", {}) or {}
+            art = arts.get(root) or arts.get((root or "") + "/entity")
+            if art is None:
+                return
+            u = min(1.0, max(0.0, (t - t0) / (t1 - t0)))
+            art.set_joint_positions(np.array([math.radians(d0 + (d1 - d0) * u)]), joint_indices=np.array([idx]))
+            return
+        _, oid, target, t0, t1, qt = self.selftest
+        if t < t0 or t > t1 + 0.05:
+            return
+        from isaacsim.core.prims import SingleRigidPrim
+        from isaacsim.core.utils.stage import get_current_stage
+        root = self.reader.objects.get(oid)
+        if root is None:
+            return
+        path = root + "/entity" if get_current_stage().GetPrimAtPath(root + "/entity").IsValid() else root
+        if self._move_start is None:
+            self._rigid = SingleRigidPrim(path)
+            pos, quat = self._rigid.get_world_pose()
+            self._move_start = (tuple(float(v) for v in pos), quat)
+        p0, quat = self._move_start
+        # 路径：先竖直提到 zc（高出起点和终点 8 cm），再水平移过去，最后下放；避免斜着穿过周围物体
+        u = min(1.0, (t - t0) / (t1 - t0))
+        zc = max(p0[2], target[2]) + float(os.environ.get("BMK_SELFTEST_CLEAR", "0.08"))   # 提起高度余量（要越过高的物体时调大）
+        way = [p0, (p0[0], p0[1], zc), (target[0], target[1], zc), tuple(target)]
+        k = min(2, int(u * 3))
+        v = u * 3 - k
+        p = [a + (b - a) * v for a, b in zip(way[k], way[k + 1])]
+        if qt is not None and k >= 1:
+            quat = np.array(qt, dtype=float)   # 提起来之后再转成目标姿态（wxyz），免得在原地甩动碰到旁边的东西
+        self._rigid.set_world_pose(np.array(p), quat)
+        self._rigid.set_linear_velocity(np.zeros(3))
+        self._rigid.set_angular_velocity(np.zeros(3))
+
+    def _on_tick(self, physics_dt, sim_time_s):
+        d = self.diag
+        d["ticks"] += 1
+        try:
+            if self.reader:
+                self.reader.contacts.poll()     # 每个物理步都拉，见 ContactCollector 说明
+        except Exception as e:
+            if len(self.errors) < 20:
+                self.errors.append(f"contacts {type(e).__name__}: {e}")
+        d["physics_dt"] = physics_dt
+        if self.control_hz is None and physics_dt:
+            # Genie Sim 每个控制步推进 2 个物理步（2026-11-23 实测：物理 120 Hz → 控制 60 Hz，60 Hz → 30 Hz）
+            self.control_hz = float(os.environ.get("BMK_CONTROL_HZ") or 1.0 / (2.0 * physics_dt))
+            self.contract.control_hz = self.control_hz
+            if self.judge is not None and hasattr(self.judge, "control_hz"):
+                self.judge.control_hz = self.control_hz
+        d["sim_time_last"] = sim_time_s
+        if d["sim_time_first"] is None:
+            d["sim_time_first"] = sim_time_s
+        if self._t0 is None:
+            self._t0 = sim_time_s
+        t = sim_time_s - self._t0
+        self._t_now = t
+        if self.selftest:
+            try:
+                self._drive_selftest(t)
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"selftest t={t:.2f} {type(e).__name__}: {e}")
+        if self.init:
+            try:
+                self.init.tick(t)
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"init.tick t={t:.2f} {type(e).__name__}: {e}")
+        if self.restorer:
+            try:
+                self.restorer.tick(t)       # 冻结期内每步写回存档值；放开后核对一次（见 geniesim_snapshot.Restorer）
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"restore.tick t={t:.2f} {type(e).__name__}: {e}")
+                self.restorer.lock_s = -1.0
+                self.restorer.report.setdefault("settled", {"error": f"{type(e).__name__}: {e}"[:200]})
+        if self.human is not None:
+            try:
+                self.human.tick()
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"human tick t={t:.2f} {type(e).__name__}: {e}")
+        if self.perturb is not None:
+            try:
+                self.perturb.tick()
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"perturb tick t={t:.2f} {type(e).__name__}: {e}")
+        if self._probe_forces:
+            try:
+                self._apply_probe_forces()
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"probe force t={t:.2f} {type(e).__name__}: {e}")
+                self._probe_forces = []
+        if t + 1e-9 < self._next:
+            return
+        self._next += self._dt
+        try:
+            s = self.reader.read(t, physics_dt)
+            s.step = self._ctrl_step
+            if self.reach is not None:
+                s.reachable |= self.reach.compute(s)
+            if self.derived is not None:
+                try:
+                    self.derived.update(s)
+                except Exception as e:
+                    if len(self.errors) < 20:
+                        self.errors.append(f"derived t={t:.2f} {type(e).__name__}: {e}")
+            if self.stain is not None:
+                try:
+                    self.stain.update(s)
+                    if self.stain.field is not None and os.environ.get("BMK_STAIN_VISUAL", "1") != "0":
+                        if self.stain_visual is None:
+                            from .geniesim_stain_visual import StainVisual
+                            self.stain_visual = StainVisual(self.stain)
+                            self.stain_visual.setup()
+                            _log(f"污渍贴片：{self.stain_visual.root}，z={self.stain_visual.z:.3f}")
+                        self.stain_counts = self.stain_visual.update()
+                except Exception as e:
+                    if len(self.errors) < 20:
+                        self.errors.append(f"stain t={t:.2f} {type(e).__name__}: {e}")
+            if self.answers is not None:
+                s.answers = dict(self.answers.poll(t, self._ctrl_step))
+            if self.truth is not None:
+                self.truth.fill(s)
+            forces = []
+            if self.probes is not None:
+                forces += self.probes.step(s)
+            if self.perturb is not None:
+                self.perturb.step(s)
+            if self.human is not None:
+                forces += self.human.step(s, physics_dt).get("force") or []
+            if forces or self._probe_forces:
+                self._last_pos = {k: o.aabb.center() for k, o in s.objects.items()}
+            self._probe_forces = forces
+            self.n += 1
+            if self.snapshotter is not None:
+                try:
+                    self.snapshotter.maybe_save(t, self._ctrl_step, s)
+                except Exception as e:
+                    if len(self.errors) < 20:
+                        self.errors.append(f"snapshot t={t:.2f} {type(e).__name__}: {e}")
+                    self.snapshotter = None
+            if self.init and self.init.report is None and t >= self.init.settle_s:
+                rep = self.init.check(s)
+                _log(f"前置状态核对：{rep['status']} {[(r['op'], r['ok']) for r in rep['steps']]}")
+            tf = os.environ.get("BMK_TARGET_FILE")
+            if tf and (self.n % 5 == 1):
+                try:
+                    self.reader.write_targets(tf, t, s.objects, s.grippers)
+                except Exception as e:
+                    if len(self.errors) < 20:
+                        self.errors.append(f"targets t={t:.2f} {type(e).__name__}: {e}")
+            if self._fh:
+                self._fh.write(json.dumps(state_to_dict(s), ensure_ascii=False) + "\n")
+            if self.judge and not self.judge.done:
+                self.judge.step(s)
+        except Exception as e:  # 不能让判定的问题拖垮仿真
+            if len(self.errors) < 20:
+                self.errors.append(f"t={t:.2f} {type(e).__name__}: {e}")
+                _log(self.errors[-1])
+
+    def step_callback(self, env, action):
+        # Genie Sim 每执行一个控制步（一个策略动作）调用一次：判超时按控制步数算，模型推理慢不吃时限
+        self._ctrl_step += 1
+
+    def end_callback(self, env, _, reason: Optional[str] = None):
+        """Genie Sim 正常结束回合时调用；回合因异常终止时由 geniesim_launch 的兜底调用（reason 记原因）。"""
+        if getattr(self, "ended", True):
+            return
+        self.ended = True
+        if reason:
+            self.errors.append(f"回合异常终止：{reason}")
+        env.api_core.unregister_physics_tick_callback(self._name)
+        if self.reader:
+            self.reader.contacts.stop()
+        if self._fh:
+            self._fh.close()
+        self.diag["env_step_end"] = getattr(env, "current_step", None)
+        self.diag["control_steps"] = self._ctrl_step
+        self.diag["control_hz"] = self.control_hz
+        span = (self.diag["sim_time_last"] or 0) - (self.diag["sim_time_first"] or 0)
+        self.diag["control_hz_measured"] = round(self._ctrl_step / span, 2) if span > 0 else None   # 暂停物理时应≈ control_hz
+        try:
+            meta = json.loads((self.out_dir / "meta.json").read_text(encoding="utf-8"))
+            meta["control_hz"] = self.control_hz
+            (self.out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as e:
+            self.errors.append(f"meta control_hz {type(e).__name__}: {e}")
+        self.diag["wall_end"] = time.time()
+        # 平台自己的判定：Genie Sim 检查树根节点 FINISHED = 判任务完成（它会当场结束回合），CANCELED = 判失败
+        platform = None
+        try:
+            root = env.task.task_progress[0]["acion_obj"]
+            platform = {"finished": bool(root.is_finished()), "canceled": bool(root.is_canceled())}
+        except Exception as e:
+            platform = {"error": f"{type(e).__name__}: {e}"}
+        if platform.get("finished") and self.judge is not None and hasattr(self.judge, "platform_finished"):
+            try:
+                self.judge.platform_finished()
+            except Exception as e:
+                self.errors.append(f"platform_finished {type(e).__name__}: {e}")
+        init = None
+        if self.init:
+            init = self.init.report or {"status": "unchecked", "applied": self.init.applied}
+        out = {"frames": self.n, "errors": self.errors, "diag": self.diag, "init": init, "platform": platform,
+               "valid": init is None or init["status"] != "invalid",
+               "result": self.judge.result() if self.judge else None,
+               "reach_errors": self.reach.errors if self.reach else [],
+               "answers": self.answers.summary() if self.answers else None,
+               "truth_missing": sorted(self.truth.missing) if self.truth else [],
+               "probes": self.probes.summary() if self.probes else None,
+               "human": self.human.summary() if self.human else None,
+               "signals": self.reader.signals.summary() if self.reader else None,
+               "restore": self.restorer.report if self.restorer else None,
+               "perturb": self.perturb.report if self.perturb else None,
+               "snapshots": self.snapshotter.n if self.snapshotter else 0,
+               "stain_visual": self.stain_counts}
+        (self.out_dir / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        if self.frame_log:
+            (self.out_dir / "frames.json").write_text(json.dumps(self.frame_log), encoding="utf-8")
+        _log(f"回合结束：{self.n} 帧，判定 {out['result'] and out['result']['end_reason']}，写入 {self.out_dir}")
+
+    def gather_results(self):
+        return {}

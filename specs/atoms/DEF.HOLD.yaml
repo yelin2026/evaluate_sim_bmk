@@ -1,0 +1,69 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEF.HOLD 规格卡转写。
+# 卡片说明：与 PLACE.IN 同时限，一般与 PLACE.IN 成对评测——一只手撑袋口（本操作），另一只手放商品（PLACE.IN）。
+# 单独评测时，运行器在配对的放入动作结束时写入真值 truth.partner_done = true。
+id: DEF.HOLD
+version: "0.1.0"
+category: DEF
+name_zh: 保持袋口张开
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DFM, BIM], secondary: []}
+
+# 【参数】袋子对象
+params:
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+
+related: [$bag]
+
+# 【前置条件】袋口已张开（DEF.OPEN 成功）
+init:
+  - place: {obj: $bag, on: counter, state: opened}
+  - holding: {hand: left, obj: $bag.rim}
+
+# 【成功判据】另一只手放入商品期间，袋口投影面积始终 ≥ 开始时的 70%
+# “全程”由 always 表达，放入结束（partner_done）时一次判定，所以 t_hold = 0；
+# DEF 类统一的“保持 3 s”在这里就是整个放入过程。
+success:
+  all:
+    - truth_is: {key: partner_done, value: true}
+    - always: {mouth_kept: {bag: $bag, ratio: 0.7}}
+    - always: {not: {displaced: {obj: $bag, min_cm: 3}}}
+
+t_max: 15        # 与 PLACE.IN 同时限
+t_hold: 0.0
+
+# 袋口一塌或袋子被带走，放入过程就已经失败，不必等放完
+fail_fast:
+  collapsed: {not: {mouth_kept: {bag: $bag, ratio: 0.7}}}
+  dragged: {displaced: {obj: $bag, min_cm: 3}}
+
+violations:
+  - knock_over
+  - collision_scene
+  - fallen
+
+# 【失败模式】袋口塌下来、袋子被放入的商品带着移位
+failure_tags:
+  collapsed:
+    desc: 袋口塌下来（面积低于开始时的 70%）
+    when: {ever: {not: {mouth_kept: {bag: $bag, ratio: 0.7}}}}
+  dragged:
+    desc: 袋子被放入的商品带着移位（≥ 3 cm）
+    when: {ever: {displaced: {obj: $bag, min_cm: 3}}}
+
+# 【难度轴】放入商品的件数和重量；是否允许把袋子挂在袋架上
+difficulty:
+  items: [1, 3, 5]
+  item_mass_kg: [0.2, 0.5, 1.0]
+  bag_rack: [allowed, allowed, not_allowed]
+
+instructions:
+  - 撑住{bag}的袋口
+  - 帮我把{bag}张着别让它合上
+  - 扶好{bag}，我往里放东西
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true

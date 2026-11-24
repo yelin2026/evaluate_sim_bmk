@@ -1,0 +1,195 @@
+# 资产契约（替身版）：语义名 → 仿真里的具体对象。
+# 资产团队交付前，用 Genie Sim 自带的商超资产顶替（pack_in_supermarket/1 等）；
+# 交付后只换这一个文件，评测配置和代码都不用改。字段要求见 docs/asset_contract.md。
+version: placeholder-geniesim-0.1
+source: "AgibotTech/genie_sim v3.6.0 benchmark/config/llm_task/pack_in_supermarket/1"
+floor_z: 0.0
+# 夹爪正常夹持力（N）：G2 omnipicker 在 Genie Sim 里合爪后稳态压在物体上的力，2026-11-20 实测中位数 ≈ 91.5 N
+# （夹住期间峰值约 100 N）。判“挤坏”时扣掉这部分，只看额外多用的力。换机器人 / 夹爪要重测。
+# 2026-11-24 起 g2op_* 任务缺省夹爪 maxForce 4（tools/agent_bench.sh GRIPPER_FORCE），稳态夹持 27–30 N，取 28；
+# 只在合爪后 0.7 s 取基准期间做后备（这段时间不判额外力）。Genie Sim 原值 15 时是 91.5
+grip_nominal_n: 28
+# 底盘外接圆半径（m）：判“机身进入门扫过区域”等（NAV.ALIGN blocks_door）。G2 待按实际底盘尺寸核对。
+robot_radius_m: 0.35
+# 散放区：购物车车筐、购物篮这类商品乱堆的地方。开局就在区内、且不是易损品的商品，被挤歪 / 挤倒 / 推动只计数
+# （loose_disturbed），不判失败；掉出区外照旧判 knock_over（2026-11-23 用户定）。
+loose_zones: [market00_cart.cavity]
+# 不能挤压的商品类别：在散放区里被弄倒也照旧判 knock_over。单件可用 instance.attrs.fragile: true / false 覆盖
+fragile_categories: [chips_bag, bread, egg_box, ice_cream, rice_ball]
+
+categories:
+  beverage_bottle:
+    default_max_extra_force_n: 60   # 类别默认值（公开数据 + 仿真正常受力校验，2026-11-24）
+    force_source: "PET 瓶顶压强度 53–85 N（500 ml 饮用水瓶，瓶重 14–17 g；PTI 轻量化研究，12–19 lbf），没找到侧向挤压的公开数值。取 60 N：在公开范围内，且高于仿真里正常抓放的额外力峰值（脚本抓取 51–56 N、横躺顶抓 57 N），只留 3 N 余量。空易拉罐（doc_opened_can）侧壁更软但没有公开数值，暂用同一默认值"
+    instances:
+      - id: benchmark_beverage_bottle_30ff7c5c
+        name_zh: 饮料瓶
+        prim: /World/Objects/benchmark_beverage_bottle_30ff7c5c   # TODO: 在 Isaac 里核对实际 prim 路径
+      # g2op_manip_take_wrong_item_shelf 场景里的饮料瓶
+      - id: benchmark_beverage_bottle_0fe25dfa
+        name_zh: 饮料
+        prim: /Workspace/Objects/benchmark_beverage_bottle_0fe25dfa
+      # g2op_manip_stock_and_straighten_shelf 场景（market_00_g2_op）里的饮料瓶。
+      # Genie Sim 的 genie_beverage_bottle_* 资产以物体系 +Y 为“上”（它自带的 Upright 检查也用 +Y），必须标 up，
+      # 否则“是否竖直”按默认 +Z 判，扶正了也算倒着。
+      - id: genie_beverage_bottle_008
+        name_zh: 橙汁
+        prim: /Workspace/Objects/genie_beverage_bottle_008
+        parts:
+          up: {normal: [0, 1, 0]}
+      - id: genie_beverage_bottle_009_06
+        name_zh: 葡萄汁
+        prim: /Workspace/Objects/genie_beverage_bottle_009_06
+        parts:
+          up: {normal: [0, 1, 0]}
+        attrs: {name: 葡萄汁, color: 黑色, cap_color: 白色}
+      # market_00 货架 market00_shelf_012 顶层一排 5 瓶（009_06 在上面），指令层语言变体用。attrs 按 Genie Sim 资产自带的
+      # description.py（颜色、瓶身文字）转写：color 瓶身主色，cap_color 瓶盖颜色，label_text 瓶身上能读出的字，name 品名（看包装能认出的）
+      - {id: genie_beverage_bottle_006_07, name_zh: 日文包装饮料, prim: /Workspace/Objects/genie_beverage_bottle_006_07, parts: {up: {normal: [0, 1, 0]}}, attrs: {color: 白色, cap_color: 白色}}
+      - {id: genie_beverage_bottle_007_09, name_zh: 椰汁, prim: /Workspace/Objects/genie_beverage_bottle_007_09, parts: {up: {normal: [0, 1, 0]}}, attrs: {name: 椰汁, color: 白色, cap_color: 白色, label_text: 鲜椰汁}}
+      - {id: genie_beverage_bottle_008_06, name_zh: 橙汁, prim: /Workspace/Objects/genie_beverage_bottle_008_06, parts: {up: {normal: [0, 1, 0]}}, attrs: {name: 橙汁, color: 橙色, cap_color: 白色}}
+      - {id: genie_beverage_bottle_010_05, name_zh: COSTA 茶饮, prim: /Workspace/Objects/genie_beverage_bottle_010_05, parts: {up: {normal: [0, 1, 0]}}, attrs: {color: 白色, cap_color: 酒红色, label_text: COSTA}}
+      # 沙盒商店场景（checkout_juice / return_juice / discard_rubbish）：果汁瓶物体系 +Y 朝上，易拉罐 +Z 朝上
+      # attrs 是作答类真值（PER.COUNT 同款计数、PER.READ 读标签）用的；四瓶是同一款（sku 相同），价格为占位值
+      - {id: doc_juice, name_zh: 果汁, prim: /World/Objects/doc_juice, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
+      - {id: doc_same_juice_0, name_zh: 同款果汁 0, prim: /World/Objects/doc_same_juice_0, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
+      - {id: doc_same_juice_1, name_zh: 同款果汁 1, prim: /World/Objects/doc_same_juice_1, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
+      - {id: doc_same_juice_2, name_zh: 同款果汁 2, prim: /World/Objects/doc_same_juice_2, parts: {up: {normal: [0, 1, 0]}}, attrs: {sku: store_juice, name: 果汁, price: 6.5}}
+      - {id: doc_opened_can, name_zh: 空易拉罐, prim: /World/Objects/doc_opened_can}
+  rice_ball:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []          # 资产团队待交付
+  snack_box:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []          # 资产团队待交付
+  bag:
+    instances:
+      - id: benchmark_handbag_61ef6eb2
+        name_zh: 手提袋
+        prim: /World/Objects/benchmark_handbag_61ef6eb2           # TODO: 核对
+        max_extra_force_n: 100
+        parts:
+          cavity: {derive: aabb_shrink, factor: 0.9}   # 替身资产没有腔体标注，先用包围盒缩 10% 近似
+          rim: {derive: aabb_top_band, height_m: 0.02}
+  basket:
+    instances:
+      # g2op_manip_take_wrong_item_shelf 场景里的收纳箱（ADER 用 /World/storage_bin 当购物篮）
+      - id: storage_bin
+        name_zh: 购物篮
+        prim: /World/storage_bin
+        max_extra_force_n: 200
+        parts:
+          cavity: {derive: aabb_shrink, factor: 0.9}
+          rim: {derive: aabb_top_band, height_m: 0.02}
+  microwave:
+    instances: []
+  fridge:
+    instances:
+      # 替身：Genie Sim open_the_door 任务里的房间门（单旋转关节，ADER 用弧度 PushPull 判）。
+      # 正式冰箱资产交付后替换；open_deg 按规格卡：冰箱 60°、微波炉 75°、上翻盖 70°。
+      - id: benchmark_door_002
+        name_zh: 冰箱
+        prim: /World/Objects/benchmark_door_002                    # TODO: 核对
+        parts:
+          door: {joint_index: 0, open_deg: 60}
+          handle: {}
+      # g2op_manip_open_door 场景里的门（2026-11-20 在容器里实测：铰接物体，2 个关节，0 号为门轴）
+      - id: benchmark_door_000
+        name_zh: 冰箱
+        prim: /World/objects/benchmark_door_000
+        parts:
+          door: {joint_index: 0, open_deg: 60}
+          handle: {}
+  chest_freezer:
+    instances: []
+  shelf_layer:
+    # 货架层：需要标注每层的台面 / cavity（净空空间）。
+    # 替身：stock_and_straighten_shelf 场景通道旁的货架（背景物体，不在 /Workspace/Objects 下）。
+    # 层面按 2026-11-23 录到的瓶底高度（1.035–1.039 m）和货架包围盒手工标注，世界坐标。
+    instances:
+      - id: market00_shelf_012
+        name_zh: 饮料货架
+        prim: /World/Background/supermarket_shelf_002      # 2026-11-23 按点查询核对：瓶子下面是这件货架（不是 shelf_012，id 沿用）
+        parts:
+          # 层板就是 /World/Background/Cube 的包围盒（x -0.611 ~ -0.23，y -1.309 ~ -0.105，顶面 1.039），按点查询 at:-0.33,-0.55,1.03 实测
+          layer_2: {derive: world_box, lo: [-0.611, -1.309, 1.019], hi: [-0.23, -0.105, 1.039]}
+      # 沙盒商店（checkout_juice）放果汁的那一层。货架是一整块网格（点查询 at:1.965,-0.30,1.075：x 1.723 ~ 2.018，
+      # y -0.822 ~ 0.269），没有单独的层板；层面高度取四瓶果汁的瓶底 z≈1.085（2026-11-23 回合录到）
+      - id: store_juice_shelf
+        name_zh: 果汁货架
+        prim: /World/background/benchmark_supermarket_shelf_011_01
+        parts:
+          layer: {derive: world_box, lo: [1.723, -0.822, 1.065], hi: [2.018, 0.269, 1.087]}
+  fridge_door_rack:
+    instances: []
+  ice_cream:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []
+  sauce_bottle:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []
+  chips_bag:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []
+  bread:
+    default_max_extra_force_n: 5   # 类别默认值（公开数据，2026-11-24）
+    force_source: "面包硬度：压缩 25% 所需 2–5 N（AACC 74-09 方法，Brookfield 应用说明）；超过就明显压扁"
+    instances: []
+  sausage:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []
+  gum:
+    force_source: "待数据：没找到公开的耐压数值，资产交付时实测或由供应商提供；未设上限时不判挤坏"
+    instances: []
+  egg_box:
+    default_max_extra_force_n: 35   # 类别默认值（公开数据，2026-11-24）
+    force_source: "鸡蛋破壳力 38–51 N（各品系 / 周龄均值；Poultry Science、Foods 等期刊的准静态压缩实测），取最低均值以下"
+    instances: []
+  tote:
+    instances:
+      # sorting_packages 场景的蓝色周转箱（背景物体）：0.94 × 0.65 × 0.18 m
+      - id: sort_tray
+        name_zh: 周转箱
+        prim: /World/background/benchmark_material_tray_000
+        parts:
+          cavity: {derive: aabb_shrink, factor: 0.9}
+      # g2crsb90d_sandbox_store_stack_crates 场景的空货框（2026-11-23 实测：0.38 × 0.28 × 0.28 m；
+      # 垛里上一只的底面比下一只的顶面低 18.2 cm，即每套一只整垛只高 9.8 cm）。z 轴朝上。
+      # nest_depth_m：别的货框套进它时，底面最多能陷进去多深（实测 18.2 cm，留 1 cm 余量）
+      - {id: doc_stack_base, name_zh: 货框垛底层, prim: /World/Objects/doc_stack_base, attrs: {nest_depth_m: 0.19}}
+      - {id: doc_stack_top, name_zh: 货框垛顶层, prim: /World/Objects/doc_stack_top, attrs: {nest_depth_m: 0.19}}
+      - {id: doc_crate0, name_zh: 散落货框 0, prim: /World/Objects/doc_crate0, attrs: {nest_depth_m: 0.19}}
+      - {id: doc_crate1, name_zh: 散落货框 1, prim: /World/Objects/doc_crate1, attrs: {nest_depth_m: 0.19}}
+  shopping_cart:
+    instances:
+      # stock_and_straighten_shelf 场景（market_00_g2_op）的购物车：背景里的静态物体
+      - id: market00_cart
+        name_zh: 购物车
+        prim: /World/Background/benchmark_shopping_cart_000
+        parts:
+          # 车筐：按 2026-11-23 录到的车内瓶子范围（x -0.13–0.12，y -0.99–-0.48，z 0.71–0.86）外扩约 10 cm 手工标注。
+          # TODO: 用购物车包围盒核对
+          cavity: {derive: world_box, lo: [-0.25, -1.05, 0.62], hi: [0.25, -0.34, 1.00]}
+  checkout_counter:
+    instances:
+      # 沙盒商店的收银台（背景物体）。台面按点查询（at:1.87,-2.13,0.86）实测：collider_body_05，顶面 0.879 m
+      - id: store_cashier
+        name_zh: 收银台
+        prim: /World/background/benchmark_cashier_004
+        parts:
+          top: {derive: world_box, lo: [1.123, -2.322, 0.859], hi: [2.822, -1.846, 0.879]}
+  trash_can:
+    instances:
+      # discard_rubbish 场景的垃圾桶：0.36 × 0.36 × 0.34 m，放在地上
+      - id: doc_waste_bin
+        name_zh: 垃圾桶
+        prim: /World/Objects/doc_waste_bin
+        parts:
+          cavity: {derive: aabb_shrink, factor: 0.95}
+  rubbish:
+    instances:
+      - {id: doc_used_tissue, name_zh: 用过的纸巾, prim: /World/Objects/doc_used_tissue}
+  parcel:
+    instances:
+      # sorting_packages 场景要分拣的黄色包裹
+      - {id: benchmark_carton_00364e8c, name_zh: 黄色包裹, prim: /Workspace/Objects/benchmark_carton_00364e8c}

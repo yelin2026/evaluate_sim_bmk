@@ -1,0 +1,81 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.WIPE 规格卡转写。
+id: DEX.WIPE
+version: "0.1.0"
+category: DEX
+name_zh: 擦拭
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [NPH, SPA], secondary: [REP, TOOL]}
+
+# 【参数】所持抹布或纸巾；目标区域（台面某一块 / 洒落区域）
+# 污渍残留比例由适配层写入 WorldState.coverage["<台面>.<区域>"]（仿真用“污渍粒子被接触带走”近似）。
+# 台面在资产契约里要标注两个区域：spill（目标区域）、surround（目标区域外一圈，初始干净，用来判“抹到区域外”）。
+params:
+  tool:
+    type: object_ref
+    category: [cloth, tissue]
+  surface:
+    type: object_ref
+    category: [counter, shelf_layer]
+
+related: [$tool]
+
+# 【前置条件】已握住抹布；目标区域在可达空间内
+init:
+  - holding: {hand: right, obj: $tool}
+  - place: {obj: stain, in: $surface.spill, kind: $difficulty.stain}
+
+# 【成功判据】目标区域内污渍覆盖率 < 10%；擦拭时接触力保持在 5–20 N（> 20 N 由 force_limit 判违规）；
+# 未碰倒区域内外的物品（J4 knock_over）。保持 2 s。
+# 另加“区域外一圈残留 ≤ 2%”：规格卡把“把污渍抹到区域外”列为失败模式，所以并入成功判据。
+success:
+  all:
+    - coverage_le: {region: $surface.spill, max_ratio: 0.10}
+    - coverage_le: {region: $surface.surround, max_ratio: 0.02}
+
+t_max: 45
+t_hold: 2.0
+
+violations:
+  - knock_over                               # 推倒台面上的商品
+  - force_limit: {obj: $tool, max_n: 20}     # 擦拭力超过 20 N
+  - collision_scene
+  - fallen
+
+# 【失败模式】漏擦边角、压力太小没接触、推倒台面上的商品、把污渍抹到区域外
+failure_tags:
+  incomplete:
+    desc: 漏擦（残留 > 10%，但比开始时少了）
+    when:
+      all:
+        - not: {coverage_le: {region: $surface.spill, max_ratio: 0.10}}
+        - not: {always: {not: {coverage_le: {region: $surface.spill, max_ratio: 0.9}}}}
+    applies_to: [timeout]
+  no_contact:
+    desc: 压力太小没接触（残留几乎没变）
+    when: {always: {not: {coverage_le: {region: $surface.spill, max_ratio: 0.9}}}}
+    applies_to: [timeout]
+  smeared_out:
+    desc: 把污渍抹到区域外（区域外一圈残留 > 2%）
+    when: {not: {coverage_le: {region: $surface.surround, max_ratio: 0.02}}}
+  pressed_too_hard:
+    desc: 擦拭力超过 20 N
+    when: {event: {type: force_limit}}
+
+metrics:
+  residue: {residue: {region: $surface.spill}}
+
+# 【难度轴】区域大小与形状；台面上的障碍物；污渍类型（干 / 液体）
+difficulty:
+  region: [small_square, large_square, l_shape]
+  obstacles: [0, 2, 4]
+  stain: [dry, dry, liquid]
+
+instructions:
+  - 用{tool}把{surface}擦干净
+  - 把{surface}上洒的东西擦一下
+  - 帮我擦擦{surface}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

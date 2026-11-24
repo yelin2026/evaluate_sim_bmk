@@ -1,0 +1,58 @@
+# 任务 T19 补货上架（长程任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST05 → ST11 ×n → ST03
+# 考察能力：LHZ,REP,STT,BIM
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T19
+version: 0.1.0
+level: task
+kind: long_horizon
+name_zh: 补货上架
+capabilities: [LHZ, REP, STT, BIM]
+params:
+  cart:
+    type: object_ref
+    category: [stock_cart]
+  cart_goal:
+    type: object_ref
+    category: [nav_goal]
+  items:
+    type: object_list
+    category: [beverage_bottle, snack_box, sauce_bottle]
+    count: 3
+  slots:
+    type: object_list
+    category: [shelf_slot]
+    count: 3
+  dest:
+    type: object_ref
+    category: [nav_goal]
+  layer:
+    type: object_ref
+    category: [shelf_layer]
+related: [$cart]
+init:
+- robot_pose:
+    near: $cart
+    dist: [0.4, 0.6]
+steps:
+- id: cart
+  sub: ST05
+  with: {cart: $cart, dest: $cart_goal}
+- id: shelve
+  sub: ST11
+  with: {obj: $item, slot: $slot, dest: $dest, layer: $layer}
+  foreach:
+    var: item
+    in: items
+    zip: {slot: slots}
+  keep_until: end
+goal:
+  group_ok: {id: shelve, step: goal}
+t_max: 480
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: ['把推车上的货补到{layer}上']
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true
+notes: 最后的整理（ST03）作用在同一批商品上，与逐件上架的位置 / 朝向判据重复，不另列检查点。

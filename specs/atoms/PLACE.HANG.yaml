@@ -1,0 +1,78 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PLACE.HANG 规格卡转写。
+id: PLACE.HANG
+version: "0.1.0"
+category: PLACE
+name_zh: 挂到挂钩上
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [SPA, DEX], secondary: [PHY]}
+
+# 【参数】所持商品；目标挂钩（第几排、第几根）
+params:
+  obj:
+    type: object_ref
+    category: [hanging_snack, hanging_sausage, hanging_toy]
+  hook:
+    type: object_ref
+    category: [peg_hook]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；商品带挂孔；目标挂钩在可达空间内且未挂满
+init:
+  - robot_pose: {near: $hook, dist: [0.4, 0.6]}
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】钩杆穿过挂孔、商品由钩杆支撑；holding = false；松手后 2 s 不掉落
+success:
+  all:
+    - hung: {obj: $obj, hook: $hook}
+    - not_holding: {obj: $obj}
+    - stable: {obj: $obj, max_disp_cm: 1.0}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over
+  - collision_scene
+  - drop_outside    # 挂在钩尖上松手即掉
+  - fallen
+
+# 【失败模式】挂孔没对准钩杆、挂到相邻挂钩、挂在钩尖上松手即掉
+failure_tags:
+  hole_missed:
+    desc: 挂孔没对准钩杆（还抓着，没挂上）
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: {hung: {obj: $obj}}
+    applies_to: [timeout]
+  wrong_hook:
+    desc: 挂到相邻挂钩
+    when:
+      all:
+        - hung: {obj: $obj}
+        - not: {hung: {obj: $obj, hook: $hook}}
+  fell_after_release:
+    desc: 挂在钩尖上，松手即掉
+    when:
+      all:
+        - not_holding: {obj: $obj}
+        - not: {hung: {obj: $obj}}
+
+# 【难度轴】挂孔尺寸与钩杆直径之比；钩上已有件数；挂钩高度；包装软硬
+difficulty:
+  hole_to_rod_ratio: [3.0, 2.0, 1.3]
+  items_on_hook: [0, 3, 8]
+  hook_height_m: [1.2, 1.6, 0.5]
+  package: [rigid, rigid, soft]
+
+instructions:
+  - 把{obj}挂到{hook}上
+  - "{obj}挂回{hook}"
+  - 帮我把{obj}挂在{hook}上
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

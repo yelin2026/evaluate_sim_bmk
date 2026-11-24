@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shop-bmk/composite_spec/v0.1",
+  "title": "商超 BMK 子任务 / 任务配置（检查点串联原子操作）",
+  "type": "object",
+  "required": ["id", "version", "level", "name_zh", "params", "init", "steps", "goal", "t_max", "t_hold", "violations", "instructions", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "answers": {"type": "object", "additionalProperties": {"type": "object"}, "description": "结构化作答说明：键 → {type, desc, values?}；键本身由判据自动导出，这里只补说明（bmk/answers.py）"},
+    "probes": {"type": "object", "additionalProperties": {"type": "object"}, "description": "运行器施加的测试：名称 → {obj, when, force_n, dir, duration_s, ...}（bmk/probes.py）"},
+    "id": {"type": "string", "pattern": "^(ST|T|GS)[0-9]{2}$", "description": "子任务 ST01–ST27，任务 T01–T21；GS01… 是按 Genie Sim 现有任务写的任务卡"},
+    "version": {"type": "string"},
+    "level": {"enum": ["subtask", "task"]},
+    "name_zh": {"type": "string"},
+    "kind": {"enum": ["basic", "long_horizon"], "description": "任务卡：基础任务 / 长程任务（分开报平均分）"},
+    "capabilities": {"type": "array", "items": {"type": "string"}, "description": "任务计入的能力（PLN、LHZ、MEM …）"},
+    "ops": {"type": "object", "additionalProperties": false, "description": "落地运营指标用（bmk/ops.py）：一回合处理几件商品、算哪类吞吐量",
+      "properties": {"items": {"type": "integer", "minimum": 1}, "kind": {"type": "string"}}},
+
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"enum": ["object_ref", "object_list", "enum", "float", "int", "text"]},
+          "category": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+          "values": {"type": "array"},
+          "count": {"type": "integer", "minimum": 1, "description": "object_list：件数"}
+        }
+      }
+    },
+    "related": {"type": "array", "items": {"type": "string", "pattern": "^\\$[a-z_][a-z0-9_]*$"}},
+    "init": {"type": "array", "items": {"$ref": "#/$defs/init_op"}},
+
+    "steps": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "atom": {"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 2}]},
+          "sub": {"type": "string", "pattern": "^ST[0-9]{2}$"},
+          "expr": {"$ref": "#/$defs/expr"},
+          "with": {"type": "object"},
+          "foreach": {"type": "object", "required": ["var", "in"], "additionalProperties": false,
+                      "properties": {"var": {"type": "string"}, "in": {"type": "string"},
+                                     "zip": {"type": "object", "additionalProperties": {"type": "string"},
+                                             "description": "同步遍历的其他列表参数：{循环变量: 列表参数}"}}},
+          "keep_until": {"type": "string"},
+          "keep": {"$ref": "#/$defs/expr"},
+          "optional": {"type": "boolean"},
+          "scored": {"type": "boolean"},
+          "hold_s": {"type": "number", "minimum": 0},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "goal": {"$ref": "#/$defs/expr"},
+    "t_max": {"type": "number", "exclusiveMinimum": 0},
+    "t_hold": {"type": "number", "minimum": 0},
+    "debounce_s": {"type": "number", "minimum": 0},
+    "judge_hz": {"type": "number", "minimum": 20},
+    "order": {"enum": ["sequential", "any"]},
+    "claim_key": {"type": "string"},
+    "keep_grace_s": {"type": "number", "minimum": 0},
+
+    "violations": {"type": "array"},
+    "failure_tags": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "required": ["desc", "when"], "additionalProperties": false,
+        "properties": {"desc": {"type": "string"}, "when": {"$ref": "#/$defs/expr"}}
+      }
+    },
+    "difficulty": {"type": "object", "additionalProperties": {"type": "array", "minItems": 1}},
+    "instructions": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "body": {
+      "type": "object", "required": ["embodiments"], "additionalProperties": false,
+      "properties": {
+        "embodiments": {"type": "array", "items": {"enum": ["wheeled", "biped"]}, "minItems": 1},
+        "bimanual": {"type": "boolean"}
+      }
+    },
+    "notes": {"type": "string"}
+  },
+  "$defs": {
+    "expr": {
+      "type": "object", "minProperties": 1, "maxProperties": 1,
+      "properties": {
+        "all": {"type": "array", "items": {"$ref": "#/$defs/expr"}, "minItems": 1},
+        "any": {"type": "array", "items": {"$ref": "#/$defs/expr"}, "minItems": 1},
+        "not": {"$ref": "#/$defs/expr"}
+      },
+      "additionalProperties": {"type": "object"}
+    },
+    "init_op": {
+      "type": "object", "minProperties": 1, "maxProperties": 1,
+      "properties": {
+        "holding": {"type": "object", "required": ["hand", "obj"]},
+        "joint_state": {"type": "object", "required": ["target", "value"]},
+        "robot_pose": {"type": "object", "required": ["near"]},
+        "fill_container": {"type": "object", "required": ["container", "count"]},
+        "place": {"type": "object", "required": ["obj"]}
+      },
+      "additionalProperties": false
+    }
+  }
+}

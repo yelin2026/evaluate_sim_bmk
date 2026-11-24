@@ -1,0 +1,94 @@
+# 由《商超具身 BMK 评测体系》第 1 页 HRI.GIVE 规格卡转写。
+id: HRI.GIVE
+version: "0.1.0"
+category: HRI
+name_zh: 递交给人
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [SAF, DEX], secondary: [PHY]}
+
+# 【参数】所持商品；接收人（顾客 / 店员）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, egg_box]
+  receiver:
+    type: enum
+    values: [customer, clerk]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；接收人在 1.5 m 内并伸出手（脚本化手模型）
+init:
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】接收人稳定握住后机器人才松手（双方同时接触 ≥ 0.3 s）；松手后商品未掉落；与人体接触力低于安全阈值
+success:
+  all:
+    - human_holding: {obj: $obj}
+    - released: {obj: $obj}
+    - ever_for:
+        s: 0.3
+        expr:
+          all:
+            - holding: {obj: $obj}
+            - human_holding: {obj: $obj}
+
+t_max: 15
+t_hold: 1.0      # 松手后 1 s 商品仍在人手中、未掉落
+
+# 对方没握稳（同时接触不足 0.3 s）就松手：立即判失败
+fail_fast:
+  early_release:
+    all:
+      - released: {obj: $obj}
+      - not:
+          ever_for:
+            s: 0.3
+            expr:
+              all:
+                - holding: {obj: $obj}
+                - human_holding: {obj: $obj}
+
+# 交接时机器人与人本来就近距离接触，不用 collision_human（距离 < 0.3 m）
+violations:
+  - human_contact_force     # 与人体接触力超过安全阈值
+  - drop_outside
+  - knock_over
+
+# 【失败模式】对方没握住就松手导致掉落、握太紧对方拉不走、手臂移动过快
+failure_tags:
+  dropped:
+    desc: 对方没握住就松手导致掉落
+    when: {not: {human_holding: {obj: $obj}}}
+    applies_to: [violation]
+  held_too_tight:
+    desc: 握太紧，对方拉不走（超时时双方仍同时握着）
+    when:
+      all:
+        - holding: {obj: $obj}
+        - human_holding: {obj: $obj}
+    applies_to: [timeout]
+  never_offered:
+    desc: 一直没递到对方手里
+    when: {not: {ever: {human_holding: {obj: $obj}}}}
+    applies_to: [timeout]
+  arm_too_fast:
+    desc: 手臂移动过快（离人 0.5 m 以内时末端速度 > 0.25 m/s；阈值待按人机协作安全标准校准）
+    when: {ever: {arm_fast_near_human: {max_speed: 0.25, near_m: 0.5}}}
+
+# 【难度轴】接收人伸手的位置与高度；对方手是否在移动；商品大小与重量
+difficulty:
+  hand_height_m: [1.0, 0.8, 1.3]
+  hand_motion: [still, slow_drift, moving]
+  item_mass_kg: [0.2, 0.5, 1.0]
+
+instructions:
+  - 把{obj}递给顾客
+  - 把手上的{obj}交给他
+  - "{obj}给我"
+
+body:
+  embodiments: [wheeled, biped]
+
+notes: 双足交接时需额外保持平衡，手臂速度上限按与人的距离收紧（见方案“本体差异”）；仿真中接收人回传“已握住”事件，即 human.holding。

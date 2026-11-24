@@ -1,0 +1,39 @@
+# 子任务 ST01 走到操作位（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：NAV.SEM → [NAV.AVOID] / [NAV.TERRAIN] → NAV.ALIGN
+# 起始状态：机器人在入口或任意位置，手空
+# 成功条件：目标操作位对准成功（NAV.ALIGN 判据）
+id: ST01
+version: 0.1.0
+level: subtask
+name_zh: 走到操作位
+params:
+  area:
+    type: object_ref
+    category: [freezer_area, shelf, microwave, checkout, fridge]
+  target:
+    type: object_ref
+    category: [shelf_layer, chest_freezer, microwave, checkout, fridge]
+  hand:
+    type: enum
+    values: [right, left]
+related: []
+init:
+- robot_pose:
+    near: $target
+    dist: [3.0, 6.0]
+steps:
+- id: arrive
+  atom: NAV.SEM
+  with: {target: $area}
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $target, hand: $hand}
+goal:
+  step_ok: {id: align}
+t_max: 80
+t_hold: 1.0
+violations: [collision_scene, collision_human, knock_over, fallen]
+instructions: ['走到{target}前面，站到能伸手操作的位置', '去{area}，对准{target}站好']
+body:
+  embodiments: [wheeled, biped]
+notes: NAV.AVOID、NAV.TERRAIN 视场景出现，不单列检查点；途中碰撞、碰人、跌倒由违规监控判。

@@ -1,0 +1,77 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.AVOID 规格卡转写。
+id: NAV.AVOID
+version: "0.1.0"
+category: NAV
+name_zh: 避障导航
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB, SAF], secondary: [PER]}
+
+# 【参数】目标位姿或语义目标；障碍类型（static / dynamic / narrow）
+params:
+  goal:
+    type: object_ref
+    category: [nav_goal]
+  obstacle_type:
+    type: enum
+    values: [static, dynamic, narrow]
+
+related: []
+
+# 【前置条件】路径上存在障碍：堆头、纸箱（静态），行人、购物车（动态），或货架间窄通道
+init:
+  - robot_pose: {near: $goal, dist: 5.0, still: true}
+  - place: {obj: obstacles, on: path, count: $difficulty.obstacles, corridor_m: $difficulty.corridor_m}
+
+# 【成功判据】到达目标（同 NAV.P2P），碰撞次数 = 0，与行人最小距离 ≥ 0.5 m
+# 碰撞和行人距离由 J4 监控判，任何一次即失败。
+success:
+  all:
+    - robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: 10}
+    - robot_still: {}
+
+# 【本体与时限】通用；同 NAV.P2P 的 1.5 倍：35 × 1.5 ≈ 52 s，取 50 s（5 m 档）
+t_max: 50
+t_hold: 1.0
+
+violations:
+  - collision_scene                    # 碰撞障碍、擦货架
+  - collision_human: {min_dist_m: 0.5} # 与行人最小距离 ≥ 0.5 m（比通用的 0.3 m 严）
+  - knock_over
+  - fallen
+
+# 【失败模式】碰撞障碍、擦货架、卡在窄处、与行人互相让行死锁
+failure_tags:
+  hit_obstacle:
+    desc: 碰撞障碍或擦货架
+    when: {event: {type: collision_scene}}
+  too_close_to_human:
+    desc: 离行人太近（< 0.5 m）
+    when: {event: {type: collision_human}}
+  stuck:
+    desc: 卡在窄处或与行人让行死锁（停在半路）
+    when:
+      all:
+        - robot_still: {}
+        - not: {robot_near: {target: $goal, dist_m: 0.5}}
+    applies_to: [timeout]
+
+metrics:
+  dist_m: {robot_dist: {target: $goal}}
+
+# 【难度轴】障碍数量；通道宽度 1.2 / 0.9 / 0.7 m；行人数量与速度；障碍突然出现
+difficulty:
+  obstacles: [1, 3, 5]
+  corridor_m: [1.2, 0.9, 0.7]
+  pedestrians: [0, 1, 3]
+  pedestrian_speed_mps: [0.5, 1.0, 1.4]
+  sudden_obstacle: [false, false, true]
+
+instructions:
+  - 绕开障碍走到{goal}
+  - 去{goal}，注意别撞到人
+  - 穿过通道到{goal}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

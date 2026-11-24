@@ -1,0 +1,45 @@
+# 子任务 ST24 封盖（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：GRASP.OPEN → DEX.CAP → PER.VERIFY
+# 起始状态：杯中已有食物，杯盖在台面
+# 成功条件：盖子扣紧，向上 5 N 不脱落
+id: ST24
+version: 0.1.0
+level: subtask
+name_zh: 封盖
+params:
+  lid:
+    type: object_ref
+    category: [cup_lid]
+  cup:
+    type: object_ref
+    category: [paper_cup]
+related: [$lid, $cup]
+init:
+- place: {obj: $lid, 'on': counter}
+- place: {obj: $cup, 'on': counter}
+- robot_pose:
+    near: $cup
+    dist: [0.4, 0.6]
+steps:
+- id: grasp
+  atom: GRASP.OPEN
+  with: {obj: $lid}
+  keep_until: cap
+  keep:
+    holding: {obj: $lid}
+- id: cap
+  atom: DEX.CAP
+  with: {lid: $lid, container: $cup, mode: press}
+goal:
+  step_ok: {id: cap}
+t_max: 40
+t_hold: 2.0
+violations:
+- knock_over
+- force_limit: {obj: $cup, max_n: 30}
+- collision_scene
+- drop_outside
+- fallen
+instructions: [给杯子盖上盖子]
+body:
+  embodiments: [wheeled, biped]

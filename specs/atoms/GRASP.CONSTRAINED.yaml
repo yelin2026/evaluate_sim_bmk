@@ -1,0 +1,87 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.CONSTRAINED 规格卡转写。
+id: GRASP.CONSTRAINED
+version: "0.1.0"
+category: GRASP
+name_zh: 受限空间抓取
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, SPA], secondary: [SAF]}
+
+# 【参数】目标物体；所在空间（货架层 / 冰柜内 / 冰箱门架 / 微波炉腔体）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream, sauce_bottle]
+  space:
+    type: object_ref
+    category: [shelf_layer, chest_freezer, fridge_door_rack, microwave]
+
+related: [$obj]
+
+# 【前置条件】物体上方或侧方净空有限；所在柜门已打开
+init:
+  - joint_state: {target: $space.door, value: open, optional: true}
+  - place: {obj: $obj, in: $space.cavity, depth: $difficulty.depth, clearance_cm: $difficulty.clearance_cm}
+  - robot_pose: {near: $space, dist: [0.4, 0.6]}
+
+# 【成功判据】同 GRASP.OPEN，并且物体已完整移出该空间（与空间包围盒无重叠）
+success:
+  all:
+    - holding: {obj: $obj}
+    - lifted: {obj: $obj, min_cm: 5}
+    - outside: {a: $obj, b: $space.cavity}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over
+  - push: {push_cm: 5.0, fatal: true}   # 带出相邻商品：密排阈值 5 cm，受限空间里判失败
+  - damage
+  - collision_scene                     # 手臂撞层板
+  - drop_outside
+  - fallen
+
+# 【失败模式】手臂撞层板、物体卡在开口、带出相邻商品
+failure_tags:
+  hit_shelf:
+    desc: 手臂撞层板
+    when: {event: {type: collision_scene}}
+  stuck_in_opening:
+    desc: 物体卡在开口（抓着，但只移出一部分）
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: {outside: {a: $obj, b: $space.cavity}}
+        - not: {inside: {a: $obj, b: $space.cavity, ratio: 0.99}}
+    applies_to: [timeout]
+  dragged_neighbor:
+    desc: 带出相邻商品
+    when: {event: {type: push}}
+  grasp_miss:
+    desc: 抓空
+    when: {not: {ever: {holding: {obj: $obj}}}}
+    applies_to: [timeout]
+
+metrics:
+  inside_ratio: {inside_ratio: {a: $obj, b: $space.cavity}}
+  lift_cm: {lift_cm: {obj: $obj}}
+
+# 【难度轴】层间净空（物体高度 + 10 / 5 / 2 cm）；物体的纵深位置；层高
+difficulty:
+  clearance_cm: [10, 5, 2]
+  depth: [front, middle, back]
+  layer_height_m: [1.0, 1.4, 0.3]
+
+instructions:
+  - 把{obj}从{space}里拿出来
+  - 从{space}里拿一个{obj}
+  - 帮我取一下{space}里的{obj}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  lifted 以回合开始时的物体底面为基准，在层板上抬 5 cm 可能被净空挡住；
+  当前写法允许先水平拉出再抬高，只要在保持期间同时满足即可。

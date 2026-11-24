@@ -1,0 +1,42 @@
+# 子任务 ST10 插签（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：DEX.INSERT → PER.VERIFY
+# 起始状态：双手已分别持竹签和火腿肠
+# 成功条件：插入深度达标，竹签未穿出侧壁，保持 2 s
+id: ST10
+version: 0.1.0
+level: subtask
+name_zh: 插签
+params:
+  skewer:
+    type: object_ref
+    category: [skewer]
+  sausage:
+    type: object_ref
+    category: [sausage]
+related: [$skewer, $sausage]
+init:
+- holding: {hand: right, obj: $skewer}
+- holding: {hand: left, obj: $sausage}
+steps:
+- id: insert
+  atom: DEX.INSERT
+  with: {tool: $skewer, obj: $sausage}
+goal:
+  all:
+  - step_ok: {id: insert}
+  - not:
+      ever:
+        side_exit: {tool: $skewer, obj: $sausage}
+t_max: 40
+t_hold: 2.0
+violations: [knock_over, collision_scene, drop_outside, self_collision, fallen]
+failure_tags:
+  side_exit:
+    desc: 竹签从侧壁穿出
+    when:
+      ever:
+        side_exit: {tool: $skewer, obj: $sausage}
+instructions: [把竹签插进火腿肠, 给火腿肠插上签子]
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true

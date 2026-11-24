@@ -1,0 +1,89 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PLACE.ON 规格卡转写。
+# 注意：YAML 里 on 是布尔关键字，谓词名 on 必须写成 "on"。
+id: PLACE.ON
+version: "0.1.0"
+category: PLACE
+name_zh: 放在表面上
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [PHY]}
+
+# 【参数】所持物体；目标表面（台面 / 收银台 / 货架层）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  surface:
+    type: object_ref
+    category: [counter, checkout_counter, shelf_layer]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true；目标表面在可达空间内且有空位
+init:
+  - robot_pose: {near: $surface, dist: [0.4, 0.7]}
+  - holding: {hand: right, obj: $obj}
+
+# 【成功判据】on(obj, surface) = true（与该表面接触且被支撑）；holding = false；稳定（松手后 2 s 内位移 < 1 cm）
+# stable 不写 window_s：与 t_hold 合成一条。
+success:
+  all:
+    - "on": {a: $obj, b: $surface}
+    - not_holding: {obj: $obj}
+    - stable: {obj: $obj, max_disp_cm: 1.0}
+
+t_max: 15
+t_hold: 2.0
+
+violations:
+  - knock_over
+  - push
+  - damage          # 压到其他商品
+  - collision_scene
+  - drop_outside    # 摔到地上
+  - fallen
+
+# 【失败模式】悬空松手摔落、放在边缘掉下、压到其他商品
+failure_tags:
+  released_midair:
+    desc: 悬空松手（松手时物体在表面正上方、底面离表面 3–100 cm）
+    # 用 on 的大间隙近似“在表面正上方”：中心在表面水平范围内、底面与顶面差 ≤ 100 cm；再排除贴合（≤ 3 cm）。
+    # 从边缘滑落时中心已不在表面范围内，不会误贴这个标签。
+    when:
+      ever:
+        all:
+          - not_holding: {obj: $obj}
+          - "on": {a: $obj, b: $surface, gap_cm: 100}
+          - not: {"on": {a: $obj, b: $surface, gap_cm: 3}}
+  fell_off_edge:
+    desc: 放在边缘掉下（松手后不在表面上）
+    when:
+      all:
+        - ever: {holding: {obj: $obj}}    # 拿过才谈得上“放下后掉了”（不做初始化时物体一开始不在手里）
+        - not_holding: {obj: $obj}
+        - not: {"on": {a: $obj, b: $surface}}
+  crushed_other:
+    desc: 压到其他商品
+    when: {event: {type: damage}}
+  still_holding:
+    desc: 没有松手
+    when: {holding: {obj: $obj}}
+    applies_to: [timeout]
+
+metrics:
+  center_offset_cm: {center_offset_cm: {a: $obj, b: $surface}}
+
+# 【难度轴】空位大小；表面高度；物体重心高低
+difficulty:
+  free_space_cm: [30, 15, 8]
+  surface_height_m: [0.8, 1.4, 0.3]
+  com_height: [low, mid, high]
+
+instructions:
+  - 把{obj}放到{surface}上
+  - "{obj}放在{surface}上面"
+  - 帮我把手里的{obj}搁到{surface}上
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

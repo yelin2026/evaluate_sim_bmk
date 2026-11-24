@@ -1,0 +1,75 @@
+# 由《商超具身 BMK 评测体系》第 1 页 ART.KNOB 规格卡转写。
+id: ART.KNOB
+version: "0.1.0"
+category: ART
+name_zh: 拧旋钮
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [PER]}
+
+# 【参数】旋钮对象（机械微波炉定时旋钮 / 火力旋钮）；目标刻度（以度表示，0° 为初始刻度，顺时针为正）
+params:
+  device:
+    type: object_ref
+    category: [microwave]
+  target_deg:
+    type: enum
+    values: [90, 180, 270]
+
+related: [$device]
+
+# 【前置条件】旋钮在可达空间内
+init:
+  - joint_state: {target: $device.knob, value: 0}
+  - robot_pose: {near: $device, dist: [0.4, 0.6]}
+
+# 【成功判据】旋钮角度落在目标刻度 ± 1 格内；ART 类：松手后保持 1 s
+# 容差 = 1 格对应的角度，取难度档 tick_deg（30 / 15 / 6°）；正式资产应在契约 parts.knob.tick_deg 标注，
+# 与难度档取值保持一致（换资产时核对）。
+success:
+  all:
+    - joint_near: {joint: $device.knob, value: $target_deg, tol: $difficulty.tick_deg}
+    - released: {obj: $device}
+
+t_max: 15
+t_hold: 1.0
+
+violations:
+  - collision_scene
+  - fallen
+
+# 【失败模式】拧错方向、超过目标、手指打滑
+failure_tags:
+  wrong_direction:
+    desc: 拧错方向
+    when: {ever: {joint_le: {joint: $device.knob, deg: -10}}}
+  passed_target:
+    desc: 超过目标（到过目标范围又离开）
+    when:
+      all:
+        - ever: {joint_near: {joint: $device.knob, value: $target_deg, tol: $difficulty.tick_deg}}
+        - not: {joint_near: {joint: $device.knob, value: $target_deg, tol: $difficulty.tick_deg}}
+  finger_slip:
+    desc: 手指打滑（握着旋钮却拧不动，夹爪闭着丢了接触）
+    when:
+      all:
+        - ever: {grip_lost: {}}
+        - not: {joint_near: {joint: $device.knob, value: $target_deg, tol: $difficulty.tick_deg}}
+
+metrics:
+  knob_deg: {joint_deg: {joint: $device.knob}}
+
+# 【难度轴】旋钮直径；阻尼；刻度精度要求
+difficulty:
+  knob_diameter_cm: [5, 3.5, 2.5]
+  damping: [low, mid, high]
+  tick_deg: [30, 15, 6]
+
+instructions:
+  - 把{device}的旋钮拧到目标刻度
+  - 拧一下{device}的定时旋钮
+  - 帮我把{device}调到对应的档位
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

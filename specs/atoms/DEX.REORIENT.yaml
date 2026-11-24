@@ -1,0 +1,92 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.REORIENT 规格卡转写。
+id: DEX.REORIENT
+version: "0.1.0"
+category: DEX
+name_zh: 物体调姿
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [SPA]}
+
+# 【参数】所持物体；目标朝向（“正面朝外”“标签朝向相机”“竖直”）
+# 面的法向（物体系）来自资产契约 parts.front_face / parts.label_face 的 normal，缺省 +X。
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, sauce_bottle]
+  target:
+    type: enum
+    values: [front_out, label_to_camera, upright]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true，或物体在台面上允许先放下再翻转
+init:
+  - holding: {hand: right, obj: $obj, yaw_offset_deg: $difficulty.rotation_deg}
+
+# 【成功判据】物体指定面法向与目标方向夹角 < 20°；物体未掉落（由 J4 drop_outside 判）
+# “正面朝外”近似为正面朝向机器人头部相机（货架前沿方向即顾客方向），待场景给出排面朝向后改为指向通道。
+success: &face_ok
+  any:
+    - all:
+        - param_is: {name: target, value: front_out}
+        - face_toward: {obj: $obj, face: front_face, toward: camera, max_deg: 20}
+    - all:
+        - param_is: {name: target, value: label_to_camera}
+        - face_toward: {obj: $obj, face: label_face, toward: camera, max_deg: 20}
+    - all:
+        - param_is: {name: target, value: upright}
+        - not: {tilted: {obj: $obj, min_deg: 20, absolute: true}}   # 竖直看绝对朝向
+
+t_max: 15
+t_hold: 2.0      # DEX 类：目标位姿保持 2 s
+
+violations:
+  - knock_over
+  - damage
+  - collision_scene
+  - drop_outside   # 转动中滑落并掉到地上
+  - self_collision
+  - fallen
+
+# 【失败模式】转错方向、转动中滑落、手腕到关节极限
+failure_tags:
+  wrong_direction:
+    desc: 转错方向（一直拿着，但目标面没转到位）
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: *face_ok
+    applies_to: [timeout]
+  slipped:
+    desc: 转动中滑落（夹爪闭着却空了）
+    when:
+      all:
+        - ever: {holding: {obj: $obj}}
+        - ever: {grip_lost: {}}
+  joint_limit:
+    desc: 手腕到关节极限（拿着物体的那只手臂有关节贴近限位 ≥ 0.3 s；回合开始时就贴着限位的关节不算）
+    when:
+      ever_for:
+        s: 0.3
+        expr:
+          all:
+            - holding: {obj: $obj}
+            - at_joint_limit: {holding: $obj}
+
+metrics:
+  front_angle_deg: {face_angle: {obj: $obj, face: front_face, toward: camera}}
+
+# 【难度轴】所需旋转角 45° / 90° / 180°；物体尺寸；是否允许借助台面
+difficulty:
+  rotation_deg: [45, 90, 180]
+  size: [medium, small, large]
+  allow_table: [true, true, false]
+
+instructions:
+  - 把{obj}的正面转过来朝外
+  - 把{obj}转一下，让标签对着我
+  - 把手里的{obj}摆正
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

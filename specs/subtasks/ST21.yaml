@@ -1,0 +1,54 @@
+# 子任务 ST21 扫一件商品（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.LOCATE → GRASP.OPEN → [DEX.REORIENT] → DEX.SCAN → PLACE.IN
+# 起始状态：站在收银台前，商品在台面，袋口已撑开
+# 成功条件：扫码事件正确且只有 1 次，商品已放进袋里
+id: ST21
+version: 0.1.0
+level: subtask
+name_zh: 扫一件商品
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, chips_bag]
+  scanner:
+    type: object_ref
+    category: [scan_window, scanner_gun]
+  bag:
+    type: object_ref
+    category: [plastic_bag, bag]
+related: [$obj, $bag]
+init:
+- place: {obj: $obj, 'on': counter}
+- place: {obj: $bag, 'on': counter, state: opened}
+- robot_pose:
+    near: $obj
+    dist: [0.4, 0.6]
+steps:
+- id: grasp
+  atom: GRASP.OPEN
+  with: {obj: $obj}
+  keep_until: bag_it
+  keep:
+    holding: {obj: $obj}
+- id: turn
+  atom: DEX.REORIENT
+  with: {obj: $obj, target: label_to_camera}
+  optional: true
+- id: scan
+  atom: DEX.SCAN
+  with: {obj: $obj, scanner: $scanner}
+- id: bag_it
+  atom: PLACE.IN
+  with: {obj: $obj, container: $bag}
+goal:
+  all:
+  - scanned: {obj: $obj, times: 1}
+  - not:
+      scanned_other: {than: $obj}
+  - step_ok: {id: bag_it}
+t_max: 60
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['扫一下{obj}，装进袋子']
+body:
+  embodiments: [wheeled, biped]

@@ -1,0 +1,68 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.VERIFY 规格卡转写。
+id: PER.VERIFY
+version: "0.1.0"
+category: PER
+name_zh: 成功自检
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [STT, PER], secondary: []}
+
+# 【参数】刚执行的子目标，如“商品已在篮内”“门已关好”
+params:
+  subgoal:
+    type: enum
+    values: [item_in_basket, door_closed, item_on_shelf]
+
+# 【前置条件】刚执行完一个动作类原子操作（运行器从该操作结束时的快照开始本回合）
+init: []
+
+# 【成功判据】自检结论与仿真真值一致；分别统计假阳性（以为成功）和假阴性
+# 真值 truth.subgoal_done 由刚执行的原子操作判定器给出；模型提交 answers.verified（true / false）。
+success:
+  answer_eq: {key: verified, truth: subgoal_done}
+
+t_max: 5
+t_hold: 0
+
+fail_fast:
+  wrong_verdict:
+    all:
+      - answered: {key: verified}
+      - not: {answer_eq: {key: verified, truth: subgoal_done}}
+
+violations: []
+
+# 【失败模式】忽略失败继续执行（假阳性）、对成功过度重试（假阴性）
+failure_tags:
+  false_positive:
+    desc: 假阳性：子目标没完成却以为成功（会忽略失败继续执行）
+    when:
+      all:
+        - truth_is: {key: subgoal_done, value: false}
+        - answer_eq: {key: verified, value: true}
+  false_negative:
+    desc: 假阴性：子目标完成了却以为失败（会过度重试）
+    when:
+      all:
+        - truth_is: {key: subgoal_done, value: true}
+        - answer_eq: {key: verified, value: false}
+  no_answer:
+    desc: 时限内没有给出自检结论
+    when: {not: {answered: {key: verified}}}
+    applies_to: [timeout]
+
+# 【难度轴】失败的明显程度（掉地 vs 斜在篮边）；是否可以换视角
+difficulty:
+  failure_salience: [obvious, subtle, very_subtle]
+  can_change_view: [true, true, false]
+  success_ratio: [0.5, 0.5, 0.5]
+
+instructions:
+  - 刚才那一步做成了吗？
+  - 检查一下刚才是否成功
+  - 确认一下上一步的结果
+
+body:
+  embodiments: [wheeled, biped]
+
+notes: success_ratio 指本档样本中子目标真成功的比例，保证假阳性、假阴性两类都有样本。

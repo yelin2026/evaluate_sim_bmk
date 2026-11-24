@@ -1,0 +1,36 @@
+# 子任务 ST18 盘点一层货架（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：[PER.SEARCH] → PER.COUNT
+# 起始状态：站在货架前
+# 成功条件：报出数量等于真值
+id: ST18
+version: 0.1.0
+level: subtask
+name_zh: 盘点一层货架
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, ice_cream]
+  region:
+    type: object_ref
+    category: [shelf_layer, basket, chest_freezer]
+related: []
+init:
+- robot_pose:
+    near: $region
+    dist: [0.6, 1.2]
+steps:
+- id: search
+  atom: PER.SEARCH
+  with: {obj: $obj}
+  scored: false
+- id: count
+  atom: PER.COUNT
+  with: {obj: $obj, region: $region}
+goal:
+  step_ok: {id: count}
+t_max: 40
+t_hold: 0.0
+violations: [collision_scene, fallen]
+instructions: ['数一下{region}上有几个{obj}']
+body:
+  embodiments: [wheeled, biped]

@@ -1,0 +1,243 @@
+"""把 BmkJudgeHook 挂进 Genie Sim 的回合循环，不改 Genie Sim 的任何文件。
+
+Genie Sim 的钩子列表写死在 task_benchmark.get_hook_callbacks() 里。这里装一个导入钩子：
+task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbacks 包一层，在列表末尾追加我们的钩子。
+然后照常执行 app.py。
+
+由 tools/bmk_python 调用（GENIESIM_PY_CMD 指向它）：
+  bmk_python <app.py> [参数…]   → 打补丁后运行 app.py
+  bmk_python <其他>              → 原样交给 python3.12（Genie Sim 的子进程也会继承 GENIESIM_PY_CMD）
+
+环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
+BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）。
+"""
+import importlib.abc
+import importlib.machinery
+import os
+import runpy
+import sys
+
+TARGET = "geniesim_benchmark.benchmark.task_benchmark"
+BMK_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _patch(mod):
+    from bmk.adapters.geniesim_hook import BmkJudgeHook
+
+    orig = mod.get_hook_callbacks
+    active = []
+
+    def get_hook_callbacks(policy):
+        starts, steps, ends, datas = orig(policy)
+        hk = BmkJudgeHook()
+        active.append(hk)
+        return (starts + [hk.start_callback], steps + [hk.step_callback],
+                ends + [hk.end_callback], datas + [hk.gather_results])
+
+    mod.get_hook_callbacks = get_hook_callbacks
+
+    # Genie Sim 回合抛异常时会跳过 end_callbacks（例如 IK 不收敛）。兜底：仍写出判定记录。
+    orig_episode = mod.TaskBenchmark.evaluate_episode
+
+    def evaluate_episode(self, *args, **kwargs):
+        try:
+            return orig_episode(self, *args, **kwargs)
+        except BaseException as e:
+            for hk in active:
+                try:
+                    hk.end_callback(self.env, None, reason=f"{type(e).__name__}: {e}")
+                except Exception as e2:
+                    print(f"[bmk] 兜底写结果失败：{e2}", flush=True)
+            raise
+        finally:
+            active.clear()
+
+    mod.TaskBenchmark.evaluate_episode = evaluate_episode
+    print(f"[bmk] 已挂载评测钩子到 {TARGET}", flush=True)
+    _workaround_trash_pickup()
+    if os.environ.get("BMK_STEPOUT_SCALE"):
+        _scale_limits(float(os.environ["BMK_STEPOUT_SCALE"]))
+    if os.environ.get("BMK_SOFT_IK"):
+        _soft_ik(os.environ["BMK_SOFT_IK"])
+    if os.environ.get("BMK_SETTLE_TIMEOUT"):
+        _settle_timeout(float(os.environ["BMK_SETTLE_TIMEOUT"]))
+
+
+def _workaround_trash_pickup():
+    """Genie Sim v3.6 自身的 bug（2026-11-23 查明）：g2crsb90d_wbc_pick_up_trash 的 10 个实例，抓起检查都写成
+    left_gripper / right_gripper，而它的 configure_wbc_trash_pickup 要求 any_gripper，于是每个回合开场就抛
+    PolicyBudgetError 退出。这里只在抛这个错时跳过“接近途中观察抓取”的策略预算观察器，回合照常进行：
+    Genie Sim 的检查树（靠近、抓起……）不受影响，我们的判定也不受影响，只是 Genie Sim 自己的策略预算附加分少了这部分观察。"""
+    try:
+        from geniesim_benchmark.plugins.ader.action import wbc_trash_pickup as wtp
+    except Exception as e:      # 别的 Genie Sim 版本没有这个模块：什么都不做
+        print(f"[bmk] 跳过 pick_up_trash 补丁：{type(e).__name__}", flush=True)
+        return
+    orig = wtp.configure_wbc_trash_pickup
+
+    def configure_wbc_trash_pickup(action):
+        try:
+            return orig(action)
+        except wtp.PolicyBudgetError as e:
+            print(f"[bmk] Genie Sim 任务配置与校验不一致，跳过策略预算观察器继续回合：{e}", flush=True)
+            return []
+    wtp.configure_wbc_trash_pickup = configure_wbc_trash_pickup
+
+
+def _scale_limits(k):
+    """长程任务用（BMK_STEPOUT_SCALE=<倍数>）：Genie Sim 每个任务在 problems.json 里给每段写死了 StepOut（控制步数，
+    常见 300–600，约 40–50 s 就截断）和部分任务的 TimeOut（秒）。这里在构造时把两者都乘以 k，不改任务文件；
+    检查树、成功判据和我们的判定不受影响，只是“超时算失败”的上限变宽。不设时行为不变。"""
+    from geniesim_benchmark.plugins.ader.action import common_actions as ca
+
+    if k <= 0:
+        raise ValueError(f"BMK_STEPOUT_SCALE 要是正数：{k}")
+    so, to = ca.StepOut.__init__, ca.TimeOut.__init__
+
+    def step_out_init(self, env, max_step):
+        so(self, env, int(round(max_step * k)))
+
+    def time_out_init(self, env, time_out):
+        to(self, env, float(time_out) * k)
+
+    ca.StepOut.__init__, ca.TimeOut.__init__ = step_out_init, time_out_init
+    print(f"[bmk] StepOut / TimeOut 上限放宽为原来的 {k:g} 倍", flush=True)
+
+
+def failed_side(msg):
+    """Hard IK 的报错里写了是哪只手："Hard IK did not converge for right in arm_base_link: …"。"""
+    for side in ("left", "right"):
+        if f"for {side}" in msg:
+            return side
+    return None
+
+
+def current_pose_chunk(solver, joints, side, frame, arm_base_transform, horizon):
+    """这只手当前关节角的末端位姿（正解），换到动作用的坐标系，xyz + 四元数 xyzw，重复 horizon 步。"""
+    import numpy as np
+    from scipy.spatial.transform import Rotation as R
+
+    e = np.asarray(solver.compute_eef(list(np.asarray(joints, dtype=float)[: 2 * solver.arm_dof]))[side], dtype=float)
+    p, rot = e[:3], R.from_quat([e[4], e[5], e[6], e[3]])          # compute_eef：arm_base_link 系，四元数 wxyz
+    if frame == "base_link" and getattr(solver, "frame", "arm_base_link") == "arm_base_link" and arm_base_transform is not None:
+        T = np.asarray(arm_base_transform, dtype=float)
+        p, rot = T[:3, :3] @ p + T[:3, 3], R.from_matrix(T[:3, :3]) * rot
+    return [list(p) + list(rot.as_quat())] * horizon
+
+
+def soft_ik_wrapper(orig, err_type, record):
+    """逆解不收敛时：先只让解不出的那只手保持当前关节角、另一只手照常解；两只都解不出才整段保持不动。
+
+    2026-11-24 实测（return_juice，Opus Agent）：闲着的左手“保持”指令（当前位置 + 开局姿态）在机身后仰 / 转腰后
+    差 0.6–5 mm 解不出，原来整段双臂都保持不动，右手的 pick / move_ee 一直动不了，Agent 连续 9 个技能被判“够不着”。"""
+    import numpy as np
+
+    def eef_poses_to_joints(solver, left, right, joints, frame, arm_base_transform=None):
+        try:
+            return orig(solver, left, right, joints, frame, arm_base_transform)
+        except err_type as e:
+            record({"error": str(e)[:300]})
+            n = 2 * solver.arm_dof
+            hold_all = np.tile(np.asarray(joints, dtype=float)[:n], (len(left), 1))
+            side = failed_side(str(e))
+            if side is None:
+                return hold_all
+            try:
+                hold = current_pose_chunk(solver, joints, side, frame, arm_base_transform, len(left))
+                l, r = (hold, right) if side == "left" else (left, hold)
+                out = np.array(orig(solver, l, r, joints, frame, arm_base_transform), dtype=float)
+            except err_type as e2:
+                record({"error": str(e2)[:300], "fallback": "both_hold"})
+                return hold_all
+            except Exception as e2:      # 正解 / 换坐标系出错：退回整段保持
+                record({"error": f"{type(e2).__name__}: {e2}"[:300], "fallback": "both_hold"})
+                return hold_all
+            k = 0 if side == "left" else solver.arm_dof
+            out[:, k:k + solver.arm_dof] = np.asarray(joints, dtype=float)[k:k + solver.arm_dof]   # 解不出的手：严格保持当前关节角
+            record({"fallback": f"{side}_hold", "other_arm": "solved"})
+            return out
+
+    return eef_poses_to_joints
+
+
+def _settle_timeout(sec):
+    """Agent 评测用（BMK_SETTLE_TIMEOUT=<仿真秒>）：Genie Sim 每次观测前等机器人落稳，上限读环境自己的 cfg
+    （infer_settle_timeout；WBC 任务缺省 2.0），命令行的 --benchmark.infer_settle_timeout 传不进这两条等待。
+    2026-11-24 实测 G2 · 90d 的 return_juice：Agent 干活时机器人几乎从不落稳（顶着收银台、底盘被推），
+    每次请求白等 2 仿真秒 ≈ 4–6 s 墙钟，40 分钟超时被杀。这里在等待前把上限改成 sec。不设时行为不变。"""
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    for name in ("_wait_robot_settled", "_wait_arm_settled"):
+        orig = getattr(pi_env.PiEnv, name, None)
+        if orig is None:
+            continue
+
+        def wrapped(self, *args, _orig=orig, **kw):
+            try:
+                self.cfg["infer_settle_timeout"] = sec
+            except TypeError:      # cfg 不是可写的映射：保持原行为
+                pass
+            return _orig(self, *args, **kw)
+        setattr(pi_env.PiEnv, name, wrapped)
+    print(f"[bmk] 观测前等落稳的上限改为 {sec:g} 仿真秒", flush=True)
+
+
+def _soft_ik(events_path):
+    """Agent 评测用（BMK_SOFT_IK=<事件文件>）：末端位姿的逆解不收敛时，Genie Sim 默认终止整个回合；
+    这里改成解不出的那只手保持当前关节角（另一只手照常，见 soft_ik_wrapper），并往事件文件追加一行，
+    让 Agent 知道哪只手的目标够不着、换个做法。不设时行为不变。"""
+    import json
+    import time
+
+    from geniesim_benchmark.utils import eef_control
+    from geniesim_benchmark.utils.hard_ik import IKConvergenceError
+
+    orig = eef_control.eef_poses_to_joints
+
+    def record(d):
+        with open(events_path, "a") as f:
+            f.write(json.dumps({"wall": time.time(), **d}) + "\n")
+
+    # 原函数留一份：钩子的可达性信号（geniesim_reach.py）要用会抛 IKConvergenceError 的原版，
+    # 否则它的试探逆解会被记成被测模型的逆解失败（Agent 误判技能够不着而中止），可达性也永远判“够得着”
+    eef_control._bmk_strict_eef_poses_to_joints = orig
+    eef_control.eef_poses_to_joints = soft_ik_wrapper(orig, IKConvergenceError, record)
+    print(f"[bmk] 逆解不收敛改为解不出的那只手保持不动（另一只手照常），记录到 {events_path}", flush=True)
+
+
+class _Loader(importlib.abc.Loader):
+    def __init__(self, inner):
+        self.inner = inner
+
+    def create_module(self, spec):
+        return self.inner.create_module(spec)
+
+    def exec_module(self, module):
+        self.inner.exec_module(module)
+        _patch(module)
+
+
+class _Finder(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name != TARGET:
+            return None
+        sys.meta_path.remove(self)
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        sys.meta_path.insert(0, self)
+        if spec is not None:
+            spec.loader = _Loader(spec.loader)
+        return spec
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or not args[0].endswith(os.path.join("app", "app.py")):
+        os.execv(sys.executable, [sys.executable] + args)
+    sys.path.insert(0, BMK_ROOT)
+    sys.meta_path.insert(0, _Finder())
+    sys.argv = args
+    runpy.run_path(args[0], run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

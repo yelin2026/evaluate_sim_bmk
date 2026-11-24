@@ -1,0 +1,45 @@
+# 任务 T02 放置、整理商品（理货）（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST01 → ST03
+# 考察能力：PER,SPA,DEX,REP,STT
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T02
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 放置、整理商品（理货）
+capabilities: [PER, SPA, DEX, REP, STT]
+params:
+  area:
+    type: object_ref
+    category: [freezer_area, shelf, microwave, checkout, fridge]
+  layer:
+    type: object_ref
+    category: [shelf_layer]
+  items:
+    type: object_list
+    category: [beverage_bottle, snack_box, sauce_bottle]
+    count: 2
+  slots:
+    type: object_list
+    category: [shelf_slot]
+    count: 2
+related: [$layer]
+init:
+- robot_pose:
+    near: $layer
+    dist: [3.0, 6.0]
+steps:
+- id: go
+  sub: ST01
+  with: {area: $area, target: $layer, hand: right}
+- id: tidy
+  sub: ST03
+  with: {items: $items, slots: $slots, layer: $layer}
+goal:
+  step_ok: {id: tidy.goal}
+t_max: 240
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: ['去把{layer}理一下，正面朝外排整齐']
+body:
+  embodiments: [wheeled, biped]

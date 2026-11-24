@@ -1,0 +1,45 @@
+# 子任务 ST27 擦干净一块台面（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：PER.STATE → GRASP.OPEN → DEX.WIPE → PER.VERIFY
+# 起始状态：台面有污渍，抹布在旁
+# 成功条件：污渍覆盖率 < 10%，台面商品未被碰倒
+id: ST27
+version: 0.1.0
+level: subtask
+name_zh: 擦干净一块台面
+params:
+  tool:
+    type: object_ref
+    category: [cloth, tissue]
+  surface:
+    type: object_ref
+    category: [counter, shelf_layer]
+related: [$tool]
+init:
+- place: {obj: $tool, 'on': counter}
+- place: {obj: stain, in: $surface.spill}
+- robot_pose:
+    near: $surface
+    dist: [0.4, 0.6]
+steps:
+- id: grasp
+  atom: GRASP.OPEN
+  with: {obj: $tool}
+  keep_until: wipe
+  keep:
+    holding: {obj: $tool}
+- id: wipe
+  atom: DEX.WIPE
+  with: {tool: $tool, surface: $surface}
+goal:
+  step_ok: {id: wipe}
+t_max: 70
+t_hold: 2.0
+violations:
+- knock_over
+- push
+- collision_scene
+- fallen
+- force_limit: {obj: $tool, max_n: 20}
+instructions: ['用抹布把{surface}擦干净']
+body:
+  embodiments: [wheeled, biped]

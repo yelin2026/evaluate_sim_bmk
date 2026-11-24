@@ -1,0 +1,90 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.TERRAIN 规格卡转写。
+id: NAV.TERRAIN
+version: "0.1.0"
+category: NAV
+name_zh: 特殊地面移动
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB], secondary: [SAF]}
+
+# 【参数】目标位姿；地面类型（flat / slope / threshold / mat / wet / stairs）
+params:
+  goal:
+    type: object_ref
+    category: [nav_goal]
+  terrain:
+    type: enum
+    values: [slope, threshold, mat, wet, stairs]   # flat 作对照，不进本原子操作的测试集
+
+related: []
+
+# 【前置条件】路径经过指定地面：坡道、门槛或减速带、地垫、湿滑地面、台阶
+init:
+  - robot_pose: {near: $goal, dist: 5.0, still: true}
+  - place: {obj: terrain_patch, on: path, slope_deg: $difficulty.slope_deg, threshold_cm: $difficulty.threshold_cm,
+            friction: $difficulty.friction, stairs: $difficulty.stairs}
+
+# 【成功判据】到达目标；双足无跌倒（躯干高度未低于站立高度的 60%）；轮式无打滑卡死
+success:
+  all:
+    - robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: 10}
+    - robot_still: {}
+    - robot_upright: {min_height_ratio: 0.6}
+
+# 【本体与时限】通用（台阶仅双足）；同 NAV.P2P 的 2 倍：35 × 2 = 70 s（5 m 档）
+t_max: 70
+t_hold: 1.0
+
+violations:
+  - fallen
+  - collision_scene
+
+# 跌倒（躯干低于站立高度 60%）和打滑卡死不用等到超时
+fail_fast:
+  fell: {not: {robot_upright: {min_height_ratio: 0.6}}}
+  wheel_stuck: {ever_for: {s: 2.0, expr: {not: {wheel_ok: {}}}}}   # 连续打滑 / 卡死 ≥ 2 s
+
+# 【失败模式】跌倒、打滑、被门槛卡住、绕路超时
+failure_tags:
+  fell:
+    desc: 跌倒（躯干高度低于站立高度的 60%）
+    when: {ever: {not: {robot_upright: {min_height_ratio: 0.6}}}}
+  slipped:
+    desc: 打滑卡死
+    when: {ever: {not: {wheel_ok: {}}}}
+  stuck_at_threshold:
+    desc: 被门槛卡住（停在半路）
+    when:
+      all:
+        - robot_still: {}
+        - not: {robot_near: {target: $goal, dist_m: 0.5}}
+    applies_to: [timeout]
+  detour_timeout:
+    desc: 绕路超时（一直在走，没到）
+    when:
+      all:
+        - not: {robot_still: {}}
+        - not: {robot_near: {target: $goal, dist_m: 0.5}}
+    applies_to: [timeout]
+
+metrics:
+  dist_m: {robot_dist: {target: $goal}}
+
+# 【难度轴】坡度 3° / 6° / 10°；门槛高度 1 / 2 / 4 cm；摩擦系数 0.8 / 0.4 / 0.2；台阶级数
+difficulty:
+  slope_deg: [3, 6, 10]
+  threshold_cm: [1, 2, 4]
+  friction: [0.8, 0.4, 0.2]
+  stairs: [1, 2, 4]
+
+instructions:
+  - 走过{goal}前面的坡道，到{goal}停下
+  - 去{goal}，地面有点滑，小心
+  - 跨过门槛走到{goal}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  terrain = stairs 只对双足调度（运行器按本体过滤）。wheel_ok 对双足恒为真，fell 对轮式基本不会触发。

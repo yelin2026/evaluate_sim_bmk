@@ -1,0 +1,88 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.CARRY 规格卡转写。
+id: NAV.CARRY
+version: "0.1.0"
+category: NAV
+name_zh: 带载移动
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB], secondary: [SAF, PHY]}
+
+# 【参数】目标位姿；携带方式（手持 / 提篮 / 提袋 / 双手抱）
+params:
+  goal:
+    type: object_ref
+    category: [nav_goal]
+  obj:
+    type: object_ref
+    category: [beverage_bottle, basket, bag, carton]
+  mode:
+    type: enum
+    values: [hand, basket, bag, bimanual]
+
+related: [$obj]   # 被携带物本身；篮里的商品不算 related，撒出来会被 knock_over 抓到
+
+# 【前置条件】机器人已持有物体（holding = true）
+init:
+  - holding: {hand: right, obj: $obj}
+  - robot_pose: {near: $goal, dist: 5.0, still: true}
+
+# 【成功判据】到达目标；全程 holding 保持为真；容器内物品无掉出；开口容器倾角 < 30°
+# “全程 holding”和“倾角”用 fail_fast 判：一旦脱手或倾斜超限立即失败。
+# 提篮 / 提袋时夹爪接触的是提手部位，所以“持有”用“没有松开该物体的任何部位”（not released）表达。
+success:
+  all:
+    - robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: 10}
+    - robot_still: {}
+    - not: {released: {obj: $obj}}
+
+# 【本体与时限】通用；同 NAV.P2P 的 1.5 倍：35 × 1.5 ≈ 52 s，取 50 s（5 m 档）
+t_max: 50
+t_hold: 1.0
+
+violations:
+  - knock_over       # 篮中商品撒出（比初始高度下降 > 5 cm）
+  - drop_outside     # 被携带物掉到地上
+  - fallen           # 双足因重心变化跌倒
+  - collision_scene
+
+fail_fast:
+  lost_grip: {released: {obj: $obj}}
+  container_tilted:
+    all:
+      - any:
+          - param_is: {name: mode, value: basket}
+          - param_is: {name: mode, value: bag}
+      - tilted: {obj: $obj, min_deg: 30}
+
+# 【失败模式】物体掉落、篮中商品撒出、双足因重心变化跌倒
+failure_tags:
+  dropped:
+    desc: 物体掉落（中途脱手）
+    when: {released: {obj: $obj}}
+  spilled:
+    desc: 篮中商品撒出
+    when: {event: {type: knock_over}}
+  fell:
+    desc: 双足因重心变化跌倒
+    when: {event: {type: fallen}}
+
+metrics:
+  dist_m: {robot_dist: {target: $goal}}
+
+# 【难度轴】载荷 0.5 / 2 / 5 kg；物体尺寸；是否叠加避障或地形
+difficulty:
+  load_kg: [0.5, 2, 5]
+  size: [small, medium, large]
+  combined_with: [none, avoid, terrain]
+
+instructions:
+  - 拿着{obj}走到{goal}
+  - 把{obj}带到{goal}
+  - 提着{obj}去{goal}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  mode = bimanual（双手抱）需双臂，由运行器按本体过滤。

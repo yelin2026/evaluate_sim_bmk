@@ -1,0 +1,54 @@
+# 任务 T15 夹取熟食并封盖（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST23 → ST24
+# 考察能力：TOOL,DEX,PHY,PLN
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T15
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 夹取熟食并封盖
+capabilities: [TOOL, DEX, PHY, PLN]
+params:
+  stack:
+    type: object_ref
+    category: [cup_stack]
+  cup:
+    type: object_ref
+    category: [paper_cup]
+  surface:
+    type: object_ref
+    category: [counter]
+  tool:
+    type: object_ref
+    category: [tongs, ladle, skimmer]
+  food:
+    type: object_ref
+    category: [bun_group, oden_group, candy_group]
+  lid:
+    type: object_ref
+    category: [cup_lid]
+related: [$cup, $tool, $stack, $lid]
+init:
+- robot_pose:
+    near: $stack
+    dist: [0.4, 0.8]
+steps:
+- id: serve
+  sub: ST23
+  with: {stack: $stack, cup: $cup, surface: $surface, tool: $tool, food: $food}
+  keep_until: end
+- id: cap
+  sub: ST24
+  with: {lid: $lid, cup: $cup}
+goal:
+  all:
+  - step_ok: {id: serve.goal}
+  - step_ok: {id: cap.goal}
+t_max: 240
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+difficulty:
+  count: [1, 2, 3]
+instructions: ['夹{count}个丸子装杯，盖好盖子']
+body:
+  embodiments: [wheeled, biped]

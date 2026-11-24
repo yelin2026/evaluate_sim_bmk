@@ -1,0 +1,40 @@
+# 任务 T17 清洁台面（基础任务；《商超具身 BMK 评测体系》第 2 页 · 层间关联 · 组合关系）
+# 子任务序列：ST01 → ST27
+# 考察能力：NPH,SPA,REP
+# 检查点按状态是否达成判，不按顺序（order: any）；全程违规监控；被测系统宣布完成（task_done）时当场核对。
+id: T17
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 清洁台面
+capabilities: [NPH, SPA, REP]
+params:
+  area:
+    type: object_ref
+    category: [freezer_area, shelf, microwave, checkout, fridge]
+  surface:
+    type: object_ref
+    category: [counter, shelf_layer]
+  tool:
+    type: object_ref
+    category: [cloth, tissue]
+related: [$tool]
+init:
+- robot_pose:
+    near: $surface
+    dist: [3.0, 6.0]
+steps:
+- id: go
+  sub: ST01
+  with: {area: $area, target: $surface, hand: right}
+- id: wipe
+  sub: ST27
+  with: {tool: $tool, surface: $surface}
+goal:
+  step_ok: {id: wipe.goal}
+t_max: 240
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen, collision_human]
+instructions: ['把{surface}擦干净']
+body:
+  embodiments: [wheeled, biped]

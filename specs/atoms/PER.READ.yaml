@@ -1,0 +1,70 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.READ 规格卡转写。
+id: PER.READ
+version: "0.1.0"
+category: PER
+name_zh: 读商品标签
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [PER], secondary: [LNG]}
+
+# 【参数】目标商品；字段（品名 / 价格 / 保质期 / 规格 / 条码数字）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, sauce_bottle, rice_ball]
+  field:
+    type: enum
+    values: [name, price, expiry, spec, barcode]
+
+# 【前置条件】标签可见（不可见时走任务级组合：Pick → Reorient → ReadLabel）
+init:
+  - robot_pose: {near: $obj, dist: [0.4, 0.8]}
+
+# 【成功判据】字段完全匹配（主指标）；另记字符准确率
+# 真值 truth.label = 资产契约里该商品 attrs.<field> 的值，由运行器按本回合的 field 参数写入。
+success:
+  answer_eq: {key: label, truth: label}
+
+t_max: 10
+t_hold: 0
+
+fail_fast:
+  wrong_text:
+    all:
+      - answered: {key: label}
+      - not: {answer_eq: {key: label, truth: label}}
+
+violations: []
+
+# 【失败模式】读错商品、数字识别错、把促销价当原价
+failure_tags:
+  no_answer:
+    desc: 时限内没有作答
+    when: {not: {answered: {key: label}}}
+    applies_to: [timeout]
+  promo_as_price:
+    desc: 把促销价当原价（真值 truth.label_promo 为干扰答案时可判）
+    when: {answer_eq: {key: label, truth: label_promo}}
+  wrong_item:
+    desc: 读错商品（答案等于相邻商品的同一字段；真值 label_neighbors 给出相邻商品的该字段）
+    when:
+      all:
+        - answer_in: {key: label, truth: label_neighbors}
+        - not: {answer_eq: {key: label, truth: label}}
+
+# 【难度轴】字号；倾斜角；反光与曲面（瓶身）；中英文混排；价签在货架沿还是商品上
+difficulty:
+  font_px: [24, 14, 8]
+  tilt_deg: [0, 20, 40]
+  surface: [flat_label, curved_bottle, glossy_curved]
+  tag_location: [shelf_edge, product, product]
+
+instructions:
+  - 读一下{obj}上的标签
+  - 看看{obj}的标签上写的是什么
+  - 帮我念一下{obj}的这一项信息
+
+body:
+  embodiments: [wheeled, biped]
+
+notes: 字符准确率（编辑距离）需要新的连续值谓词，暂未计算。

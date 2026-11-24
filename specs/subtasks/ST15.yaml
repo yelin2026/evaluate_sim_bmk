@@ -1,0 +1,41 @@
+# 子任务 ST15 打开微波炉门（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：ART.BUTTON / GRASP.HANDLE → ART.HINGE.OPEN
+# 起始状态：站在微波炉前；可能单手持物
+# 成功条件：微波炉门开度 ≥ 80°
+id: ST15
+version: 0.1.0
+level: subtask
+name_zh: 打开微波炉门
+params:
+  mw:
+    type: object_ref
+    category: [microwave]
+related: [$mw]
+init:
+- joint_state: {target: $mw.door, value: closed}
+- robot_pose:
+    near: $mw
+    dist: [0.4, 0.6]
+steps:
+- id: button
+  atom: ART.BUTTON
+  with: {device: $mw, button: door_open}
+  optional: true
+- id: grip
+  expr:
+    holding: {obj: $mw.handle}
+  hold_s: 0.3
+  optional: true
+- id: open
+  expr:
+    joint_ge: {joint: $mw.door, deg: 80}
+  hold_s: 1.0
+  note: 两种开法（按开门键 / 拉把手）都只看结果：门开到 80° 以上
+goal:
+  step_ok: {id: open}
+t_max: 30
+t_hold: 1.0
+violations: [knock_over, collision_scene, fallen]
+instructions: [打开微波炉门]
+body:
+  embodiments: [wheeled, biped]

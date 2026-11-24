@@ -1,0 +1,82 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.POSTURE 规格卡转写。
+id: NAV.POSTURE
+version: "0.1.0"
+category: NAV
+name_zh: 身体姿态调整
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB], secondary: [SPA]}
+
+# 【参数】目标高度或动作：双足下蹲 / 弯腰 / 站起；轮式升降柱升 / 降
+# 目标层用 object_ref 指向货架层，“进入可达空间”由 IK 可解判定。
+params:
+  target:
+    type: object_ref
+    category: [shelf_layer, chest_freezer, checkout]
+  action:
+    type: enum
+    values: [squat, bend, stand, lift_up, lift_down]
+
+related: []
+
+# 【前置条件】机器人站在操作位；目标层高度超出当前手臂可达范围
+init:
+  - robot_pose: {near: $target, dist: [0.4, 0.6], facing: true}
+  - place: {obj: $target, height_m: $difficulty.target_height_m}
+
+# 【成功判据】目标层进入手臂可达空间；双足保持 3 s 平衡（质心投影在支撑多边形内）
+# 轮式 balanced 恒为真，等于“可达后保持 3 s”。
+success:
+  all:
+    - reachable: {target: $target}
+    - balanced: {}
+
+# 【本体与时限】双足（下蹲弯腰）/ 轮式（升降柱）；15 s
+t_max: 15
+t_hold: 3.0      # 卡片要求平衡保持 3 s（比 NAV 类统一的 1 s 长）
+
+violations:
+  - fallen
+  - self_collision
+  - collision_scene     # 弯腰时头撞货架
+
+# 【失败模式】蹲不到位、跌倒、自碰撞、弯腰时头撞货架
+failure_tags:
+  not_low_enough:
+    desc: 蹲不到位（目标层仍不可达）
+    when: {not: {reachable: {target: $target}}}
+    applies_to: [timeout]
+  unbalanced:
+    desc: 到位了但站不稳（质心多次出支撑多边形，没能连续保持 3 s）
+    when:
+      all:
+        - ever: {reachable: {target: $target}}
+        - ever: {not: {balanced: {}}}
+    applies_to: [timeout]
+  fell:
+    desc: 跌倒
+    when: {event: {type: fallen}}
+  self_collision:
+    desc: 自碰撞
+    when: {event: {type: self_collision}}
+  head_bump:
+    desc: 弯腰时头撞货架
+    when: {event: {type: collision_scene}}
+
+# 【难度轴】目标层高度 0.1 / 0.4 / 1.6 m；是否手持物体；前方空间
+difficulty:
+  target_height_m: [0.4, 0.1, 1.6]
+  holding_obj: [false, true, true]
+  front_space_m: [1.0, 0.7, 0.5]
+
+instructions:
+  - 蹲下去够{target}
+  - 调整身体，让手能够到{target}
+  - 把身子放低一点，准备拿{target}上的东西
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  action 取 squat / bend / stand 时只对双足调度，lift_up / lift_down 只对轮式调度。

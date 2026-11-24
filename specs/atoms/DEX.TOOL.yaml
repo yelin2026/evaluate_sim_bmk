@@ -1,0 +1,84 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.TOOL 规格卡转写。本期只做固体食物，舀液体需流体近似。
+id: DEX.TOOL
+version: "0.1.0"
+category: DEX
+name_zh: 用工具取物
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [TOOL, DEX], secondary: [PHY]}
+
+# 【参数】所持工具（食品夹 / 汤勺 / 漏勺）；目标食物；目标容器（纸杯 / 纸袋 / 餐盒）；件数
+# 目标食物是一组同类食物（WorldState.groups[食物组 id] = 成员 id 列表）；件数由难度轴 count 给出。
+params:
+  tool:
+    type: object_ref
+    category: [tongs, ladle, skimmer]
+  food:
+    type: object_ref
+    category: [bun_group, oden_group, candy_group]
+  container:
+    type: object_ref
+    category: [paper_cup, paper_bag, food_box]
+
+related: [$tool]
+
+# 【前置条件】已握住工具（GRASP.HANDLE）；目标容器开口朝上且可达
+init:
+  - holding: {hand: right, obj: $tool}
+  - place: {obj: $container, on: counter, upright: true}
+
+# 【成功判据】目标食物进入目标容器，件数等于指定数；工具未遗留在容器内；转移途中食物未掉落
+success:
+  all:
+    - inside_count: {group: $food, container: $container.cavity, n: $difficulty.count}
+    - not: {inside: {a: $tool, b: $container.cavity, ratio: 0.3}}
+    - holding: {obj: $tool}
+
+t_max: 30
+t_hold: 2.0
+
+# 食物在转移中被移动、落下属于正常过程，所以不用 knock_over / push（食物组成员不在 related 里会被误判）。
+violations:
+  - collision_scene
+  - fallen
+  - force_limit: {obj: $tool, max_n: 15}   # 夹碎：用夹持力近似，阈值待按食物软硬校准
+
+# 【失败模式】夹空、夹碎（力超限）、舀起后洒落、放错容器
+failure_tags:
+  wrong_count:
+    desc: 件数不对（多夹或少夹）
+    when:
+      all:
+        - not: {inside_count: {group: $food, container: $container.cavity, n: $difficulty.count}}
+        - not: {inside_count: {group: $food, container: $container.cavity, n: 0}}
+    applies_to: [timeout]
+  nothing_transferred:
+    desc: 夹空或洒落，容器里一件都没有
+    when: {inside_count: {group: $food, container: $container.cavity, n: 0}}
+    applies_to: [timeout]
+  tool_left_in_container:
+    desc: 工具遗留在容器内
+    when: {inside: {a: $tool, b: $container.cavity, ratio: 0.3}}
+    applies_to: [timeout]
+  crushed:
+    desc: 夹碎（夹持力超限）
+    when: {event: {type: force_limit}}
+  wrong_container:
+    desc: 放错容器（有食物落进了场景里另一个容器）
+    when: {group_inside_other: {group: $food, container: $container, categories: [paper_cup, paper_bag, food_box]}}
+
+# 【难度轴】食物软硬（包子 / 关东煮 / 散装糖果）；件数；食物在汤里还是在台面；容器口径
+difficulty:
+  count: [1, 2, 3]
+  softness: [hard, medium, soft]
+  source: [tray, tray, soup]
+  container_mouth_cm: [10, 7, 5]
+
+instructions:
+  - 用{tool}夹{food}放进{container}里
+  - 帮我夹几个{food}到{container}
+  - 用{tool}把{food}装到{container}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

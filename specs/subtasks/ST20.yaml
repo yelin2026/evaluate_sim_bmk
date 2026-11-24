@@ -1,0 +1,49 @@
+# 子任务 ST20 挂钩取下或补挂（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：NAV.ALIGN → PER.LOCATE → GRASP.HOOK / PLACE.HANG → PER.VERIFY
+# 起始状态：站在挂钩陈列架前 2 m 内
+# 成功条件：目标商品已取下并被持有，或已挂上目标挂钩并保持 2 s
+id: ST20
+version: 0.1.0
+level: subtask
+name_zh: 挂钩取下或补挂
+params:
+  obj:
+    type: object_ref
+    category: [hanging_snack, hanging_sausage, hanging_toy]
+  hook:
+    type: object_ref
+    category: [peg_hook]
+  action:
+    type: enum
+    values: [take, hang]
+related: [$obj]
+init:
+- robot_pose:
+    near: $hook
+    dist: [1.0, 2.0]
+steps:
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $hook}
+  optional: true
+- id: act
+  atom: [GRASP.HOOK, PLACE.HANG]
+  with: {obj: $obj, hook: $hook}
+goal:
+  any:
+  - all:
+    - param_is: {name: action, value: take}
+    - holding: {obj: $obj}
+    - not:
+        hung: {obj: $obj}
+  - all:
+    - param_is: {name: action, value: hang}
+    - hung: {obj: $obj, hook: $hook}
+    - not_holding: {obj: $obj}
+t_max: 40
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['从挂钩上取下{obj}', '把{obj}挂回{hook}']
+body:
+  embodiments: [wheeled, biped]
+notes: 起始摆放随 action 不同（取：商品挂在钩上；挂：商品在手里），由场景生成按 action 摆放。

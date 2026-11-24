@@ -1,0 +1,45 @@
+# 子任务 ST14 带物到下一个操作位（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：NAV.CARRY → NAV.ALIGN
+# 起始状态：手持商品
+# 成功条件：到达操作位，全程 holding 保持为真
+id: ST14
+version: 0.1.0
+level: subtask
+name_zh: 带物到下一个操作位
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, rice_ball, snack_box]
+  dest:
+    type: object_ref
+    category: [nav_goal]
+  target:
+    type: object_ref
+    category: [shelf_layer, microwave, checkout, fridge, chest_freezer]
+related: [$obj]
+init:
+- holding: {hand: right, obj: $obj}
+- robot_pose: {near: $dest, dist: 5.0, still: true}
+steps:
+- id: hold
+  expr:
+    holding: {obj: $obj}
+  keep_until: end
+  note: 一开始就拿着；全程不能掉
+- id: carry
+  atom: NAV.CARRY
+  with: {goal: $dest, obj: $obj, mode: hand}
+- id: align
+  atom: NAV.ALIGN
+  with: {target: $target}
+  optional: true
+goal:
+  all:
+  - step_ok: {id: carry}
+  - holding: {obj: $obj}
+t_max: 70
+t_hold: 1.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions: ['拿着{obj}走到{target}前面']
+body:
+  embodiments: [wheeled, biped]

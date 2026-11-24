@@ -1,0 +1,53 @@
+# Genie Sim 任务卡 GS01：g2op_manip_stock_and_straighten_shelf（补货理货）
+# 指令：Pick up the wei-chuan orange juice in the shopping basket and place it on the shelf with right arm,
+#       straighten the overturned wei-chuan grape juice with right arm.
+# 原子操作卡的时限是 15–20 s、从回合开始算，不适合判一个要两三分钟的完整任务；这里按任务卡判：检查点不限顺序，任务时限 300 s。
+id: GS01
+version: "0.2.0"
+level: task
+kind: basic
+name_zh: 补货理货（橙汁上架 + 扶正葡萄汁）
+capabilities: [DEX, SPA, PLN]
+ops: {items: 2, kind: 补货理货}      # 落地运营指标：一回合处理 2 件（橙汁上架、葡萄汁扶正）
+params:
+  oj: {type: object_ref, category: [beverage_bottle]}
+  gj: {type: object_ref, category: [beverage_bottle]}
+  layer: {type: object_ref, category: [shelf_layer]}
+related: [$oj, $gj]
+init: []
+steps:
+  - id: grasp_oj
+    atom: GRASP.OPEN
+    with: {obj: $oj, hand: right}
+    keep_until: place_oj
+    keep: {holding: {obj: $oj}}
+  - id: place_oj
+    atom: PLACE.ON
+    with: {obj: $oj, surface: $layer}
+    keep_until: end
+  # 上架要竖着放（2026-11-24 用户定）：PLACE.ON 本身不管朝向，GS01 参考解把开局就躺在购物篮里的橙汁横着放上货架也判了成功。
+  # 竖直用绝对朝向（瓶子上方向与世界竖直夹角 < 20°），阈值与 DEX.REORIENT 的 upright 相同。
+  - id: oj_upright
+    expr:
+      all:
+        - "on": {a: $oj, b: $layer}
+        - not_holding: {obj: $oj}      # 仿真实测：竖着拿在层板上方搬运时 on 已成立，没有这条会在放下前 17 s 就“达成”
+        - not: {tilted: {obj: $oj, min_deg: 20, absolute: true}}
+    hold_s: 2.0
+    keep_until: end
+  - id: upright_gj
+    atom: DEX.REORIENT
+    with: {obj: $gj, target: upright}
+    keep_until: end
+goal:
+  all:
+    - {step_ok: {id: place_oj}}
+    - {step_ok: {id: oj_upright}}
+    - {step_ok: {id: upright_gj}}
+t_max: 300
+t_hold: 2.0
+violations: [knock_over, push, damage, collision_scene, drop_outside, fallen]
+instructions:
+  - 把购物篮里的味全橙汁竖着放到货架上，再把倒下的味全葡萄汁扶正
+body: {embodiments: [wheeled]}
+notes: "绑定（market_00_g2_op）：oj=genie_beverage_bottle_008，gj=genie_beverage_bottle_009_06，layer=market00_shelf_012.layer_2。"

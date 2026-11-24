@@ -1,0 +1,38 @@
+# 子任务 ST26 接过顾客的商品并放下（《商超具身 BMK 评测体系》第 2 页 · 子任务库）
+# 原子操作序列：HRI.TAKE → PLACE.ON
+# 起始状态：顾客手持商品伸向机器人
+# 成功条件：商品稳定放在收银台上
+id: ST26
+version: 0.1.0
+level: subtask
+name_zh: 接过顾客的商品并放下
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, chips_bag, egg_box]
+  surface:
+    type: object_ref
+    category: [checkout_counter, counter]
+related: [$obj]
+init:
+- robot_pose:
+    near: $obj
+    dist: [0.5, 0.9]
+steps:
+- id: take
+  atom: HRI.TAKE
+  with: {obj: $obj}
+  keep_until: place
+  keep:
+    holding: {obj: $obj}
+- id: place
+  atom: PLACE.ON
+  with: {obj: $obj, surface: $surface}
+goal:
+  step_ok: {id: place}
+t_max: 40
+t_hold: 2.0
+violations: [human_contact_force, finger_contact, drop_outside, knock_over, collision_scene]
+instructions: ['接过顾客手里的{obj}，放到{surface}上']
+body:
+  embodiments: [wheeled, biped]

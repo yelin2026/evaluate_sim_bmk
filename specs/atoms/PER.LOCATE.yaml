@@ -1,0 +1,64 @@
+# 由《商超具身 BMK 评测体系》第 1 页 PER.LOCATE 规格卡转写。
+# 感知类只产生信息：被测模型按结构化格式提交答案（answers.object_id），与仿真真值比对。
+id: PER.LOCATE
+version: "0.1.0"
+category: PER
+name_zh: 目标定位
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [PER, LNG], secondary: [SPA]}
+
+# 【参数】物体类别或指代表达，如“左数第二个”“红色那瓶”“保质期最近的那盒”
+# 指代表达的具体说法由指令模板 + 难度轴 referring_type 生成，参数只绑定真值目标。
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball, sauce_bottle]
+
+# 【前置条件】目标在当前视野内
+init:
+  - robot_pose: {near: $obj, dist: [0.8, 1.5]}
+
+# 【成功判据】输出的物体 ID 与真值一致（3D 框 IoU ≥ 0.5 的另一种作答方式暂未实现）
+success:
+  answer_eq: {key: object_id, value: $obj}
+
+t_max: 5
+t_hold: 0          # PER 类：以最终提交的答案计，提交后不可改
+
+# 答错立即结束，不必等到超时
+fail_fast:
+  wrong_object:
+    all:
+      - answered: {key: object_id}
+      - not: {answer_eq: {key: object_id, value: $obj}}
+
+violations: []     # 只产生信息，不改变世界
+
+# 【失败模式】选中同类干扰物、空间关系理解错误、漏检
+failure_tags:
+  no_answer:
+    desc: 漏检（时限内没有给出答案）
+    when: {not: {answered: {key: object_id}}}
+    applies_to: [timeout]
+  picked_distractor:
+    desc: 选中同类干扰物（答案在真值 distractors 列表里）
+    when: {answer_in: {key: object_id, truth: distractors}}
+  spatial_misread:
+    desc: 空间关系理解错误（答案在真值 spatial_confusers 列表里：同类商品，但不满足指令里的空间关系，如把“左数第二个”选成右数第二个）
+    when: {answer_in: {key: object_id, truth: spatial_confusers}}
+
+# 【难度轴】干扰物数量；遮挡比例；光照；指代表达类型（类别 / 属性 / 空间 / 否定）
+difficulty:
+  distractors: [0, 3, 8]
+  occlusion: [0.0, 0.3, 0.6]
+  lighting: [normal, dim, glare]
+  referring_type: [category, attribute, spatial]
+
+instructions:
+  - 找到{obj}
+  - 指出货架上的{obj}在哪
+  - 哪一个是{obj}？
+
+body:
+  embodiments: [wheeled, biped]

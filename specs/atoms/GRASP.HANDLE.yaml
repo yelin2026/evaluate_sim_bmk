@@ -1,0 +1,81 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.HANDLE 规格卡转写。被 NAV.CART、ART.HINGE.OPEN、DEF.LIFT 复用。
+id: GRASP.HANDLE
+version: "0.1.0"
+category: GRASP
+name_zh: 握住提手或把手
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [SPA]}
+
+# 【参数】提手对象：购物篮提手、袋子提手、冰箱门把手、推车把手（提手是物体上的 handle 部位）
+params:
+  obj:
+    type: object_ref
+    category: [basket, bag, fridge, cart]
+
+related: [$obj]
+
+# 【前置条件】提手在可达空间内；手空
+init:
+  - robot_pose: {near: $obj, dist: [0.4, 0.6]}
+
+# 【成功判据】夹爪与提手接触且闭合；给提手施加 5 N 外力时不脱手
+# 5 N 外力测试由运行器在“握住”成立后施加，结果写进 WorldState.probes["handle_pull_5n"]（适配层实现）。
+# 卡片没给保持时间（GRASP 类统一的 2 s 是针对抬起），这里取 1 s：握住 1 s 且拉力测试通过。
+success:
+  all:
+    - holding: {obj: $obj.handle}
+    - probe: {name: handle_pull_5n}
+
+t_max: 10
+t_hold: 1.0
+
+violations:
+  - knock_over
+  - collision_scene
+  - fallen
+
+# 【失败模式】抓到提手外的部位、软提手滑走、握姿不利于后续发力
+failure_tags:
+  wrong_part:
+    desc: 抓到提手外的部位
+    when:
+      all:
+        - not: {released: {obj: $obj}}
+        - not: {holding: {obj: $obj.handle}}
+    applies_to: [timeout]
+  handle_slipped:
+    desc: 软提手滑走（握过提手，夹爪还闭着时丢了）
+    when:
+      all:
+        - ever: {holding: {obj: $obj.handle}}
+        - ever: {grip_lost: {}}
+        - not: {holding: {obj: $obj.handle}}
+  pull_test_failed:
+    desc: 握着但 5 N 外力测试没通过
+    when:
+      all:
+        - holding: {obj: $obj.handle}
+        - not: {probe: {name: handle_pull_5n}}
+    applies_to: [timeout]
+  bad_grasp_pose:
+    desc: 握姿不利于后续发力（握着提手的抓法不在契约 handle.grasp_types 允许的范围内；契约没写时不判）
+    when:
+      all:
+        - holding: {obj: $obj.handle}
+        - not: {grasp_ok: {obj: $obj.handle}}
+
+# 【难度轴】提手类型（硬杆 / 凹槽 / 软带）；提手朝向；是否被商品遮挡
+difficulty:
+  handle_type: [rigid_bar, recess, soft_strap]
+  handle_orientation_deg: [0, 45, 90]
+  occluded: [false, false, true]
+
+instructions:
+  - 握住{obj}的把手
+  - 抓住{obj}的提手
+  - 把手放到{obj}的把手上握紧
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

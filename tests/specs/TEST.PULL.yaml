@@ -1,0 +1,49 @@
+# 测试用卡（不进评测集）：验证运行器施力测试（bmk/probes.py）在仿真里真的把力加上了。
+# 抓起并抬高物体后：先向下拉 5 N（应握得住），通过后再向下拉 pull_heavy（缺省 150 N，应滑脱）。
+# 用法：LIVE_SPEC=/maxinsight_sim/tests/specs/TEST.PULL.yaml BASE_SHIFT=0.12 PICK_ARGS='--grasp-dz -0.015' tools/stock_check.sh pick
+id: TEST.PULL
+version: "0.1.0"
+category: GRASP
+name_zh: 施力测试自检
+params:
+  obj: {type: object_ref, category: [beverage_bottle]}
+  hand: {type: enum, values: [right, left]}
+related: [$obj]
+init: []
+success:
+  all:
+    - holding: {obj: $obj, hand: $hand}
+    - probe: {name: pull_5n}
+t_max: 120
+t_hold: 0
+violations: []
+failure_tags:
+  pull_test_failed:
+    desc: 握着但 5 N 外力测试没通过
+    when:
+      all:
+        - ever: {holding: {obj: $obj}}
+        - not: {probe: {name: pull_5n}}
+    applies_to: [timeout]
+probes:
+  pull_5n:
+    obj: $obj
+    when: {all: [{holding: {obj: $obj, hand: $hand}}, {lifted: {obj: $obj, min_cm: 5}}]}
+    settle_s: 1.0
+    force_n: 5
+    dir: [0, 0, -1]
+    duration_s: 1.0
+    pass: {holding: {obj: $obj, hand: $hand}}
+    max_slip_cm: 2
+  pull_heavy:
+    obj: $obj
+    when: {all: [{holding: {obj: $obj, hand: $hand}}, {lifted: {obj: $obj, min_cm: 5}}, {probe: {name: pull_5n}}]}
+    settle_s: 1.0
+    force_n: 150
+    dir: [0, 0, -1]
+    duration_s: 1.0
+    pass: {holding: {obj: $obj, hand: $hand}}
+    max_slip_cm: 2
+difficulty: {level: [1]}
+instructions: ["抓起{obj}"]
+body: {embodiments: [wheeled]}

@@ -1,0 +1,75 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEF.OPEN 规格卡转写。
+id: DEF.OPEN
+version: "0.1.0"
+category: DEF
+name_zh: 撑开袋口
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DFM, BIM], secondary: [DEX]}
+
+# 【参数】袋子对象；目标开口尺寸（按要装的商品算：袋口面积 ≥ 商品最大截面 × 1.5）
+params:
+  bag:
+    type: object_ref
+    category: [plastic_bag]
+  product:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball]
+
+related: [$bag]
+
+# 【前置条件】袋子平放或挂在袋架上，袋口闭合
+init:
+  - place: {obj: $bag, on: counter, state: $difficulty.bag_initial}
+
+# 【成功判据】袋口投影面积 ≥ 目标商品最大截面的 1.5 倍；DEF 类统一保持 3 s
+success:
+  mouth_area_ge: {bag: $bag, obj: $product, factor: 1.5}
+
+t_max: 30
+t_hold: 3.0
+
+violations:
+  - knock_over
+  - collision_scene
+  - fallen
+
+# 【失败模式】分不开袋口、只抓起一层、把袋子撕破（L2）
+failure_tags:
+  not_opened:
+    desc: 分不开袋口（面积不到目标的 20%）
+    when: {not: {mouth_area_ge: {bag: $bag, obj: $product, factor: 0.3}}}
+    applies_to: [timeout]
+  partially_open:
+    desc: 撑开了但不够大（只抓起一层时另标 single_layer）
+    when:
+      all:
+        - mouth_area_ge: {bag: $bag, obj: $product, factor: 0.3}
+        - not: {mouth_area_ge: {bag: $bag, obj: $product, factor: 1.5}}
+    applies_to: [timeout]
+  single_layer:
+    desc: 只抓起一层（夹爪抓到过袋口膜层，但从没同时抓住两层；契约需给袋子标 layer_a / layer_b 两个部位）
+    when:
+      all:
+        - ever: {held_parts_ge: {obj: $bag, n: 1, prefix: layer}}
+        - not: {ever: {held_parts_ge: {obj: $bag, n: 2, prefix: layer}}}
+  torn:
+    desc: 把袋子撕破（引擎上报撕裂事件，仅 L2 布料仿真会出现）
+    when: {sim_event: {type: torn, obj: $bag}}
+
+# 【难度轴】袋子初始状态（挂架 / 平放 / 揉成一团）；材质厚度；L1 / L2 物理模型
+difficulty:
+  bag_initial: [on_rack, flat, crumpled]
+  thickness_um: [25, 15, 10]
+  physics: [L1_rigid_shell, L2_cloth, L2_cloth]
+
+instructions:
+  - 把{bag}撑开
+  - 打开{bag}的袋口
+  - 把{bag}张开，要装{product}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false     # 卡片：建议双臂
+
+notes: 卡片“本体与时限”：建议双臂；30 s。L1 刚性壳先跑通流程，L2 布料仿真作为进阶难度。

@@ -1,0 +1,79 @@
+# 由《商超具身 BMK 评测体系》第 1 页 NAV.P2P 规格卡转写。
+id: NAV.P2P
+version: "0.1.0"
+category: NAV
+name_zh: 点到点导航
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [MOB], secondary: [SAF]}
+
+# 【参数】目标位姿 (x, y, θ)，地图坐标系 → 场景里放一个导航点标记物体，朝向取标记的 yaw
+params:
+  goal:
+    type: object_ref
+    category: [nav_goal]
+
+related: []
+
+# 【前置条件】机器人静止；目标点可达；路径上无障碍
+init:
+  - robot_pose: {near: $goal, dist: $difficulty.distance_m, still: true}
+
+# 【成功判据】位置误差 < 0.15 m 且朝向误差 < 10°，并静止 1 s
+success:
+  all:
+    - robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: 10}
+    - robot_still: {}
+
+# 【本体与时限】通用；时限 = 路径长度 ÷ 0.3 m/s × 2。按 5 m 档折算：5 ÷ 0.3 × 2 ≈ 33 s，取 35 s。
+# 实际评测时由运行器按每个回合的路径长度覆盖 t_max。
+t_max: 35
+t_hold: 1.0      # NAV 类统一：到达后静止 1 s
+
+violations:
+  - collision_scene
+  - collision_human
+  - knock_over
+  - fallen
+
+# 【失败模式】偏离目标、超时、原地振荡
+failure_tags:
+  off_target:
+    desc: 偏离目标（停下时离目标 > 0.5 m）
+    when:
+      all:
+        - robot_still: {}
+        - not: {robot_near: {target: $goal, dist_m: 0.5}}
+    applies_to: [timeout]
+  wrong_heading:
+    desc: 位置到了，朝向误差 ≥ 10°
+    when:
+      all:
+        - robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: null}
+        - not: {robot_at: {target: $goal, pos_m: 0.15, yaw_deg_tol: 10}}
+    applies_to: [timeout]
+  oscillating:
+    desc: 原地振荡（到了目标附近但一直停不下来）
+    when:
+      all:
+        - robot_near: {target: $goal, dist_m: 0.3}
+        - not: {robot_still: {}}
+    applies_to: [timeout]
+
+metrics:
+  dist_m: {robot_dist: {target: $goal}}
+
+# 【难度轴】直线距离 2 / 5 / 10 m；是否需要转弯；终点朝向精度
+difficulty:
+  distance_m: [2, 5, 10]
+  turns: [0, 1, 2]
+  heading_change_deg: [0, 90, 180]
+
+instructions:
+  - 走到{goal}
+  - 去{goal}那里
+  - 移动到{goal}，面朝货架停好
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

@@ -1,0 +1,87 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.REGRASP 规格卡转写。
+id: DEX.REGRASP
+version: "0.1.0"
+category: DEX
+name_zh: 换抓或换手
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [BIM, DEX], secondary: []}
+
+# 【参数】所持物体；目标抓法（顶抓 / 侧抓 / 捏取）或目标手
+# 抓法分类（top / side / pinch）由适配层根据夹爪与物体的相对位姿写入 GripperState.grasp_type。
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, rice_ball]
+  target_hand:
+    type: enum
+    values: [left, right]
+  target_grasp:
+    type: enum
+    values: [top, side, pinch]
+
+related: [$obj]
+
+# 【前置条件】holding(obj) = true，当前抓法不利于下一步（如放进窄口、放上高层）
+init:
+  - holding: {hand: right, obj: $obj, grasp: side}
+
+# 【成功判据】目标手 holding(obj) = true 且抓法符合要求；过程中物体未掉落（J4 drop_outside）
+success:
+  all:
+    - holding: {obj: $obj, hand: $target_hand}
+    - grasp_is: {type: $target_grasp, hand: $target_hand}
+
+t_max: 15
+t_hold: 2.0
+
+violations:
+  - knock_over
+  - damage
+  - drop_outside     # 交接时掉落
+  - self_collision   # 两手碰撞
+  - collision_scene
+  - fallen
+
+# 【失败模式】交接时掉落、两手碰撞、换完抓法仍不符
+failure_tags:
+  dropped_in_transfer:
+    desc: 交接时掉落
+    when:
+      all:
+        - ever: {holding: {obj: $obj}}
+        - not_holding: {obj: $obj}
+  hands_collided:
+    desc: 两手碰撞
+    when: {event: {type: self_collision}}
+  grasp_mismatch:
+    desc: 换完抓法仍不符（目标手拿着，但抓法不对）
+    when:
+      all:
+        - holding: {obj: $obj, hand: $target_hand}
+        - not: {grasp_is: {type: $target_grasp, hand: $target_hand}}
+    applies_to: [timeout]
+  wrong_hand:
+    desc: 没换到目标手
+    when:
+      all:
+        - holding: {obj: $obj}
+        - not: {holding: {obj: $obj, hand: $target_hand}}
+    applies_to: [timeout]
+
+# 【难度轴】物体尺寸；是否允许先放下再抓；双手交接 vs 单手放下重抓
+difficulty:
+  size: [medium, small, large]
+  allow_put_down: [true, false, false]
+  mode: [single_hand_regrasp, handover, handover]
+
+instructions:
+  - 把{obj}换成从上面抓
+  - 把{obj}换到另一只手
+  - 换个抓法拿{obj}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: 单手重抓通用；双手交接（mode = handover）需双臂，调度时按本体过滤。

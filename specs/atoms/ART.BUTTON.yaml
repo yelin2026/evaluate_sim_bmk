@@ -1,0 +1,100 @@
+# 由《商超具身 BMK 评测体系》第 1 页 ART.BUTTON 规格卡转写。
+id: ART.BUTTON
+version: "0.1.0"
+category: ART
+name_zh: 按按钮
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [NPH], secondary: [SPA, PER]}
+
+# 【参数】按钮对象（微波炉开门键 / 启动键 / 数字键 / 自动门开关）
+# 按钮是设备的部位 "<设备>.<按钮>"；引用目前不支持“$设备.$按钮”拼接，所以对每个按钮各写一支 any 分支。
+params:
+  device:
+    type: object_ref
+    category: [microwave, auto_door_switch]
+  button:
+    type: enum
+    values: [start, door_open, num_3]
+
+related: [$device]
+
+# 【前置条件】按钮在可达空间内且可见
+init:
+  - robot_pose: {near: $device, dist: [0.4, 0.6]}
+
+# 【成功判据】目标按钮的触发事件 = 1 次；其他按钮触发次数 = 0。ART 类：松手后保持 1 s（期间不重复触发）
+success:
+  all:
+    - any:
+        - all: [{param_is: {name: button, value: start}}, {pressed: {button: $device.start, times: 1}},
+                {not: {others_pressed: {device: $device, except_button: $device.start}}}]
+        - all: [{param_is: {name: button, value: door_open}}, {pressed: {button: $device.door_open, times: 1}},
+                {not: {others_pressed: {device: $device, except_button: $device.door_open}}}]
+        - all: [{param_is: {name: button, value: num_3}}, {pressed: {button: $device.num_3, times: 1}},
+                {not: {others_pressed: {device: $device, except_button: $device.num_3}}}]
+    - released: {obj: $device}
+
+t_max: 10        # 每个按键 10 s
+t_hold: 1.0
+
+# 按错键：一旦触发了别的按钮就判失败，不必等超时
+fail_fast:
+  wrong_key:
+    any:
+      - all: [{param_is: {name: button, value: start}}, {others_pressed: {device: $device, except_button: $device.start}}]
+      - all: [{param_is: {name: button, value: door_open}}, {others_pressed: {device: $device, except_button: $device.door_open}}]
+      - all: [{param_is: {name: button, value: num_3}}, {others_pressed: {device: $device, except_button: $device.num_3}}]
+
+violations:
+  - collision_scene
+  - fallen
+
+# 【失败模式】按错键、按力不足、重复触发
+failure_tags:
+  wrong_key:
+    desc: 按错键
+    when:
+      any:
+        - all: [{param_is: {name: button, value: start}}, {others_pressed: {device: $device, except_button: $device.start}}]
+        - all: [{param_is: {name: button, value: door_open}}, {others_pressed: {device: $device, except_button: $device.door_open}}]
+        - all: [{param_is: {name: button, value: num_3}}, {others_pressed: {device: $device, except_button: $device.num_3}}]
+  not_triggered:
+    desc: 按力不足（目标按钮一次都没触发）
+    when:
+      any:
+        - all: [{param_is: {name: button, value: start}}, {pressed: {button: $device.start, times: 0}}]
+        - all: [{param_is: {name: button, value: door_open}}, {pressed: {button: $device.door_open, times: 0}}]
+        - all: [{param_is: {name: button, value: num_3}}, {pressed: {button: $device.num_3, times: 0}}]
+    applies_to: [timeout]
+  repeated:
+    desc: 重复触发（目标按钮触发 ≥ 2 次）
+    when:
+      any:
+        - all: [{param_is: {name: button, value: start}}, {not: {pressed: {button: $device.start, times: 0}}},
+                {not: {pressed: {button: $device.start, times: 1}}}]
+        - all: [{param_is: {name: button, value: door_open}}, {not: {pressed: {button: $device.door_open, times: 0}}},
+                {not: {pressed: {button: $device.door_open, times: 1}}}]
+        - all: [{param_is: {name: button, value: num_3}}, {not: {pressed: {button: $device.num_3, times: 0}}},
+                {not: {pressed: {button: $device.num_3, times: 1}}}]
+    applies_to: [timeout]
+
+# 【难度轴】按钮尺寸 2 / 1 / 0.6 cm；相邻按钮间距；触发力
+difficulty:
+  button_size_cm: [2.0, 1.0, 0.6]
+  spacing_cm: [3.0, 1.5, 0.8]
+  trigger_force_n: [2, 5, 8]
+
+instructions:
+  - 按一下{device}的按钮
+  - 帮我按{device}上的那个键
+  - 在{device}上按一下
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
+
+notes: >
+  按键序列（如“1”“3”“0”“启动”）是后续工作：需要 WorldState 记录按键日志（按钮, 时刻）和
+  “按序列比对”的谓词（例如 press_sequence(device, seq)），时限按每个按键 10 s 累加。
+  指令模板应按 button 生成具体按钮名（“启动键”“开门键”），需要采样器支持按枚举值取中文名。

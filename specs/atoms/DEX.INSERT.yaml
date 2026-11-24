@@ -1,0 +1,114 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.INSERT 规格卡转写。本类最难，建议单独设档。
+id: DEX.INSERT
+version: "0.1.0"
+category: DEX
+name_zh: 插入（竹签插火腿肠）
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [TOOL, DEX], secondary: [BIM, SPA]}
+
+# 【参数】所持工具（竹签）；目标物体（火腿肠）；插入端（端面中心）；目标深度
+# 插入状态由适配层写入 WorldState.insertions["<竹签>|<火腿肠>"]：
+#   depth_ratio（插入深度 ÷ 火腿肠长度）、angle_deg（两轴夹角）、side_exit（侧面穿出）、attached（放开后仍连接）。
+# 仿真提示：火腿肠需用软体或“插入通道 + 阻尼”近似。
+params:
+  tool:
+    type: object_ref
+    category: [skewer]
+  obj:
+    type: object_ref
+    category: [sausage]
+
+related: [$tool, $obj]
+
+# 【前置条件】一只手持竹签；火腿肠被另一只手或夹具固定（见 DEX.HOLD）
+init:
+  - holding: {hand: right, obj: $tool}
+  - holding: {hand: left, obj: $obj, optional_fixture: true}
+
+# 【成功判据】插入深度 ≥ 长度的 50%；两轴夹角 < 15°；未从侧面穿出；放开后二者保持连接（保持 2 s）
+success:
+  all:
+    - inserted: {tool: $tool, obj: $obj, min_ratio: 0.5, max_angle_deg: 15, attached: true}
+    - released: {obj: $tool}
+
+t_max: 30
+t_hold: 2.0
+
+# 侧面穿出无法挽回，出现即判失败
+fail_fast:
+  side_exit: {side_exit: {tool: $tool, obj: $obj}}
+
+violations:
+  - knock_over
+  - collision_scene
+  - drop_outside     # 竹签或火腿肠掉到地上
+  - self_collision
+  - fallen
+
+# 【失败模式】对不准端面、侧面穿出、火腿肠被推跑、竹签折断或滑出夹爪
+failure_tags:
+  side_exit:
+    desc: 从侧面穿出
+    when: {ever: {side_exit: {tool: $tool, obj: $obj}}}
+  misaligned:
+    desc: 对不准端面（插进去了但两轴夹角 ≥ 15°）
+    when:
+      all:
+        - inserted: {tool: $tool, obj: $obj, min_ratio: 0.01, max_angle_deg: 180}
+        - not: {inserted: {tool: $tool, obj: $obj, min_ratio: 0.01, max_angle_deg: 15}}
+  target_pushed:
+    desc: 火腿肠被推跑（没插进去，火腿肠离开原位 ≥ 3 cm）
+    when:
+      all:
+        - not: {inserted: {tool: $tool, obj: $obj, min_ratio: 0.05, max_angle_deg: 180}}
+        - displaced: {obj: $obj, min_cm: 3}
+  tool_slipped:
+    desc: 竹签滑出夹爪
+    when:
+      all:
+        - ever: {holding: {obj: $tool}}
+        - ever: {grip_lost: {}}
+        - not: {inserted: {tool: $tool, obj: $obj, min_ratio: 0.5, max_angle_deg: 15}}
+  insufficient_depth:
+    desc: 插入深度不足 50%
+    when:
+      all:
+        - inserted: {tool: $tool, obj: $obj, min_ratio: 0.01, max_angle_deg: 15}
+        - not: {inserted: {tool: $tool, obj: $obj, min_ratio: 0.5, max_angle_deg: 15}}
+    applies_to: [timeout]
+  not_attached:
+    desc: 放开后二者分离
+    when:
+      all:
+        - released: {obj: $tool}
+        - inserted: {tool: $tool, obj: $obj, min_ratio: 0.5, max_angle_deg: 15}
+        - not: {inserted: {tool: $tool, obj: $obj, min_ratio: 0.5, max_angle_deg: 15, attached: true}}
+    applies_to: [timeout]
+  skewer_broken:
+    desc: 竹签折断（引擎上报折断事件；或竹签受力扣掉夹持基准后超过契约属性 break_force_n）
+    when:
+      any:
+        - sim_event: {type: broken, obj: $tool}
+        - ever: {extra_force_ge: {obj: $tool, attr: break_force_n}}
+
+metrics:
+  depth_ratio: {insert_depth: {tool: $tool, obj: $obj}}
+
+# 【难度轴】火腿肠直径 1.5 / 2.5 cm；孔位容差；插入阻力；是否有夹具辅助
+difficulty:
+  sausage_diameter_cm: [2.5, 2.0, 1.5]
+  hole_tolerance_mm: [5, 3, 1]
+  resistance: [low, mid, high]
+  fixture: [true, true, false]
+
+instructions:
+  - 把竹签插进{obj}里
+  - 用{tool}把{obj}串起来
+  - 给{obj}插上{tool}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true
+
+notes: 需双臂（或单臂 + 夹具）。与 DEX.HOLD（另一只手固定火腿肠）成对评测。

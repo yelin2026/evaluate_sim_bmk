@@ -1,0 +1,76 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.CLUTTER 规格卡转写。
+id: GRASP.CLUTTER
+version: "0.1.0"
+category: GRASP
+name_zh: 杂乱或密排中取物
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, PER], secondary: [SAF, LNG]}
+
+# 【参数】目标物体（通常由指代表达给出）
+params:
+  obj:
+    type: object_ref
+    category: [beverage_bottle, snack_box, chips_bag, sauce_bottle]
+
+related: [$obj]
+
+# 【前置条件】目标与相邻商品间距 < 2 cm，或处在堆叠中
+init:
+  - place: {obj: $obj, on: shelf_layer, neighbor_gap_cm: $difficulty.gap_cm, stack_layers: $difficulty.stack_layers,
+            position: $difficulty.position}
+  - robot_pose: {near: $obj, dist: [0.4, 0.6]}
+
+# 【成功判据】同 GRASP.OPEN（抓着且抬离 ≥ 5 cm，保持 2 s）；相邻商品位移 < 3 cm 且无倾倒（由 J4 push / knock_over 判）
+success:
+  all:
+    - holding: {obj: $obj}
+    - lifted: {obj: $obj, min_cm: 5}
+
+t_max: 20
+t_hold: 2.0
+
+violations:
+  - knock_over                          # 带倒一排、堆叠崩塌
+  - push: {push_cm: 3.0, fatal: true}   # 卡片成功判据：相邻商品位移 < 3 cm，超过即失败
+  - damage
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】抓错件、带倒一排、堆叠崩塌
+failure_tags:
+  wrong_item:
+    desc: 抓错件（手里是目标以外的商品）
+    when: {holding_other: {than: $obj}}
+  row_toppled:
+    desc: 带倒一排 / 堆叠崩塌
+    when: {event: {type: knock_over}}
+  neighbor_moved:
+    desc: 相邻商品被带动超过 3 cm
+    when: {event: {type: push}}
+  grasp_miss:
+    desc: 抓空
+    when:
+      all:
+        - not: {ever: {holding: {obj: $obj}}}
+        - not: {holding_other: {than: $obj}}
+    applies_to: [timeout]
+
+metrics:
+  lift_cm: {lift_cm: {obj: $obj}}
+
+# 【难度轴】间距；堆叠层数；目标在中间还是边缘
+difficulty:
+  gap_cm: [2.0, 1.0, 0.0]
+  stack_layers: [1, 2, 3]
+  position: [edge, middle, middle]
+
+instructions:
+  - 把{obj}拿出来
+  - 从这一排里拿{obj}
+  - 帮我取一下中间那个{obj}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

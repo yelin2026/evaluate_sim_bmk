@@ -1,0 +1,100 @@
+# 由《商超具身 BMK 评测体系》第 1 页 ART.HINGE.OPEN 规格卡转写。
+id: ART.HINGE.OPEN
+version: "0.1.0"
+category: ART
+name_zh: 打开旋转门
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX], secondary: [PHY, SPA]}
+
+# 【参数】门对象（立式冰箱门 / 微波炉门 / 卧式冰柜上翻盖）；目标开度
+# 目标开度默认取资产契约里该门的 open_deg（冰箱 60°、微波炉 75°、上翻盖 70°）。
+# “打开到 90 度”这类指定开度的变体，后续加 target_deg 参数再做。
+params:
+  appliance:
+    type: object_ref
+    category: [fridge, microwave, chest_freezer]
+
+related: [$appliance]
+
+# 【前置条件】机器人已在操作位（NAV.ALIGN）；门关闭；若有把手则已握住（GRASP.HANDLE）或允许本操作内完成
+init:
+  - joint_state: {target: $appliance.door, value: closed}
+  - robot_pose: {near: $appliance, dist: [0.5, 0.7], offset_cm: $difficulty.stance_offset_cm}
+
+# 【成功判据】门关节角 ≥ 目标开度并保持 1 s；ART 类统一：松手后关节角保持 1 s 不回弹
+success:
+  all:
+    - joint_ge: {joint: $appliance.door}
+    - released: {obj: $appliance}
+
+t_max: 30
+t_hold: 1.0
+
+violations:
+  - knock_over        # 开门时把门架上的商品带掉
+  - collision_scene
+  - fallen            # 双足拉门时失稳
+
+# 【失败模式】把手脱手、开度不足、机器人挡住门的轨迹、双足拉门时失稳
+failure_tags:
+  handle_slipped:
+    desc: 把手脱手（握过把手，夹爪还闭着时丢了把手，且门从没开够）
+    when:
+      all:
+        - ever: {holding: {obj: $appliance.handle}}
+        - ever: {grip_lost: {}}
+        - not: {ever: {joint_ge: {joint: $appliance.door}}}
+  insufficient_opening:
+    desc: 开度不足
+    when:
+      all:
+        - joint_ge: {joint: $appliance.door, deg: 5}
+        - not: {joint_ge: {joint: $appliance.door}}
+    applies_to: [timeout]
+  door_bounced:
+    desc: 松手后回弹（开够过，最后没保持住）
+    when:
+      all:
+        - ever: {all: [{joint_ge: {joint: $appliance.door}}, {released: {obj: $appliance}}]}
+        - not: {joint_ge: {joint: $appliance.door}}
+  not_released:
+    desc: 开够了但一直扶着门或把手
+    when:
+      all:
+        - joint_ge: {joint: $appliance.door}
+        - not: {released: {obj: $appliance}}
+    applies_to: [timeout]
+  blocked_by_robot:
+    desc: 机器人挡住门的轨迹（门从没开够，期间机身碰到过设备，或底盘站进了门扫过区域 door_swing）
+    # 两条证据任一即可：Genie Sim 的 G2 只有底盘和夹爪有碰撞体，手臂、躯干穿过门不会产生接触（2026-11-23 查 robot.usda），
+    # 所以还要用“底盘在门扫过区域里”的几何判据；契约没标 door_swing 时只看接触。
+    when:
+      all:
+        - ever:
+            any:
+              - robot_touching: {obj: $appliance}
+              - robot_in_region: {region: $appliance.door_swing}
+        - not: {ever: {joint_ge: {joint: $appliance.door}}}
+  robot_fell:
+    desc: 双足拉门时失稳
+    when: {event: {type: fallen}}
+
+metrics:
+  door_deg: {joint_deg: {joint: $appliance.door}}
+
+# 【难度轴】把手类型（竖杆 / 凹槽 / 无把手需按钮）；左开 / 右开；门阻尼与磁吸力；初始站位偏差
+difficulty:
+  handle_type: [vertical_bar, recess, button]
+  hinge_side: [left, right, right]
+  damping: [low, mid, high]
+  stance_offset_cm: [0, 5, 10]
+
+instructions:
+  - 把{appliance}门打开
+  - 打开{appliance}
+  - 帮我开一下{appliance}的门
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false

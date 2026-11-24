@@ -1,0 +1,77 @@
+# 由《商超具身 BMK 评测体系》第 1 页 DEX.HOLD 规格卡转写。
+# 一般不单独评测：与 DEX.INSERT（固定火腿肠）、DEF.HOLD（撑住袋口）成对出现，时限跟随配合的原子操作。
+# 单独评测时，由运行器模拟“另一只手”的作用力（difficulty.partner_force_n），
+# 施力结束后写入 probes["partner_done"] = true。
+id: DEX.HOLD
+version: "0.1.0"
+category: DEX
+name_zh: 固定辅助
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [BIM], secondary: [DEX]}
+
+# 【参数】被固定物体；固定方式（握住 / 按住 / 撑开）
+params:
+  obj:
+    type: object_ref
+    category: [sausage, paper_cup, beverage_bottle, bag]
+  mode:
+    type: enum
+    values: [grip, press, spread]
+
+related: [$obj]
+
+# 【前置条件】另一只手将要对该物体施加作用力
+init:
+  - holding: {hand: left, obj: $obj, mode: $mode}
+
+# 【成功判据】另一只手操作期间，被固定物体位移 < 1 cm、转角 < 5°
+# 用 always 表达“整个操作期间”：位移相对回合开始时；转角用倾角近似（物体初始竖直）。
+success:
+  all:
+    - probe: {name: partner_done}
+    - always: {not: {displaced: {obj: $obj, min_cm: 1}}}
+    - always: {not: {tilted: {obj: $obj, min_deg: 5}}}
+
+t_max: 30        # 与配合的原子操作同时限（DEX.INSERT 30 s）
+t_hold: 0.0      # 判据本身覆盖整个操作期，操作结束即判定
+
+# 一旦被推动或转动就无法挽回
+fail_fast:
+  pushed_away: {displaced: {obj: $obj, min_cm: 1}}
+  rotated: {tilted: {obj: $obj, min_deg: 5}}
+
+violations:
+  - damage           # 捏变形（接触力超过承压上限）
+  - knock_over
+  - collision_scene
+  - fallen
+
+# 【失败模式】固定不住被推走、捏变形、遮挡另一只手的操作区
+failure_tags:
+  pushed_away:
+    desc: 固定不住被推走
+    when: {ever: {displaced: {obj: $obj, min_cm: 1}}}
+  crushed:
+    desc: 捏变形
+    when: {event: {type: damage}}
+  occluded_partner:
+    desc: 遮挡另一只手的操作区（固定手的手臂连杆占据操作区 ≥ 25%、持续 ≥ 0.5 s；操作区取契约 work_zone，没标时取物体上方 10 cm）
+    when:
+      ever_for:
+        s: 0.5
+        expr: {arm_in_region: {region: $obj.work_zone, holding: $obj, min_ratio: 0.25, default_above_m: 0.10}}
+
+# 【难度轴】另一只手施加的力 5 / 15 / 30 N；物体硬度
+difficulty:
+  partner_force_n: [5, 15, 30]
+  hardness: [hard, medium, soft]
+
+instructions:
+  - 把{obj}扶稳
+  - 按住{obj}别让它动
+  - 帮我固定一下{obj}
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: true

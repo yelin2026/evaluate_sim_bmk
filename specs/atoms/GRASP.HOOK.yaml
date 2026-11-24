@@ -1,0 +1,75 @@
+# 由《商超具身 BMK 评测体系》第 1 页 GRASP.HOOK 规格卡转写。
+id: GRASP.HOOK
+version: "0.1.0"
+category: GRASP
+name_zh: 从挂钩取下
+
+# 计入的能力（《商超具身 BMK 评测体系》能力层）：primary 权重 1，secondary 权重 0.5（bmk/capability.py）
+capabilities: {primary: [DEX, SPA], secondary: [SAF]}
+
+# 【参数】目标商品；挂钩位置（第几排、第几根）
+params:
+  obj:
+    type: object_ref
+    category: [hanging_snack, hanging_sausage, hanging_toy]
+  hook:
+    type: object_ref
+    category: [peg_hook]
+
+related: [$obj]
+
+# 【前置条件】商品挂在挂钩上，挂孔套在钩杆上；手空
+init:
+  - place: {obj: $obj, hang_on: $hook, items_on_hook: $difficulty.items_on_hook}
+  - robot_pose: {near: $hook, dist: [0.4, 0.6]}
+
+# 【成功判据】商品沿钩杆方向完全脱离钩杆，holding(obj) = true 并保持 2 s；同一钩上其余商品未掉落（J4 knock_over）
+success:
+  all:
+    - holding: {obj: $obj}
+    - not: {hung: {obj: $obj}}
+
+t_max: 15
+t_hold: 2.0
+
+violations:
+  - knock_over       # 同一钩上其余商品被带落
+  - damage           # 挂孔撕裂（需要包装承压上限）
+  - collision_scene
+  - drop_outside
+  - fallen
+
+# 【失败模式】垂直硬拽带落整串、挂孔撕裂、抓到相邻挂钩的商品
+failure_tags:
+  dragged_string:
+    desc: 垂直硬拽带落整串
+    when: {event: {type: knock_over}}
+  hole_torn:
+    desc: 挂孔撕裂（以包装受力超限近似）
+    when: {event: {type: damage}}
+  wrong_hook_item:
+    desc: 抓到相邻挂钩的商品
+    when: {holding_other: {than: $obj}}
+  still_on_hook:
+    desc: 抓着但没从钩杆上脱出
+    when:
+      all:
+        - holding: {obj: $obj}
+        - hung: {obj: $obj}
+    applies_to: [timeout]
+
+# 【难度轴】同一钩上商品件数 1 / 5 / 10；钩杆长度；挂孔类型（圆孔 / 飞机孔）；包装软硬
+difficulty:
+  items_on_hook: [1, 5, 10]
+  rod_length_cm: [10, 20, 30]
+  hole_type: [round, euro_slot, euro_slot]
+  package: [rigid, rigid, soft]
+
+instructions:
+  - 把挂着的{obj}取下来
+  - 从挂钩上拿一个{obj}
+  - 帮我把{obj}从钩子上摘下来
+
+body:
+  embodiments: [wheeled, biped]
+  bimanual: false
