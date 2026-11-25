@@ -10,7 +10,8 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
 
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
 BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
-BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）。
+BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
+BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）。
 """
 import importlib.abc
 import importlib.machinery
@@ -66,6 +67,8 @@ def _patch(mod):
         _wall_deadline(float(os.environ["BMK_WALL_DEADLINE"]))
     if os.environ.get("BMK_CARD_END"):
         _card_end(active)
+    if float(os.environ.get("BMK_SIM_PACED_HZ") or 0) > 0:
+        _sim_paced(float(os.environ["BMK_SIM_PACED_HZ"]))
 
 
 def _wall_deadline(deadline):
@@ -239,6 +242,57 @@ def _settle_timeout(sec):
         setattr(pi_env.PiEnv, name, wrapped)
     print(f"[bmk] 观测前等落稳的上限改为 {sec:g} 仿真秒", flush=True)
 
+
+def _sim_paced(hz, wall_cap=5.0):
+    """BMK_SIM_PACED_HZ=<控制频率，如 30>：让第 k 个控制步正好对应仿真时间 k/hz。
+    Genie Sim 的单环境循环按墙钟 30 Hz 发控制步（data_courier.sleep），物理在主循环里自己跑，两者没有对齐：
+    - 物理慢于实时、且每步都暂停 / 恢复物理时（Agent2Act + pause_physics_during_inference，P110 一张卡 3 个仿真），
+      每个控制步只走约 1 个物理 tick。2026-11-25 开微波炉 L1（a2a_20261125_114528）：720 控制步只走了 13.0 仿真秒
+      （control_hz_measured 55），45 步的动作块名义 1.5 s、实际 0.8 s 就放完，按控制步计的 t_max（1800 步 = 60 s）实际只有约 32 仿真秒；
+    - 物理快于控制步时反过来：同日工作站参考解开微波炉 420 控制步走了 32 仿真秒（13.5 Hz），动作比规划慢一倍多。
+    做法：PiEnv.step 下发动作前恢复物理，返回前等仿真时间走到本步的目标时刻（按 k/hz 累计，单步超出的部分下一步扣回），
+    然后暂停物理，直到下一步下发动作。回合结束的那一步不暂停（收尾、录像要物理照常跑）。
+    单步最多等 wall_cap 墙钟秒（物理卡住时不把回合拖死）。不设时行为不变。"""
+    import time
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    dt = 1.0 / hz
+    orig = pi_env.PiEnv.step
+    warned = []
+
+    def step(self, action, _orig=orig):
+        api = getattr(self, "api_core", None)
+        world = getattr(getattr(api, "ui_builder", None), "my_world", None)
+        if action is None or world is None or not hasattr(api, "pause_physics"):
+            return _orig(self, action)
+        if getattr(self, "_bmk_pace_paused", False):
+            self._bmk_pace_paused = False
+            api.resume_physics()
+        t0 = float(world.current_time)
+        target = getattr(self, "_bmk_pace_target", None)
+        # 接着上一步的目标累计（物理多走的部分靠后面几步少走扣回）；时间倒退（重置回合）或跳出 1 s 以上（恢复存档）时从当前时刻重新起算
+        target = target + dt if target is not None and target - 2 * dt < t0 < target + 1.0 else t0 + dt
+        self._bmk_pace_target = target
+        out = _orig(self, action)
+        tol = 0.25 * float(world.get_physics_dt() or 0.0)
+        deadline = time.monotonic() + wall_cap
+        while float(world.current_time) < target - tol:
+            if time.monotonic() > deadline:
+                if not warned:
+                    warned.append(1)
+                    print(f"[bmk] 控制步等物理超过 {wall_cap:g} 墙钟秒，不再等（之后不再提示）", flush=True)
+                break
+            if api.physics_paused:       # 别处暂停了物理（不该发生）：不等
+                break
+            time.sleep(0.002)
+        done = bool(out[1]) if isinstance(out, tuple) and len(out) > 1 else False
+        if not done and not api.physics_paused:
+            api.pause_physics()
+            self._bmk_pace_paused = True
+        return out
+
+    pi_env.PiEnv.step = step
+    print(f"[bmk] 控制步按仿真时间对齐：第 k 步对应仿真 k/{hz:g} 秒（每步 {dt:.4f} s，步间暂停物理）", flush=True)
 
 def _soft_ik(events_path):
     """Agent 评测用（BMK_SOFT_IK=<事件文件>）：末端位姿的逆解不收敛时，Genie Sim 默认终止整个回合；

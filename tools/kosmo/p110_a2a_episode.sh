@@ -2,6 +2,7 @@
 # 在 P110 的 geniesim4 容器里跑（由 tools/kosmo/p110_a2a_batch.sh 用 ctr 启动）：Opus 5.5 + genie_sim 自带 Agent2Act 跑一个 G2 kosmo 回合。
 #   p110_a2a_episode.sh <genie_sim 任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 端口> <夹爪 maxForce> <截止时间 epoch> [StepOut 放大倍数] [Agent2Act 配置名] [恢复点 snapshots.jsonl@秒]
 # 回合长度由判定卡决定（BMK_CARD_END：成功 / 致命违规 / t_max 到才结束，Genie Sim 各段 StepOut 不再提前截断）；
+# 每个控制步正好走 1/30 仿真秒（BMK_SIM_PACED_HZ，见 bmk/adapters/geniesim_launch.py；设成 0 或空串关掉）；
 # 截止前 10 分钟 BMK_WALL_DEADLINE 让 StepOut 判超时、回合正常结束（录像和判定记录才写得出来），timeout 只是兜底。
 # 规划器请求发到宿主机 127.0.0.1:18996 的本机桥（tools/claude_messages_bridge.py，容器与宿主机共用网络）。
 # 输出 $OUT/<任务>/：hook/（判定钩子：result.json、states.jsonl、frames.json…）、video/（三路录像）、
@@ -33,7 +34,7 @@ LEFT=$(( DEADLINE - $(date +%s) ))
 cd /workspace
 export GENIESIM_PY_CMD="$CODE/tools/bmk_python"
 if [ -n "$RESTORE" ]; then export BMK_RESTORE="$RESTORE"; fi
-BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 BMK_WALL_DEADLINE=$(( DEADLINE - 600 )) \
+BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_WALL_DEADLINE=$(( DEADLINE - 600 )) \
   timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" -- \
   --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF" \
   --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim" \
