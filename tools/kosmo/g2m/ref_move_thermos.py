@@ -47,6 +47,13 @@ ap.add_argument("--drive-yaw", type=float, default=45.0, help="走路段每段�
 ap.add_argument("--settle-n", type=int, default=3, help="搬运前 / 放下前原地停几次推理（每次 --hold-chunk 步 + 观测前等落稳），让壶不晃")
 ap.add_argument("--hold-base", type=int, default=1, help="非走路阶段按真值把底盘拉回计划站位")
 ap.add_argument("--upto", type=int, default=0, help="子测试用：只执行前 N 个路点（0 = 全部）")
+ap.add_argument("--soft-close", type=int, default=1, help="力控合爪：每次推理合 --soft-step，夹爪指面一碰到壶就停在当时指令再多合 --soft-extra"
+                "（全合 -0.91 时角度式 90d 指尖走圆弧，先碰把手盒外棱把它楔出去，2026-11-25 本地实测）")
+ap.add_argument("--soft-step", type=float, default=0.05)
+ap.add_argument("--soft-extra", type=float, default=0.08, help="碰到后多合多少（指令 - 实际 ≈ 挤压量；驱动刚度 100 → 约 8 的力，上限 15）")
+ap.add_argument("--grip-back", type=float, default=None, help="子测试用：覆盖 plan.grip.back（夹爪中心在把手中心前多少米）")
+ap.add_argument("--grasp-z", type=float, default=None, help="子测试用：覆盖 plan.grasp_z")
+ap.add_argument("--lift", type=float, default=0.06, help="捏住后竖直抬多高（米），再收到搬运位姿")
 ap.add_argument("--carry-rel", default="", help="子测试用：搬运位姿改成 抓取点 + (dx, dz)（底座系，米），例 \"0,0.06\"")
 ap.add_argument("--log", default="")
 a = ap.parse_args()
@@ -100,8 +107,9 @@ def plan():
     # （G2 · 90d 指腹在中心前 0.6–7.5 cm，开合方向是中心系 y 轴，OmniPicker 是 x 轴）
     G = P["grip"]
     dl = np.array([math.cos(math.radians(G["delta"])), math.sin(math.radians(G["delta"])), 0.0])
-    off = rz(kyaw).apply(np.r_[G["handle_local"], 0.0] - G["back"] * dl)   # 夹爪中心相对壶身（世界系）
-    hc = np.array([body[0] + off[0], body[1] + off[1], P["grasp_z"]])
+    back = G["back"] if a.grip_back is None else a.grip_back
+    off = rz(kyaw).apply(np.r_[G["handle_local"], 0.0] - back * dl)   # 夹爪中心相对壶身（世界系）
+    hc = np.array([body[0] + off[0], body[1] + off[1], P["grasp_z"] if a.grasp_z is None else a.grasp_z])
     d = rz(kyaw).apply(dl)                                    # 手指方向（水平）
     Rg = frame(d, [0, 0, 1.0])                                # x 竖直 → 90d 两指（中心系 y）水平开合，夹住把手 4 cm 厚的方向
     up = hc[2] - 0.835                                        # 夹爪中心比壶底高多少
@@ -110,12 +118,13 @@ def plan():
         dx, dz = (float(v) for v in a.carry_rel.split(","))
         hb = rz(-gs[2]).apply(np.r_[hc[:2] - gs[:2], 0.0])
         carry = [hb[0] + dx, hb[1], hc[2] + dz]
-    lift = hc + [0, 0, 0.06]
+    lift = hc + [0, 0, a.lift]
     steps = [drive(gs[0], gs[1], gs[2], a.drive_step_empty, tol=0.015),
              mv(hc - Rg.apply([0, 0, 0.12]) + [0, 0, 0.06], Rg, steps=60),   # 预抓取点上方：不让手斜着切下来压到台面
              mv(hc - Rg.apply([0, 0, 0.12]), Rg, steps=30, flip_ok=False),
              mv(hc, Rg, tol=0.008, step=0.015),
-             grip("closed", 8),
+             dict(grip("closed", 40 if a.soft_close else 8), soft=bool(a.soft_close)),
+             grip("closed", 4),
              mv(lift, Rg, step=0.03, flip_ok=False, chunk=a.hold_chunk),
              mv(world(gs, carry), Rg, step=a.carry_step, steps=20, flip_ok=False, chunk=a.hold_chunk),
              grip("closed", a.settle_n, chunk=a.hold_chunk)]
@@ -252,7 +261,25 @@ def step(req):
         if adv:
             st["base_goal"] = w["goal"]
     elif w["kind"] == "grip":
-        st["grip"] = a.closed if w["grip"] == "closed" else a.open
+        th = M["bindings"]["thermos"]
+        touching = th in ((tg.get("gripper_contacts") or {}).get(ARM) or [])
+        if w.get("soft"):                        # 力控合爪：逐步合，碰到就停
+            if "soft_cmd" not in st:
+                st["soft_cmd"] = a.open
+            if st.get("soft_hold") is None:
+                if touching:
+                    st["soft_hold"] = max(a.closed, st["soft_cmd"] - a.soft_extra)
+                    st["n"] = max(st["n"], w["n"] - 4)        # 碰到后再停 4 次推理就进下一步
+                else:
+                    st["soft_cmd"] = max(a.closed, st["soft_cmd"] - a.soft_step)
+                    if st["soft_cmd"] <= a.closed:
+                        st["soft_hold"] = a.closed
+            st["grip"] = st["soft_cmd"] if st.get("soft_hold") is None else st["soft_hold"]
+        elif w["grip"] == "closed":
+            st["grip"] = st["soft_hold"] if st.get("soft_hold") is not None else a.closed
+        else:
+            st["grip"] = a.open
+            st["soft_hold"] = None
         n = w.get("chunk") or a.chunk
         if st["drive_q"] is not None:            # 刚走完路：继续保持关节角（停一下等壶不晃）
             res = hold(cur, st["drive_q"], n)
@@ -261,7 +288,7 @@ def step(req):
             res[f"{ARM}_arm"] = {"values": [list(cur[ARM][0]) + list(cur[ARM][1])] * n, "kind": "EEF_ABS", "base_link": "base_link"}
         add_base_hold(res, tg, n)
         adv = st["n"] >= w["n"]
-        info = {}
+        info = {"grip_cmd": st["grip"], "touching": touching}
     else:
         if st["drive_q"] is not None:            # 从关节保持切回末端控制：以当前姿态为准
             st["drive_q"] = None
