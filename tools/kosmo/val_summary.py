@@ -59,7 +59,7 @@ def main(out, runs):
                            partial=m.get("partial"), penalties=m.get("penalties"), metrics=m.get("metrics"))
             except Exception as e:
                 rec.setdefault("error", f"metrics.json: {e}")
-            if pol.startswith("oracle") and rec.get("end_reason") == "episode_ended":
+            if pol == "oracle" and rec.get("end_reason") == "episode_ended":
                 # the reference script stopped before the task ended (e.g. K03 render_task3 has no
                 # <layout>_plan.json for variants/L4_s*): no reference solution, not a policy failure
                 rec.update(valid=False, error="oracle_aborted (reference script ended early)")
