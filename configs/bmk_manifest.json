@@ -1,8 +1,8 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T12:46:02+00:00",
+ "created": "2026-11-25T21:53:46+00:00",
  "environment": {
-  "code_commit": "ac0307b8796c2afeb8aafddc24418e82cd94c819",
+  "code_commit": "0236accc3291df1b380238eaec4b5840228feeb0",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
@@ -248,28 +248,28 @@
    "size": 20203
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart.usda": {
-   "sha256": "c57f388ab20bc812e5b3ce4b387ea65691406b1072120c59a246a4f51376cae0",
+   "sha256": "582bc3751dd7c7e40ba1862992185f4d0ad2ae810e344473f766e29a1792d776",
    "size": 9845
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L0.usda": {
-   "sha256": "3d0a8346315985e9f11fb9646fb1eb383a9c680674f58298055daa3b409b1b3b",
-   "size": 10305
+   "sha256": "b91578a0e5d07eb13a46d149b42b6d526fa59d6ba021438b2232034700122710",
+   "size": 10310
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L0_plan.json": {
    "sha256": "e1c2d3e652eaed4e622ef3fcf2cb0ed71f6d73ec37a63057e5f9f458119e9e51",
    "size": 10065
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L1.usda": {
-   "sha256": "f3be9546b2112dd46471bf093889b3f3bed8ea4e43510b4839e32f15b6ce1df7",
-   "size": 10495
+   "sha256": "2f92c3a01a341018930dfa33d2cd3c017e13312149d85405e447996a6bcac055",
+   "size": 10515
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L1_plan.json": {
    "sha256": "ba841f3202c1bfb4b55aae3dbbe4adc8189718b42e0e44371206f54c794aac37",
    "size": 9971
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L2.usda": {
-   "sha256": "ba5acf23a1b66ddd8d876a3686e2bce79ffed6887ea000951ac0d8fe75ce9ecc",
-   "size": 10467
+   "sha256": "ca4727640ab6a0411591b59b0049ccb926776b316c125856bc798f64a00a7e34",
+   "size": 10448
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L2_plan.json": {
    "sha256": "dec8849dea04674832f3f1ca78afbd679e88c73e220edd16a69aabb4a0887f8d",
@@ -2084,5 +2084,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 1181160738
+ "total_bytes": 1181160744
 }
