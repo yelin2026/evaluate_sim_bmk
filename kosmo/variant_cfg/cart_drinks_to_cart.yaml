@@ -1,0 +1,15 @@
+# Task 3: push the cart to the counter, put 3 drinks in it.
+robot:
+  yaw_deg: 5.0                 # robot + cart move rigidly; +-10 deg swings the 0.82 m cart into the counter edge in narrow aisles
+cart_follows_robot: true
+drinks:
+  permute_order: true          # names shuffled over the layout's 3 slots
+  spacing_scale: [0.85, 1.20]  # slot offsets from the row centre along the row scaled by this
+  row_shift_m: 0.05            # whole row shifted along the counter, uniform +-
+  along_m: 0.015               # per-drink jitter along / across the row, uniform +-
+  across_m: 0.02
+  yaw: free
+  shift_goal: true             # layout goal/final stop point follows the row centre
+distractors:
+  anchors: [$drinks]
+layouts: {}

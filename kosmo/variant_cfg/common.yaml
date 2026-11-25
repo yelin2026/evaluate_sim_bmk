@@ -1,0 +1,35 @@
+# Shared settings for kosmo/variants.py (task files override any key).
+max_tries: 400                 # rejection-sampling attempts per (task, layout, seed)
+overhead_free: true             # counter cells hidden under the wall cabinets count as free for task objects (kettles sit there)
+grid_min_free: 0.97            # fraction of footprint points on free cells of tasks/free_space.json (or the hand layout's own fraction if lower, e.g. a microwave overhanging a table edge)
+pair_gap_m: 0.010              # min gap between movable objects (pairs already closer in the hand layout: never closer than that)
+robot:
+  xy_m: 0.05                   # uniform in a disc of this radius around the layout start
+  yaw_deg: 10.0                # uniform +-
+  footprint_r_m: 0.17          # pelvis/legs disc, checked against counter/table cells (hit height 0.3-1.6 m)
+  max_obstacle_cells: 0        # obstacle cells allowed inside the robot disc (the base layout's count is always allowed)
+distractors:
+  count: [0, 2]                # uniform integer in [lo, hi]
+  clear_m: 0.05                # gap to every other object (task objects and the static scene boxes / signs)
+  edge_m: 0.02                 # footprint grown by this must lie on cells seen flat (not hidden under cabinets, not at an edge)
+  anchor_r_m: 0.55             # sampled in a disc around an anchor on the same surface
+  mass_kg: 0.2
+  pool:                        # genie_sim_assets/objects/..., all with a rigid /World/entity and origin at the bbox centre;
+                               # flat-bottomed only: round fruit rolled off on the uneven scanned tops (validation round 1)
+    - objects/benchmark/cup/benchmark_cup_105/Aligned.usda
+    - objects/benchmark/cup/benchmark_cup_043/Aligned.usda
+    - objects/benchmark/tissue/benchmark_tissue_001/Aligned.usda
+    - objects/benchmark/dairy/benchmark_dairy_000/Aligned.usda
+    - objects/benchmark/medicine_bottle/benchmark_medicine_bottle_000/Aligned.usda
+    - objects/benchmark/book/benchmark_book_01/Aligned.usda
+    - objects/benchmark/bowl/benchmark_bowl_025/Aligned.usda
+# footprints of the movable objects (object frame); default = rect from the untransformed bbox
+footprints:
+  KettleFrontLeft: {circle: 0.067}
+  KettleFrontRight: {circle: 0.067}
+  KettleRearLeft: {circle: 0.067}
+  KettleRearRight: {circle: 0.067}
+  Orange: {circle: 0.037}
+  GrapeJuice: {circle: 0.032}
+  OrangeJuice: {circle: 0.037}
+  Cola: {circle: 0.033}

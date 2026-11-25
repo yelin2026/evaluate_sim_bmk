@@ -1,0 +1,7 @@
+# Task 2 (K02 v0.2): move the orange from the wall counter to a booth table. The 4 kettles stay at their scene poses.
+objects:
+  Orange: {xy_m: 0.04, yaw_deg: 0.0}   # round: no yaw; z re-lifted onto the scanned top under its footprint
+goal_keep_out_m: 0.18          # no distractor within this radius of the layout goal point on the target table
+distractors:
+  anchors: [Orange, $goal]
+layouts: {}

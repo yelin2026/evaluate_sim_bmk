@@ -1,0 +1,54 @@
+# Train / eval split of the Kosmo G1 tasks (BMK 3). Written by kosmo/make_splits.py from the physics check.
+# eval.seen_layout   = train layouts, unseen seeds (in-distribution)
+# eval.unseen_layout = held-out layout(s), never used for training
+# run one episode: tools/g1/run_episode.py --task <task> --level variants/<L>_s<seed:04d>
+version: 1
+variant_usd: tasks/{task}/variants/{layout}_s{seed:04d}.usda
+runner_level: variants/{layout}_s{seed:04d}
+notes: 'seeds are variants.py seeds; eval seeds passed the physics check (kosmo/validate_variants.py); train seeds are any seed >= train.seeds.from,
+  generated on demand; unperturbed layouts = tasks/<task>/<L>.usda; fixed_layouts: true = no variants, train / eval on the unperturbed layouts
+  (--level <L>)'
+tasks:
+  open_microwave:
+    train:
+      layouts: [L0, L1, L2, L3]
+      seeds:
+        from: 1000
+    eval:
+      seen_layout:
+        layouts: [L0, L1, L2, L3]
+        seeds:
+          L0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L1: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L3: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+      unseen_layout:
+        layouts: [L4]
+        seeds:
+          L4: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+  move_orange_to_table:
+    fixed_layouts: true
+    train:
+      layouts: [L0, L1, L2, L3]
+    eval:
+      seen_layout:
+        layouts: [L0, L1, L2, L3]
+      unseen_layout:
+        layouts: [L4]
+  cart_drinks_to_cart:
+    train:
+      layouts: [L0, L1, L2, L3]
+      seeds:
+        from: 1000
+    eval:
+      seen_layout:
+        layouts: [L0, L1, L2, L3]
+        seeds:
+          L0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L1: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+          L3: [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+      unseen_layout:
+        layouts: [L4]
+        seeds:
+          L4: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]

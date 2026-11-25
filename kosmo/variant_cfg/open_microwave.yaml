@@ -1,0 +1,17 @@
+# Task 1: open the microwave. Per-layout overrides go under layouts: {L2: {...}}.
+objects:
+  Microwave: {xy_m: 0.04, yaw_deg: 10.0}
+door:                          # door swing (0..106 deg) must stay clear of objects on the surface and of the robot
+  max_deg: 106
+  robot_min_m: 0.36            # min distance pelvis <-> any door point (nominal 0.42; the old 0.72 m stance, 0.34, hit the hand)
+stance:
+  min_forward_m: 0.80          # robot pelvis in front of the microwave centre along the door normal (nominal 0.87)
+  max_bearing_deg: 18          # robot heading vs direction to the microwave centre
+distractors:
+  anchors: [Microwave]
+layouts:
+  L0:                          # on the wall counter, partly under the wall cabinets: the microwave stays at the hand pose
+    overhead_free: false       # (validation round 1: 13/20 sank into the backsplash)
+    objects:                   # round 3/4/5: jitter 4 cm/10 deg -> 8/30 and 6/30 pass, even 2 cm/3 deg (+1.2 cm drop) -> door
+      Microwave: null          # swings 6-38 deg or the box sinks 10-17 mm into the unseen top; the hand pose itself is
+                               # marginal (door 3.9 deg). L0 varies robot start + distractors only.
