@@ -73,6 +73,28 @@ MOVE_THERMOS = [
     th_layout("L4", "KettleFrontLeft", "T08", "保温杯挪到水吧台中段 → 独立卡座桌 T08", move_to=(-3.68, 0.30)),
 ]
 
+# K02 v0.2 (user decision 2026-11-25): an orange instead of the thermos (pinching the kettle handle was too hard).
+# The orange (assets/fruit/orange/orange.usd, 7.4x7.4x6.4 cm, origin at its centre, bottom 0.0325 below) sits on
+# the wall counter ~0.25 m in from the aisle edge (x=-3.66): L0/L1 right in front of the front-row kettle that was
+# grasped before; L2-L4 on the free spots the moved kettle used (reach-checked by BMK2). All kettles stay home.
+ORANGE_HALF = 0.0325
+
+
+def or_layout(name, xy, table, note):
+    goal, cam = TABLE_GOAL[table]
+    return {"name": name, "note": note, "orange_xy": xy, "orange_z": round(WALL_Z + ORANGE_HALF + 0.001, 4),
+            "table": table, "goal_xy": goal, "goal_z": TABLE_Z[table], "table_cam": cam,
+            "robot_xy": (-4.15, round(xy[1], 3)), "robot_yaw_deg": 0.0}
+
+
+MOVE_ORANGE = [
+    or_layout("L0", (-3.66, -3.11), "T11", "水吧台前排左侧壶前方的橘子 → 沿墙卡座右桌 T11"),
+    or_layout("L1", (-3.66, -3.25), "T10", "水吧台前排右侧壶前方的橘子 → 沿墙卡座中桌 T10"),
+    or_layout("L2", (-3.66, -2.32), "T09", "水吧台微波炉左侧的橘子 → 沿墙卡座左桌 T09"),
+    or_layout("L3", (-3.66, -0.80), "T07", "水吧台中段的橘子 → 独立卡座桌 T07"),
+    or_layout("L4", (-3.68, 0.30), "T08", "水吧台中段靠水槽一侧的橘子 → 独立卡座桌 T08"),
+]
+
 # task 3: the robot walks with the cart along an aisle (walk_yaw), stops, turns to face the counter
 # (face_yaw); the cart then sits on the robot's right side. Drinks: (name, x, y, yaw)
 BOTTLE_HALF = {"GrapeJuice": 0.0855, "OrangeJuice": 0.0855, "Cola": 0.0580}
@@ -109,4 +131,5 @@ CART_DRINKS = [
                 (-7.30, 1.00), (-7.52, 2.60), 90.0, 180.0, (-7.62, 2.60)),
 ]
 
-TASKS = {"open_microwave": OPEN_MICROWAVE, "move_thermos_to_table": MOVE_THERMOS, "cart_drinks_to_cart": CART_DRINKS}
+# move_thermos_to_table (MOVE_THERMOS) is retired from the BMK (K02 v0.2); kept above for the old scenes
+TASKS = {"open_microwave": OPEN_MICROWAVE, "move_orange_to_table": MOVE_ORANGE, "cart_drinks_to_cart": CART_DRINKS}

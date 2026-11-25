@@ -2,7 +2,7 @@
 
 Runs with plain python3 (pxr) inside geniesim4:
     python3 build_tasks.py /geniesim_assets/background/kosmo_appliances
-Writes <root>/tasks/{open_microwave,move_thermos_to_table}.usda
+Writes <root>/tasks/{open_microwave,move_orange_to_table,cart_drinks_to_cart}.usda
 """
 import json
 import math
@@ -42,13 +42,13 @@ TASKS = {
         "target": "/World/Objects/Microwave",
         "success": "joint door_hinge (Microwave/Model/Joints/door_hinge) >= 60 deg (limit 0..106 deg)",
     },
-    "move_thermos_to_table": {
-        "instruction_zh": "把保温杯从水台上拿到桌子上",
-        "instruction_en": "Move the thermos from the counter to the table.",
-        "robot_xy": (-4.15, -3.12), "robot_yaw_deg": 0.0,
-        "target": "/World/Objects/KettleFrontLeft",
+    "move_orange_to_table": {
+        "instruction_zh": "把水吧台上的橘子拿到桌子上",
+        "instruction_en": "Move the orange from the counter to the table.",
+        "robot_xy": (-4.15, -3.11), "robot_yaw_deg": 0.0,
+        "target": "/World/Objects/Orange",
         "goal_surface": "T11 WallBoothRightSurface, top z=0.723 m, x[-4.6,-3.95] y[-7.95,-6.8]",
-        "success": "thermos upright (tilt<15 deg), bottom within 2 cm of z=0.723, xy inside T11 table top",
+        "success": "orange bottom within 2 cm of the table top, xy inside the goal table top, released, 2 s",
     },
     "cart_drinks_to_cart": {
         "instruction_zh": "推购物车到水吧台前，把葡萄汁、橙汁、可乐逐个放进购物车",
@@ -101,6 +101,8 @@ def xform_pose(prim, x, y, z, yaw):
     m = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(0, 0, 1), yaw)) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(x, y, z))
     o.AddTransformOp(opSuffix="pose").Set(m)
 
+
+ORANGE_USD_FROM_ROOT = "assets/fruit/orange/orange.usd"  # K02 v0.2, from fruit_261124.zip
 
 OBJ_ASSETS = {
     "GrapeJuice": ("objects/genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda", 0.45),  # BMK1 masses
@@ -155,6 +157,11 @@ def build(name, cfg, out=None, layout=None):
     cam.AddTransformOp().Set(Gf.Matrix4d(0, -1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1))
 
     objs = []  # (name, x, y, z, yaw)
+    if name == "move_orange_to_table":
+        L = layout or LAYOUTS["move_orange_to_table"][0]
+        o = UsdGeom.Xform.Define(stage, "/World/Objects/Orange")  # the asset root /orange is the rigid body
+        o.GetPrim().GetReferences().AddReference(rel(ORANGE_USD_FROM_ROOT, out))
+        xform_pose(o.GetPrim(), L["orange_xy"][0], L["orange_xy"][1], L["orange_z"], 0.0)
     if name == "cart_drinks_to_cart":
         L = layout or CART_L0
         objs = [(n, dx, dy, dz, dyaw) for n, dx, dy, dz, dyaw in L["drinks"]]
