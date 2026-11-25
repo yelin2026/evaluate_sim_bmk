@@ -1,12 +1,20 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T07:00:02+00:00",
+ "created": "2026-11-25T07:28:22+00:00",
  "environment": {
-  "code_commit": "ef1acd49b19c27cf9a9ae3748482b137116bd327",
+  "code_commit": "e7e9aaaf8f8943d6671d7833ad3ff6532258b773",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
  "files": {
+  "background/kosmo_appliances/appliance_lighting.usda": {
+   "sha256": "5170bf091b9647bc1246602ae30055e800e36ed06e4b80313cfdbe663a85262e",
+   "size": 184
+  },
+  "background/kosmo_appliances/appliance_materials.usda": {
+   "sha256": "720542cdcf397b97d47857e060347be0091f2b6bed4445e042d597304b3b20c7",
+   "size": 6840
+  },
   "background/kosmo_appliances/assets/display/BlueBox/asset.usda": {
    "sha256": "8b6719073c2e0358602ad04b861775c99294d23cdf7041a14131fba13522c8ff",
    "size": 300
@@ -215,9 +223,9 @@
    "sha256": "9eca0a79fc88af88c4787cc8cdba1b49f1fdcc0b8320ab97ab3bafba20bc0aaa",
    "size": 3087
   },
-  "background/kosmo_appliances/background.usdz": {
-   "sha256": "79ef87a4176d2c5e3b66533e2d4344937f37c40a2b0ee845670cc9a9026a6f17",
-   "size": 519194524
+  "background/kosmo_appliances/background.usdc": {
+   "sha256": "19d5a4478d14e2259739c7fe56164a06eb1a7445c8c538fcf1597a1c39f199fb",
+   "size": 1038300588
   },
   "background/kosmo_appliances/collision.usdc": {
    "sha256": "418c18ddbe5d4749bc9d8db2ad1a6ea3fe53397de809ed579306fa5e9d82a789",
@@ -228,8 +236,8 @@
    "size": 31056
   },
   "background/kosmo_appliances/scene.usda": {
-   "sha256": "def5d096ee576b3b28b938dc8a2997aed26eea1e912c3191677a8cb81672bd80",
-   "size": 18524
+   "sha256": "ea9725373bee688d5f856de4d1cb230d3670d09fbdea1a315cf759c6da92af90",
+   "size": 20203
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart.usda": {
    "sha256": "c57f388ab20bc812e5b3ce4b387ea65691406b1072120c59a246a4f51376cae0",
@@ -419,6 +427,8 @@
  "schema": 1,
  "tasks": {
   "background/kosmo_appliances/tasks/cart_drinks_to_cart.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -471,7 +481,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -499,6 +509,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L0.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -551,7 +563,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -580,6 +592,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L1.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -632,7 +646,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -661,6 +675,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L2.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -713,7 +729,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -742,6 +758,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L3.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -794,7 +812,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -823,6 +841,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L4.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -875,7 +895,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -904,6 +924,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -956,7 +978,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -964,6 +986,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table/L0.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1016,7 +1040,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1024,6 +1048,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table/L1.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1076,7 +1102,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1084,6 +1110,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table/L2.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1136,7 +1164,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1144,6 +1172,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table/L3.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1196,7 +1226,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1204,6 +1234,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/move_thermos_to_table/L4.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1256,7 +1288,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1264,6 +1296,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1316,7 +1350,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1324,6 +1358,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave/L0.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1376,7 +1412,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1384,6 +1420,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave/L1.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1436,7 +1474,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1444,6 +1482,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave/L2.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1496,7 +1536,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1504,6 +1544,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave/L3.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1556,7 +1598,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1564,6 +1606,8 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ],
   "background/kosmo_appliances/tasks/open_microwave/L4.usda": [
+   "background/kosmo_appliances/appliance_lighting.usda",
+   "background/kosmo_appliances/appliance_materials.usda",
    "background/kosmo_appliances/assets/display/BlueBox/asset.usda",
    "background/kosmo_appliances/assets/display/BlueBox/texture.png",
    "background/kosmo_appliances/assets/display/BlueBox/usdcraft/isaac/asset.usda",
@@ -1616,7 +1660,7 @@
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/physx.usda",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_016274f04d4b34b9.png",
    "background/kosmo_appliances/assets/microwave/usdcraft/isaac/textures/decal_34621f4bcff28156.png",
-   "background/kosmo_appliances/background.usdz",
+   "background/kosmo_appliances/background.usdc",
    "background/kosmo_appliances/collision.usdc",
    "background/kosmo_appliances/physics/physics_overrides.usda",
    "background/kosmo_appliances/scene.usda",
@@ -1624,5 +1668,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 659860793
+ "total_bytes": 1178975560
 }
