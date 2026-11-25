@@ -216,9 +216,9 @@ w("</tbody></table></div>")
 w("<div class='na-box'>稳定成功率与瞬时成功率的拆分、按语言变体（直接指名 → 有歧义应追问）的分级曲线本轮未测：每个任务只下发了一种指令，也没有单独评原子操作卡。</div></section>")
 
 # 06 Capability
-w(head("capability") + "<div class='two'>")
+w(head("capability"))     # 雷达图单独占一行、按内容宽度放大，能力表放在图下面（并排时图太小看不清）
 svg = (D / "capability.svg").read_text() if (D / "capability.svg").exists() else ""
-w(f"<div class='radar'>{svg}</div><div><div class='tbl'><table><thead><tr><th>能力</th><th>分数</th><th>评级</th><th>来源任务</th></tr></thead><tbody>")
+w(f"<div class='radar'>{svg}</div><div class='tbl'><table><thead><tr><th>能力</th><th>分数</th><th>评级</th><th>来源任务</th></tr></thead><tbody>")
 caps = cap.get("capabilities") or {}
 nodata = []
 for cid, c in (caps.items() if isinstance(caps, dict) else []):
@@ -233,7 +233,7 @@ for cid, c in (caps.items() if isinstance(caps, dict) else []):
 w("</tbody></table></div><p class='note'>评级 A ≥ 0.90，B 0.75–0.90，C 0.50–0.75，D &lt; 0.50；基线集成功率低于 30% 的能力只报分数、不评级。“较上一版”一列本轮没有上一版，略去。</p>")
 if nodata:
     w(f"<div class='na-box'>本轮三个任务覆盖不到、没有数据的能力：{E('、'.join(nodata))}。</div>")
-w("</div></div></section>")
+w("</section>")
 
 # 07 Diagnosis
 w(head("diagnosis"))
