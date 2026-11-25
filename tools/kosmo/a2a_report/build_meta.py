@@ -58,6 +58,8 @@ meta = {
     "subtitle": f"3 任务 × 5 布局 = 15 个回合，有效 {n} 个；每回合 1 个种子。P110 并行，2026-11-24 22:11 至 11-25 07:55。",
     "cover": COVER, "five": five, "conclusions": concl, "versions": VERSIONS, "pipeline": PIPELINE,
     "clips": clips, "gpu_hours": wall_h,
+    "pipeline_report_url": "https://claude.ai/artifact/U4ZHixDbQVPjYPfDniLzWN",
+    "five_layer_report_url": "https://claude.ai/artifact/AX8XvXYybAWj6MeWBhs4Z4",
     "clips_note": "模版要求每种主要失败模式挑 2 个代表回合、剪首个失败检查点前 8 s 到判失败后 3 s；本轮回合少、多数以时间截止结束，统一剪回合最后 11 s。"
                   "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。被额度中断时硬停的回合段没有录像。",
 }
