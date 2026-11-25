@@ -208,7 +208,7 @@ def finalize():
             log(f"{task}：评测视频没生成：{r.stderr[-200:]}")
             continue
         sh(f"{base} wd_ff_{int(time.time())} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i {rr}/clips/{task}_full.mp4 "
-           f"-vf scale=854:-2 -c:v libx264 -crf 32 -preset veryfast -an {rr}/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
+           f"-c:v libx264 -crf 20 -preset slow -pix_fmt yuv420p -movflags +faststart -an {rr}/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
         log(f"{task}：剪好 clips/{task}_last11s.mp4")
     # 出报告：五层测评报告 + 仿真链路测试报告（纯标准库，宿主机 python 跑）
     r = sh(f"PATH=/usr/bin:$PATH bash {CODE}/tools/kosmo/a2a_report/make_reports.sh {rep} {rep}/report", timeout=600)

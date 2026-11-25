@@ -1,4 +1,4 @@
-"""P110 宿主机：给有录像的回合出评测视频（eval_video.py，判定面板按 K01–K03），再剪最后 11 s、480p。
+"""P110 宿主机：给有录像的回合出评测视频（eval_video.py，判定面板按 K01–K03），再剪最后 11 s（保持 1280 宽原分辨率，crf 20；原来缩到 854 宽 + crf 32，文字和手部糊）。
   python3.11 p110_clips.py <代码目录> <输出目录> <回合目录>...   （回合目录 = /mnt/data/yelin/sim/out/<run>/<任务>）"""
 import json, subprocess, sys, time
 from pathlib import Path
@@ -23,6 +23,6 @@ for e in map(Path, sys.argv[3:]):
                        shell=True, capture_output=True, text=True)
     if not (dst / f"{task}_full.mp4").exists():
         print(task, "评测视频失败", r.stdout[-200:], r.stderr[-300:]); continue
-    subprocess.run(f"{base} ff_{int(time.time()*1000)%10**8} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i {full} -vf scale=854:-2 "
-                   f"-c:v libx264 -crf 32 -preset veryfast -an {rep_rel}/{task}_last11s.mp4 < /dev/null", shell=True, capture_output=True, text=True)
+    subprocess.run(f"{base} ff_{int(time.time()*1000)%10**8} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i {full} "
+                   f"-c:v libx264 -crf 20 -preset slow -pix_fmt yuv420p -movflags +faststart -an {rep_rel}/{task}_last11s.mp4 < /dev/null", shell=True, capture_output=True, text=True)
     print(task, "ok", (r.stdout.strip().splitlines() or [""])[0][:160])

@@ -395,7 +395,7 @@ def main():
     font_s = ImageFont.truetype(a.font, 15)
     font_t = ImageFont.truetype(a.font, 17)
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                            "-r", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+                            "-r", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
                             "-preset", "veryfast", "-g", "15", a.out], stdin=subprocess.PIPE)
     si = [0] * len(judged)
     i = 0
@@ -405,7 +405,8 @@ def main():
         x = 0
         for k, im in enumerate(imgs):
             pil = Image.fromarray(im)
-            pil = pil.resize((int(pil.width * TOP_H / pil.height), TOP_H))
+            if pil.height != TOP_H:
+                pil = pil.resize((int(pil.width * TOP_H / pil.height), TOP_H), Image.LANCZOS)
             canvas.paste(pil, (x, 0))
             x += pil.width + 4
         t = None if i < lead else times[i - lead]
