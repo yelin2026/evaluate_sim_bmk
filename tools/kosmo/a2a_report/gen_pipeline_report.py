@@ -30,7 +30,7 @@ def ts(x, fmt="%m-%d %H:%M"):
 
 
 def short(t):
-    return t.replace("g2op_manip_kosmo_", "")
+    return t.replace("g2op_manip_kosmo_", "").replace("g1a2a_", "")
 
 
 n_launch, n_valid = len(EP), len(V)
@@ -76,6 +76,12 @@ TESTS = [
     ("回合时长够用", "仿真推进时间对比判定卡时限", pf(bool(ratio) and sum(ratio) / len(ratio) >= 0.5),
      f"平均推进到时限的 {100 * sum(ratio) / len(ratio):.0f}%（{min(e['sim_s'] for e in V):.0f}–{max(e['sim_s'] for e in V):.0f} s）" if ratio else "—"),
 ]
+if __import__("os").environ.get("A2A_ROBOT", "").lower() == "g1":   # G1 链路（tools/g1/a2a/）：桥 + G1 运行器，没有看门狗续跑
+    _g1 = {"运动执行": ("Agent2Act 用 G1 URDF 解 IK（双臂 + 腰），G1 桥转成关节目标给 G1 运行器", None, None),
+           "额度暂停与续跑": ("G1 批跑没有看门狗：额度用完时桥连续收到错误后结束回合（结束类别：未完成·额度），不存档续跑",
+                         pf(not quota, True), "本轮没有碰到额度上限" if not quota else f"额度用完 {len(quota)} 次，没有续跑"),
+           "评测录像": ("第三人称 + 头部相机（G1 运行器录像），报告片段由 g1_clips.py 剪", None, None)}
+    TESTS = [(n, _g1[n][0], _g1[n][1] or st, _g1[n][2] or tx) if n in _g1 else (n, d, st, tx) for n, d, st, tx in TESTS]
 
 
 def open_issues():

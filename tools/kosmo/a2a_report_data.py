@@ -1,4 +1,4 @@
-"""Opus 5.5 + Agent2Act × kosmo G2 15 回合 → 五层报告的数据（在 P110 上跑，容器里的 python3.12）。
+"""Opus 5.5 + Agent2Act × kosmo G2 15 回合（或 G1：回合目录 g1a2a_<任务>_<l>_r<k>，tools/g1/a2a/） → 五层报告的数据（在 P110 上跑，容器里的 python3.12）。
 
 每个回合按 K01–K03 卡离线重判（bmk.kosmo_metrics.score_episode，用 states.jsonl；到截止时间被 timeout 截断的回合
 没有 result.json，也照样判），再摘 Agent2Act / 本机桥 / genie_sim 自带检查的记录，汇总成：
@@ -106,6 +106,17 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
     if re.search(r"\bplanning_exhausted\b", srv):
         return "unfinished_planner", "Agent2Act planning_exhausted"
     sl = (ep / "sim.log").read_text(encoding="utf-8", errors="ignore") if (ep / "sim.log").exists() else ""
+    if (ep / "episode.json").exists():     # G1 运行器（tools/g1/a2a/episode.sh）：没有 Genie Sim 分段，回合由判定卡 / --max-s 结束
+        br = (ep / "bridge.jsonl").read_text(encoding="utf-8", errors="ignore") if (ep / "bridge.jsonl").exists() else ""
+        if (ep / "sim_rc").exists() and (ep / "sim_rc").read_text().strip() == "124":
+            return "unfinished_wall", "到回合墙钟上限（episode.sh timeout）"
+        if '"too_many_errors"' in br:
+            codes = Counter(re.findall(r'"error_code": "(\w+)"', br))
+            if re.search(r"limit|quota|额度|rate", br, re.I):
+                return "unfinished_quota", f"桥连续收到 Agent2Act 错误（{dict(codes)}，像是额度用完）"
+            return "unfinished_planner", f"桥连续收到 Agent2Act 错误后结束（{dict(codes)}）"
+        m_end = re.search(r"\[g1\] done: ([^,]+)", sl)
+        return "unfinished_other", f"运行器结束：{m_end.group(1) if m_end else '—'}，判定 {er or '—'}"
     if "[bmk] 墙钟到 BMK_WALL_DEADLINE" in sl:
         return "unfinished_wall", "墙钟到 BMK_WALL_DEADLINE"
     if "回合长度交给判定卡" not in sl:
@@ -140,14 +151,14 @@ wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
 WD_EVENTS = (json.load(open(wd)).get("events") or []) if wd and wd.exists() else []
 parts = defaultdict(list)
 for run in RUNS:
-    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith("g2op_manip_kosmo_")):
+    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith(("g2op_manip_kosmo_", "g1a2a_"))):
         st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
         parts[ep.name].append((st0, run, ep))
 
 records, rows = [], []
 for task, plist in sorted(parts.items()):
     plist.sort(key=lambda x: x[0])
-    m = MAN.get(task)
+    m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
     if m is None:
         continue
     merged, segs = [], []
@@ -233,7 +244,9 @@ for task, plist in sorted(parts.items()):
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),
             "robot": m["robot"], "note": m.get("note"), "segments": segs,
-            "has_video": bool(list(ep.glob("video/*/head.webm"))) and (hd / "frames.json").exists(),
+            "has_video": (bool(list(ep.glob("video/*/head.webm"))) and (hd / "frames.json").exists())
+                         or (ep / "video" / "third.mp4").exists(),
+            "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
         }
         rows.append(row)
         if judge:
@@ -282,7 +295,7 @@ summary["subtask_layer"] = sub
 try:
     cap = capability.capability_report(records)
     summary["capability_layer"] = cap
-    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title="kosmo G2 能力雷达"))
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"kosmo {os.environ.get('A2A_ROBOT', 'G2').upper()} 能力雷达"))
 except Exception as e:
     summary["capability_layer_error"] = repr(e)
 # Diagnosis 层

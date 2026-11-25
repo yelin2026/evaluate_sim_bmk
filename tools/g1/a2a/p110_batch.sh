@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# ON THE P110 HOST: Opus 5.5 + Agent2Act on the G1 (fixed base), several episodes in parallel.
+#   p110_batch.sh <run_id> <task> "<L0 L1 ...>" <reps> [max_parallel]
+# Code must already be in /mnt/data/yelin/sim/runs/<run_id>/code (tools/g1/a2a/p110_launch.sh does that from the Mac).
+# Each episode runs tools/g1/a2a/episode.sh in its own ctr container (same container setup as tools/p110/p110_gpu_run.sh)
+# on GPUs P110_GPUS (default 0 2 3 6 7; 1/4/5 are other people's), SLOTS_PER_GPU (3) slots per GPU; ports
+# 18800 + 20*GPU + 2*slot (Agent2Act) and +1 (bridge). The planner calls the Claude Messages bridge on this host
+# 127.0.0.1:18996 (tools/claude_messages_bridge.py with this host's Claude Code token), started here if not running.
+# Outputs: /mnt/data/yelin/sim/out/<run_id>/g1a2a_<task>_<l>_r<k>/ (see episode.sh), batch.log, run_config.json.
+set -uo pipefail
+RUN_ID=$1; TASK=$2; LEVELS=$3; REPS=$4; PAR=${5:-${MAX_PARALLEL:-3}}
+SIM=/mnt/data/yelin/sim
+ROOTFS=/mnt/data/yelin/geniesim4/rootfs
+CODE_HOST=$SIM/runs/$RUN_ID/code
+OUTB=$SIM/out/$RUN_ID
+GPUS=${P110_GPUS:-"0 2 3 6 7"}
+SLOTS=${SLOTS_PER_GPU:-3}
+MAX_USED_MB=${MAX_USED_MB:-70000}
+EP_TIMEOUT=${EP_TIMEOUT:-14400}    # wall seconds per episode (90 s of sim at ~1 decision / 1.5 sim s / 60-190 s)
+mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
+chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
+cat > "$OUTB/run_config.json" <<JSON
+{"run_id": "$RUN_ID", "policy": "a2a", "robot": "g1_dex1_base_fix", "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
+ "a2a_config": "${A2A_CFG:-g1_dex1_opus55.json}", "start_pose": "${START_POSE:-oracle}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
+ "max_s": ${MAX_S:-95}, "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": $PAR, "episode_timeout_s": $EP_TIMEOUT,
+ "manifest": "configs/kosmo_g1/a2a_manifest.json", "started": $(date +%s)}
+JSON
+echo "[g1batch] run $RUN_ID: $TASK levels [$LEVELS] x $REPS, $PAR in parallel, GPUs $GPUS"
+if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
+  mkdir -p "$OUTB/bridge"
+  nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
+    --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
+  echo $! > "$OUTB/bridge.pid"; sleep 2
+fi
+(exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[g1batch] Messages bridge not up"; exit 3; }
+
+run_one() {   # $1 level $2 rep
+  local lv=$1 rep=$2 name
+  name=g1a2a_${TASK}_$(echo "$lv" | tr 'L' 'l')_r$rep
+  while true; do
+    for g in $GPUS; do
+      used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
+      [ "${used:-99999}" -lt "$MAX_USED_MB" ] || continue
+      for k in $(seq 0 $((SLOTS - 1))); do
+        exec {fd}>"$SIM/locks/gpu${g}_g1a2a${k}.lock"
+        if flock -n $fd; then
+          local pb=$((18800 + 20 * g + 2 * k))
+          echo "[g1batch] $name -> GPU $g slot $k ports $pb/$((pb + 1)) $(date +%T)"
+          ENVS=()
+          while IFS= read -r e; do ENVS+=(--env "$e"); done < <(/usr/bin/python3.11 -c \
+            "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
+          ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
+            "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
+            --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
+            --env A2A_CFG="${A2A_CFG:-g1_dex1_opus55.json}" --env START_POSE="${START_POSE:-oracle}" --env CAMS="${CAMS:-head,left_wrist,right_wrist}" \
+            --env MAX_S="${MAX_S:-95}" --env VIDEO="${VIDEO:-1}" \
+            --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
+            --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
+            --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
+            --mount "type=bind,src=$OUTB,dst=/out,options=rbind:rw" \
+            --mount "type=bind,src=$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \
+            --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
+            --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
+            --cwd /tmp "$ROOTFS" "g1a2a_${RUN_ID}_${name}" /usr/local/bin/geniesim-entrypoint bash -lc \
+            "bash /code/tools/g1/a2a/episode.sh $TASK $lv /out/$name $pb $(( $(date +%s) + EP_TIMEOUT ))" \
+            > "$OUTB/$name.ctr.log" 2>&1 < /dev/null
+          echo "[g1batch] $name finished (rc $?) $(date +%T)"
+          exec {fd}>&-
+          return
+        fi
+        exec {fd}>&-
+      done
+    done
+    sleep 20
+  done
+}
+
+# interleave: L0 r1, L1 r1, ..., L4 r1, L0 r2, ... so every layout has a result early
+for ((r = 1; r <= REPS; r++)); do
+  for lv in $LEVELS; do
+    while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
+    run_one "$lv" "$r" < /dev/null &
+    sleep 30
+  done
+done
+wait
+echo "[g1batch] all done $(date +%T)"

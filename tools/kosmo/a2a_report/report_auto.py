@@ -205,7 +205,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         by[e["spec"]].append(e)
     # 1. 总体：做完 / 失败 / 未完成分开说，没成功的里有多少其实是没做完
     d, f, u = class_counts(valid)
-    inv = "（无效：" + "、".join(i["task"].replace("g2op_manip_kosmo_", "") for i in invalid) + "）" if invalid else ""
+    inv = "（无效：" + "、".join(re.sub(r"^(g2op_manip_kosmo_|g1a2a_)", "", i["task"]) for i in invalid) + "）" if invalid else ""
     pts = [f"{n + len(invalid)} 个回合有效 {n} 个{inv}；做完 {d}，失败 {f}，未完成 {u}"]
     if u:
         pts.append(f"未完成 = 没做完就被停，不算做错：{unfinished_txt(valid)}")

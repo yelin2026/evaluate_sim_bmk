@@ -52,7 +52,8 @@ ap.add_argument("--robot-usd", default="", help="default: Dex1 base-fix USD, or 
 ap.add_argument("--base", default="fixed", choices=["fixed", "floating"], help="floating = walking G1 (needs --loco)")
 ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy1.npz",
                 help="walking policy weights (.npz exported from Unitree's whole-body policy.onnx), used with --base floating")
-ap.add_argument("--start-pose", default="", help='floating base: "x,y,yaw_deg" instead of the task file\'s robot pose')
+ap.add_argument("--start-pose", default="", help='"x,y,yaw_deg" instead of the task file\'s robot pose (floating: '
+                "set at spawn; fixed: the robot root and its world-fixed root_joint are moved in the session layer)")
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
 ap.add_argument("--max-s", type=float, default=40.0, help="episode limit in simulated seconds")
 ap.add_argument("--physics-hz", type=float, default=None, help="default 120 (fixed) / 200 (floating, the walking policy's rate)")
@@ -159,6 +160,23 @@ with Usd.EditContext(stage, stage.GetSessionLayer()):
     stage.GetPrimAtPath(ROBOT_ROOT).GetReferences().SetReferences([Sdf.Reference(args.robot_usd)])
 for _ in range(5):
     app.update()
+if args.start_pose and not FLOATING:
+    # fixed base: the pelvis is welded to the world by root_joint (localPos0 = world position); move both in the
+    # session layer before physics starts, keep the task file's height. Task files stay untouched.
+    from pxr import Gf
+    sx, sy, syaw = (float(v) for v in args.start_pose.split(","))
+    rp = stage.GetPrimAtPath(ROBOT_ROOT)
+    op = rp.GetAttribute("xformOp:transform:pose")
+    z0 = float(op.Get().ExtractTranslation()[2]) if op and op.Get() is not None else 0.793
+    rot = Gf.Rotation(Gf.Vec3d(0, 0, 1), syaw)
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        op.Set(Gf.Matrix4d().SetRotate(rot) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(sx, sy, z0)))
+        rj = stage.GetPrimAtPath(f"{ROBOT_ROOT}/root_joint")
+        rj.GetAttribute("physics:localPos0").Set(Gf.Vec3f(sx, sy, z0))
+        rj.GetAttribute("physics:localRot0").Set(Gf.Quatf(rot.GetQuat()))
+    for _ in range(3):
+        app.update()
+    log(f"fixed base moved to start pose x={sx:.3f} y={sy:.3f} yaw={syaw:.1f} deg (z {z0:.3f}, session layer)")
 
 # Contact reports must be on before physics starts: adding the API later rebuilds the articulations.
 n_contact = 0
@@ -516,19 +534,24 @@ def observe(step, frames):
 video_dir = Path(args.video) if args.video else None
 frame_log = []
 vid_every = max(1, int(round(args.control_hz / args.video_fps)))
+
+
+def save_video(frames):
+    from PIL import Image
+    for name, img in frames.items():
+        d = video_dir / name
+        d.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(img).save(d / f"{len(frame_log):05d}.png")
+    frame_log.append(round(hook._t_now or 0.0, 4))
+
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
     while step < n_ctrl_max and not done:
         frames = render_frames() if (args.cams or (video_dir and step % vid_every == 0)) else {}
-        if video_dir and frames:
-            from PIL import Image
-            for name, img in frames.items():
-                d = video_dir / name
-                d.mkdir(parents=True, exist_ok=True)
-                Image.fromarray(img).save(d / f"{len(frame_log):05d}.png")
-            frame_log.append(round(hook._t_now or 0.0, 4))
+        if video_dir and frames and step % vid_every == 0:
+            save_video(frames)
         rows = [target]
         if client is not None:
             client.send(msgpack.packb(observe(step, frames), use_bin_type=True))
@@ -577,6 +600,10 @@ try:
             hook.step_callback(env, None)
             env.current_step += 1
             step += 1
+            # video at --video-fps also inside a chunk (the loop top renders only once per policy decision);
+            # the row that ends the chunk is rendered at the next loop top
+            if video_dir and step % vid_every == 0 and row is not rows[-1]:
+                save_video(render_frames())
             if hook.judge is not None and hook.judge.done:
                 done, end_reason = True, "judge_done"
                 break
@@ -594,7 +621,7 @@ finally:
                      "end": end_reason, "control_steps": step, "sim_s": round(sim_time, 3),
                      "wall_s": round(time.time() - t_wall, 1), "physics_hz": args.physics_hz,
                      "control_hz": args.control_hz, "video": str(video_dir) if video_dir else None,
-                     "base": args.base, "loco": args.loco if FLOATING else None,
+                     "base": args.base, "start_pose": args.start_pose or None, "loco": args.loco if FLOATING else None,
                      "foot_material_prims": FOOT_PRIMS if FLOATING else None,
                      "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report}
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")

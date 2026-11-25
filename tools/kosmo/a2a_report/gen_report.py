@@ -78,6 +78,12 @@ official_basic = sum(basic_sr) / len(basic_sr) if basic_sr else None
 basic_eps = [float(e["success"]) for k in ("K01", "K02") for e in by.get(k, [])]
 official_basic_ci = boot_mean(basic_eps)
 official_long = task_rows["K03"]["sr"]
+TESTED = [k for k in ("K01", "K02", "K03") if task_rows[k]["n"]]
+REPS = Counter((e["spec"], e["layout"]) for e in VALID)
+_per = sorted({(len({l for (kk, l) in REPS if kk == k}), max(c for (kk, _), c in REPS.items() if kk == k)) for k in TESTED})
+SAMPLE_TXT = "；".join(f"{k} {task_rows[k]['n']} 回合" for k in TESTED) + (
+    f"（{_per[0][0]} 个布局 × 每布局最多 {_per[0][1]} 回合）" if len(_per) == 1 else "")
+UNTESTED = [k for k in ("K01", "K02", "K03") if not task_rows[k]["n"]]
 
 # ---------- Subtask 层 ----------
 sub = S.get("subtask_layer", {})
@@ -156,9 +162,10 @@ w("</dl></div>")
 lo, hi = official_basic_ci
 w(f"<div><span class='k'>官方总分 · 基础任务</span><div class='big'>{pct(official_basic)}</div><span class='note'>K01 + K02 等权；bootstrap 95% 区间 {pct(lo)}–{pct(hi)}</span></div>")
 lo3, hi3 = task_rows['K03']['ci']
-w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>K03；Wilson 95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>")
+w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>K03；Wilson 95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>"
+  if task_rows["K03"]["n"] else "<div><span class='k'>官方总分 · 长程任务</span><div class='big' style='font-size:20px'>本轮未测</div><span class='note'>本轮没有 K03 回合</span></div>")
 w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>本轮只测了这一个被测方，没有排名</span></div>")
-w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。每任务只有 5 回合（5 个布局 × 1 个种子），区间很宽，只能看大致水平。</p></section>")
+w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p></section>")
 
 # 02 总览
 sub_mean = [e["progress"] or 0 for e in VALID]
@@ -173,6 +180,9 @@ w(head("task"))
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>做完 / 失败 / 未完成</th><th>只算判完的回合：成功 / 样本</th><th>严格成功率（全部有效回合，细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
 for k in ("K01", "K02", "K03"):
     r = task_rows[k]
+    if not r["n"]:
+        w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>0</td><td colspan='5'><span class='pill na'>本轮未测</span></td></tr>")
+        continue
     w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>{r['n']}</td>"
       f"<td class='num'>{r['done']} / {r['failed']} / {r['unfinished']}" + (f"<br><span class='note'>未完成：{E(r['unf_txt'])}</span>" if r['unfinished'] else "") + "</td>"
       f"<td class='num'>{r['done']}/{r['done'] + r['failed']}" + (f" = {pct(r['sr_judged'])}" if r['sr_judged'] is not None else "（没有判完的回合）") + "</td>"
@@ -184,16 +194,34 @@ w(f"<p class='note'>{E(END_DEF)}合计 {len(VALID)} 个有效回合：做完 {AL
   f"严格成功率按全部有效回合算（未完成也算没成功）；只算判完的回合（做完 + 失败，共 {_jd} 个）的成功率 {ALL_D}/{_jd}"
   + (f" = {pct(ALL_D / _jd)}，Wilson 95% 区间 {pct(wilson(ALL_D, _jd)[0])}–{pct(wilson(ALL_D, _jd)[1])}" if _jd else "") + "。</p>")
 w("<h3>按布局</h3><div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>L{i}</th>" for i in range(5)) + "</tr></thead><tbody>")
-for k in ("K01", "K02", "K03"):
-    cells = {e["layout"]: e for e in by.get(k, [])}
+for k in TESTED:
+    cells = defaultdict(list)
+    for e in by.get(k, []):
+        cells[e["layout"]].append(e)
     w(f"<tr><td>{k} {TASK_ZH[k]}</td>")
     for i in range(5):
-        e = cells.get(f"L{i}")
-        if not e:
+        es = cells.get(f"L{i}")
+        if not es:
             w("<td><span class='pill na'>无效 / 缺</span></td>"); continue
-        w(f"<td>{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s</span></td>")
+        w("<td>" + "<br>".join(f"{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s</span>" for e in es) + "</td>")
     w("</tr>")
-w("</tbody></table></div><p class='note'>每任务 5 回合 = 5 个布局 × 1 个种子。格子里是结束类别（做完 / 失败 / 未完成：被什么截断）。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数（K03 的两个推车检查点在 G2 版里不考，见下方说明）。</p></section>")
+w("</tbody></table></div><p class='note'>" + E(SAMPLE_TXT) + "。格子里是结束类别（做完 / 失败 / 未完成：被什么截断），同一布局的重复回合上下排列。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数"
+  + ("（K03 的两个推车检查点在 G2 版里不考，见下方说明）" if "K03" in TESTED else "") + "。</p>")
+_st = {}
+for e in VALID:
+    if e.get("stance"):
+        _st.setdefault((e["spec"], e["layout"]), e)
+if _st:
+    w("<h3>站位（测评条件）</h3><div class='na-box'>本轮是“固定基座 + 参考解站位”测评：机器人骨盆焊在地上，开局直接放在 BMK2 参考解的操作位，"
+      "不包含走到微波炉前这一步。layout 文件里的站位（离微波炉中心约 0.88 m）固定基座够不着把手；将来接上行走后由策略自己走过去，两种结果不能直接比较。</div>")
+    w("<div class='tbl'><table><thead><tr><th>任务 / 布局</th><th>实际站位 x, y, 朝向</th><th>layout 文件站位</th><th>离微波炉中心</th><th>来源</th></tr></thead><tbody>")
+    for (k, lv), e in sorted(_st.items()):
+        r, rl, st = e.get("robot") or [], e.get("robot_layout") or [], e["stance"]
+        w(f"<tr><td>{k} {lv}</td><td class='num'>{', '.join(f'{v:.3f}' for v in r[:2])}, {r[2]:.0f}°</td>"
+          f"<td class='num'>{', '.join(f'{v:.3f}' for v in rl[:2])}, {rl[2]:.0f}°</td>"
+          f"<td class='num'>{st.get('to_microwave_centre_m', 0):.3f} m（layout {st.get('layout_to_microwave_centre_m', 0):.3f} m）</td><td>{E(st.get('source', ''))}</td></tr>")
+    w("</tbody></table></div>")
+w("</section>")
 
 # 04 Subtask
 w(head("subtask"))

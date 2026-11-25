@@ -1,0 +1,410 @@
+[
+ {
+  "task": "g1a2a_open_microwave_l0",
+  "kosmo_task": "open_microwave",
+  "layout": "L0",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L0",
+    "mw_front": [
+     -1.0,
+     -0.0
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.2036,
+   -2.777,
+   0.0
+  ],
+  "robot_layout": [
+   -4.297,
+   -2.845,
+   0.0
+  ],
+  "stance": {
+   "source": "BMK2 参考解站位 kosmo/oracle_plans/mw_L0.json",
+   "d_door_m": 0.6,
+   "s_hinge_m": 0.25,
+   "to_microwave_centre_m": 0.777,
+   "layout_to_microwave_centre_m": 0.876
+  },
+  "instruction": "Open the microwave door.",
+  "note": "水吧台原位（扫描时的位置）"
+ },
+ {
+  "task": "g1a2a_open_microwave_l1",
+  "kosmo_task": "open_microwave",
+  "layout": "L1",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L1",
+    "mw_front": [
+     0.0,
+     1.0
+    ],
+    "support": "T11",
+    "furniture": [
+     [
+      [
+       -4.71,
+       -8.03
+      ],
+      [
+       -4.41,
+       -8.03
+      ],
+      [
+       -3.97,
+       -7.97
+      ],
+      [
+       -3.95,
+       -7.77
+      ],
+      [
+       -3.95,
+       -7.13
+      ],
+      [
+       -3.97,
+       -6.81
+      ],
+      [
+       -4.17,
+       -6.75
+      ],
+      [
+       -4.47,
+       -6.73
+      ],
+      [
+       -4.55,
+       -6.73
+      ],
+      [
+       -4.59,
+       -6.77
+      ],
+      [
+       -4.63,
+       -6.85
+      ],
+      [
+       -4.71,
+       -8.01
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.312,
+   -6.2734,
+   -90.0
+  ],
+  "robot_layout": [
+   -4.38,
+   -6.13,
+   -90.0
+  ],
+  "stance": {
+   "source": "BMK2 参考解站位 kosmo/oracle_plans/mw_L1.json",
+   "d_door_m": 0.55,
+   "s_hinge_m": 0.25,
+   "to_microwave_centre_m": 0.727,
+   "layout_to_microwave_centre_m": 0.876
+  },
+  "instruction": "Open the microwave door.",
+  "note": "沿墙卡座右桌 T11，门朝通道"
+ },
+ {
+  "task": "g1a2a_open_microwave_l2",
+  "kosmo_task": "open_microwave",
+  "layout": "L2",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L2",
+    "mw_front": [
+     0.0,
+     1.0
+    ],
+    "support": "T10",
+    "furniture": [
+     [
+      [
+       -6.79,
+       -7.71
+      ],
+      [
+       -6.75,
+       -8.01
+      ],
+      [
+       -6.15,
+       -8.01
+      ],
+      [
+       -6.11,
+       -7.85
+      ],
+      [
+       -6.09,
+       -7.33
+      ],
+      [
+       -6.09,
+       -6.67
+      ],
+      [
+       -6.11,
+       -6.65
+      ],
+      [
+       -6.13,
+       -6.63
+      ],
+      [
+       -6.79,
+       -6.63
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -6.432,
+   -6.2734,
+   -90.0
+  ],
+  "robot_layout": [
+   -6.5,
+   -6.13,
+   -90.0
+  ],
+  "stance": {
+   "source": "BMK2 参考解站位 kosmo/oracle_plans/mw_L2.json",
+   "d_door_m": 0.55,
+   "s_hinge_m": 0.25,
+   "to_microwave_centre_m": 0.727,
+   "layout_to_microwave_centre_m": 0.876
+  },
+  "instruction": "Open the microwave door.",
+  "note": "沿墙卡座中桌 T10，门朝通道"
+ },
+ {
+  "task": "g1a2a_open_microwave_l3",
+  "kosmo_task": "open_microwave",
+  "layout": "L3",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L3",
+    "mw_front": [
+     1.0,
+     -0.0
+    ],
+    "support": "T08",
+    "furniture": [
+     [
+      [
+       -9.13,
+       2.53
+      ],
+      [
+       -9.11,
+       2.31
+      ],
+      [
+       -9.09,
+       2.27
+      ],
+      [
+       -8.99,
+       2.25
+      ],
+      [
+       -8.23,
+       2.23
+      ],
+      [
+       -7.99,
+       2.23
+      ],
+      [
+       -7.81,
+       2.25
+      ],
+      [
+       -7.81,
+       2.89
+      ],
+      [
+       -8.29,
+       2.93
+      ],
+      [
+       -8.57,
+       2.95
+      ],
+      [
+       -8.99,
+       2.97
+      ],
+      [
+       -9.05,
+       2.97
+      ],
+      [
+       -9.09,
+       2.93
+      ],
+      [
+       -9.13,
+       2.55
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -7.3734,
+   2.482,
+   180.0
+  ],
+  "robot_layout": [
+   -7.23,
+   2.55,
+   180.0
+  ],
+  "stance": {
+   "source": "BMK2 参考解站位 kosmo/oracle_plans/mw_L3.json",
+   "d_door_m": 0.55,
+   "s_hinge_m": 0.25,
+   "to_microwave_centre_m": 0.727,
+   "layout_to_microwave_centre_m": 0.876
+  },
+  "instruction": "Open the microwave door.",
+  "note": "独立卡座桌 T08，门朝 +X"
+ },
+ {
+  "task": "g1a2a_open_microwave_l4",
+  "kosmo_task": "open_microwave",
+  "layout": "L4",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L4",
+    "mw_front": [
+     1.0,
+     -0.0
+    ],
+    "support": "T07",
+    "furniture": [
+     [
+      [
+       -9.25,
+       -2.63
+      ],
+      [
+       -9.21,
+       -2.67
+      ],
+      [
+       -9.13,
+       -2.69
+      ],
+      [
+       -8.51,
+       -2.71
+      ],
+      [
+       -7.87,
+       -2.71
+      ],
+      [
+       -7.85,
+       -2.67
+      ],
+      [
+       -7.85,
+       -2.05
+      ],
+      [
+       -7.89,
+       -2.01
+      ],
+      [
+       -8.57,
+       -1.99
+      ],
+      [
+       -9.15,
+       -1.99
+      ],
+      [
+       -9.19,
+       -2.01
+      ],
+      [
+       -9.23,
+       -2.07
+      ],
+      [
+       -9.25,
+       -2.59
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -7.3734,
+   -2.168,
+   180.0
+  ],
+  "robot_layout": [
+   -7.23,
+   -2.1,
+   180.0
+  ],
+  "stance": {
+   "source": "BMK2 参考解站位 kosmo/oracle_plans/mw_L4.json",
+   "d_door_m": 0.55,
+   "s_hinge_m": 0.25,
+   "to_microwave_centre_m": 0.727,
+   "layout_to_microwave_centre_m": 0.876
+  },
+  "instruction": "Open the microwave door.",
+  "note": "独立卡座桌 T07，门朝 +X"
+ }
+]

@@ -1,0 +1,23 @@
+{
+ "schema_version": 2,
+ "name": "G1_29dof_Dex1",
+ "revision": "1",
+ "robot_type": "g1_dex1",
+ "source": "Unitree G1 29-DoF with Dex1 parallel gripper, base-fix USD g1_29dof_with_dex1_base_fix1.usd (genie_sim_assets/robot/unitree_g1), measured offline with pxr (2026-11-25, tools/g1/a2a/make_g1_urdf.py + bounding boxes of the finger links in the authored pose). The wrist link here is {side}_ee_link = {side}_hand_base_link with axes renamed: ee +z = finger direction (hand +y), ee +y = jaw open/close axis (hand +x), ee +x = pad-width axis (hand +z). Finger pads ({side}_hand_Link*_3) span 95.3-144.8 mm along the finger direction, the farthest finger mesh point is at 147.3 mm; pads are 28.4 mm wide. The TCP is the pad centre, 120 mm along ee +z. Gripper command 0 = fully open (fingers about 120 mm apart), 1 = fully closed (G1 runner interface g1-bmk/0.1, normalised Dex1 finger travel).",
+ "tcp": {"axes": "wrist_parallel", "offset_m": {"left": [0, 0, 0.12], "right": [0, 0, 0.12]}},
+ "gripper_open_closed": {"left": [0.0, 1.0], "right": [0.0, 1.0]},
+ "grasp_geometry_calibration": {
+  "frame": "tcp_approach_axis",
+  "tcp_axes": {"approach": "+z", "open_close": "y", "pad_width": "x"},
+  "fingertip_beyond_tcp_m": 0.0273,
+  "pad_contact_zone_m": {"behind_tcp_m": 0.0247, "beyond_tcp_m": 0.0248},
+  "pad_width_m": 0.0284,
+  "pad_thickness_m": 0.0041,
+  "geometry_basis": "Axis-aligned bounds of the Dex1 finger links (hand_Link1_*/Link2_*) in the hand_base_link frame of the authored USD pose, measured from the TCP 120 mm along the finger direction. Mesh bounds, not PhysX collision bodies (the finger-body hulls reach 3.5-8 mm past the pads, BMK1 note); they do not certify clearance, contact or grasp success.",
+  "source": "pxr UsdGeom.BBoxCache on g1_29dof_with_dex1_base_fix1.usd, 2026-11-25"
+ },
+ "observations": [
+  {"text": "The Dex1 is a two-finger parallel gripper whose fingers slide symmetrically along the jaw axis; open, the inner pad faces are about 120 mm apart.", "source": "G1 runner gripper probe 2026-11-24 (run_episode.py --probe-gripper)"},
+  {"text": "The arm drives sag 5-10 cm under gravity when the arm reaches far out; expect the measured hand to sit below the commanded pose at full reach.", "source": "BMK1 physics note 2026-11-24"}
+ ]
+}

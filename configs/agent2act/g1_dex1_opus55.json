@@ -1,0 +1,149 @@
+{
+ "embodiment": {
+  "path": "g1_dex1_embodiment.json"
+ },
+ "execution": {
+  "allowed_modes": [
+   "motion"
+  ],
+  "body_execute_steps": 50,
+  "complete_hold_steps": 1000,
+  "execute_steps": 45,
+  "history": {
+   "interval": 0,
+   "last_n": 0,
+   "resolution": {}
+  },
+  "max_motion_continuations": 0,
+  "max_replans": 2,
+  "memory_size": 12,
+  "mode": "motion",
+  "motion_frame": "base_link",
+  "motion_frame_axes": [
+   "forward",
+   "left",
+   "up"
+  ],
+  "need_depth": true,
+  "retry_ik_exhaustion": true,
+  "terminal_on_planning_exhaustion": false
+ },
+ "logging": {
+  "format": "text"
+ },
+ "motion": {
+  "min_duration_s": 0.0,
+  "min_gripper_duration_s": 0.0,
+  "speed_fraction": 1.0,
+  "target_hold_s": 0.0
+ },
+ "motion_backend": {
+  "type": "urdf_joint",
+  "path": "/code/configs/agent2act/g1_dex1_fixed.urdf",
+  "frame": "base_link",
+  "left_link": "left_ee_link",
+  "right_link": "right_ee_link",
+  "accept_translation_m": 0.01,
+  "accept_rotation_rad": 0.02,
+  "waist_yaw_joint": "waist_yaw_joint",
+  "waist_settle_s": 1.0
+ },
+ "planner": {
+  "type": "anthropic",
+  "model": "claude-opus-5-5",
+  "endpoint": "http://127.0.0.1:18996/v1/messages",
+  "api_key_env": null,
+  "json_mode": false,
+  "reasoning_effort": "high",
+  "reasoning_summary": null,
+  "max_output_tokens": 32768,
+  "timeout_s": 300,
+  "compact_motion_context": true,
+  "concise_tracking_feedback": true,
+  "current_observation_only": true,
+  "decision_history_turns": 6,
+  "diagnostic_mode": true,
+  "enable_depth_measurement": false,
+  "enable_raw_depth_query": false,
+  "history_frames": 0,
+  "image_max_side": 640,
+  "image_quality": 85,
+  "max_retries": 20,
+  "retry_backoff_s": 1,
+  "retry_max_delay_s": 60,
+  "send_raw_depth_image": true,
+  "use_depth": true,
+  "use_grasp_geometry": true,
+  "use_gripper_center": true,
+  "use_height_prior": false
+ },
+ "ranked_motion_candidate_count": 5,
+ "ranked_motion_candidates": true,
+ "robot": {
+  "robot_type": "g1_dex1",
+  "left_joints": [
+   "left_shoulder_pitch_joint",
+   "left_shoulder_roll_joint",
+   "left_shoulder_yaw_joint",
+   "left_elbow_joint",
+   "left_wrist_roll_joint",
+   "left_wrist_pitch_joint",
+   "left_wrist_yaw_joint"
+  ],
+  "right_joints": [
+   "right_shoulder_pitch_joint",
+   "right_shoulder_roll_joint",
+   "right_shoulder_yaw_joint",
+   "right_elbow_joint",
+   "right_wrist_roll_joint",
+   "right_wrist_pitch_joint",
+   "right_wrist_yaw_joint"
+  ],
+  "body_joints": [
+   "waist_yaw_joint",
+   "waist_roll_joint",
+   "waist_pitch_joint"
+  ],
+  "body_limits": [
+   [
+    -2.618,
+    2.618
+   ],
+   [
+    -0.52,
+    0.52
+   ],
+   [
+    -0.52,
+    0.52
+   ]
+  ],
+  "body_speed_limits": [
+   1.0,
+   1.0,
+   1.0
+  ],
+  "dt_s": 0.03333333333333333,
+  "enforce_speed_limits": false,
+  "gripper_bounds": [
+   [
+    0.0,
+    1.0
+   ],
+   [
+    0.0,
+    1.0
+   ]
+  ],
+  "max_chunk_steps": 256,
+  "supports_eef": true
+ },
+ "server": {
+  "host": "127.0.0.1",
+  "port": 18999
+ },
+ "simulator_codec": {
+  "type": "corobot"
+ },
+ "version": 1
+}

@@ -40,3 +40,40 @@ P110_ENV = [
     "genie_sim 克隆同一提交 a3995e9，每次批跑同步工作站本地改动；每张卡第一次启动 Isaac 编译着色器约 160 s。",
     "P110 → Mac 只有约 7 KB/s：规划器在 P110 本机调 claude -p，视频在 P110 上剪短后再传。",
 ]
+
+
+# G1 版（tools/g1/a2a/：Opus 5.5 + Agent2Act 经 G1 桥控制 Unitree G1，固定基座）：A2A_ROBOT=g1 时用下面这些
+import os as _os
+if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
+    ROBOT_SHORT = "G1"
+    COVER = {
+        "被测方": "Claude Opus 5.5（规划）+ genie_sim 自带 Agent2Act（motion 模式，末端位姿动作，控双臂、腰转、夹爪），经 G1 桥接入",
+        "模型类型": "大模型 Agent（LLM 规划 + 运动执行）",
+        "赛道": "零样本：没有任何任务示范或微调",
+        "接入条件": "动作档：骨盆系末端位姿 + 夹爪（Agent2Act 用 G1 URDF 解 IK）；观测：头部 RGB-D + 两腕 RGB，每帧带相机标定；不给真值",
+        "本体": "Unitree G1 29 自由度 + Dex1 夹爪，固定基座（骨盆焊在地上，腿不动）",
+        "站位": "BMK2 参考解操作位（离门面 0.55–0.60 m），不含走到微波炉前；layout 原站位固定基座够不着",
+        "评测模式": "同步步进：推理期间物理暂停（G1 运行器 tools/g1/run_episode.py）",
+    }
+    VERSIONS = {
+        "评测集": "kosmo K01 开微波炉 × 5 布局（kosmo/layouts.py，tasks/open_microwave/L0–L4.usda），每布局多回合",
+        "判定卡": "specs/tasks/K01.yaml，绑定 configs/kosmo_g1/a2a_manifest.json（python -m bmk.kosmo_layout bindings）",
+        "仿真平台": "G1 运行器 tools/g1/run_episode.py（geniesim4 镜像 Isaac Sim 6.2），物理 120 Hz、控制 30 Hz，BMK6 规范物理设置",
+        "Agent2Act": "genie_sim a3995e9 source/agent2act，未改代码；配置 configs/agent2act/g1_dex1_opus55.json、G1 URDF g1_dex1_fixed.urdf（由 Dex1 USD 生成，FK 与仿真一致）",
+        "推理硬件": "P110：8 × RTX PRO 6000 96 GB，规划器经本机桥调 Claude Code（claude -p）",
+        "复现": "Mac 上：bash tools/g1/a2a/p110_launch.sh open_microwave 'L0 L1 L2 L3 L4' 2 3；跑完 bash tools/g1/a2a/p110_report.sh <run_id>",
+    }
+    CHAIN = [
+        ("G1 运行器", "tools/g1/run_episode.py：kosmo 任务场景 + Dex1 G1 固定基座，g1-bmk/0.1 websocket 协议"),
+        ("判定钩子", "BmkJudgeHook：在线判定 K01，写 result.json / states.jsonl"),
+        ("G1 桥", "tools/g1/a2a/g1_a2a_bridge.py：g1-bmk/0.1 ↔ CoRobot（关节、夹爪、FK 末端位姿、图像 + 每帧标定）"),
+        ("Agent2Act", "genie_sim 自带，motion 模式，urdf_joint 编译器用 G1 URDF 解 IK（双臂 + 腰转）"),
+        ("本机桥", "claude_messages_bridge.py，端口 18996，记每次调用"),
+        ("claude -p", "Opus 5.5，P110 本机登录"),
+    ]
+    BATCH = [
+        ("p110_launch.sh", "Mac：同步工作站代码（记代码版本）、任务、genie_sim 改动到 P110，起批跑"),
+        ("p110_batch.sh", "按布局交错排回合、限并行、每回合墙钟上限，记批跑配置"),
+        ("episode.sh", "每回合一个 ctr 容器：起 Agent2Act + G1 桥 + G1 运行器，录像转 mp4"),
+        ("收尾", "p110_report.sh：a2a_report_data.py 重判 → make_reports.sh 出两份报告"),
+    ]
