@@ -1,8 +1,8 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T07:52:44+00:00",
+ "created": "2026-11-25T12:46:02+00:00",
  "environment": {
-  "code_commit": "e96b569992199bc6379a27298143b5601dbfcce8",
+  "code_commit": "ac0307b8796c2afeb8aafddc24418e82cd94c819",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
@@ -340,28 +340,28 @@
    "size": 5268
   },
   "background/kosmo_appliances/tasks/open_microwave.usda": {
-   "sha256": "475adbbfec7d863647d90719c956b210ab903053d94bc05923d9bb51bdea676e",
-   "size": 4704
+   "sha256": "817e61f0cd7c604d66074f2daca18027249f9352b2c8258973373a7c6114b454",
+   "size": 4719
   },
   "background/kosmo_appliances/tasks/open_microwave/L0.usda": {
-   "sha256": "4ea5a5a59bae0e103f7f3f97a8b09b67ea1e0344a9eaea58a69154901041ada0",
-   "size": 5250
+   "sha256": "c9e297d34edd38ab18b787b2fe7bb7e3d2c398fd12041cdacca47198914d1ab8",
+   "size": 5265
   },
   "background/kosmo_appliances/tasks/open_microwave/L1.usda": {
-   "sha256": "1b748bd0a9ff4e2535d0eb33aa75a15195ae913fca23295d532d83885fb89148",
-   "size": 5300
+   "sha256": "d1608810a5be4b045218b92ed6a7e7a2917ed2be9c9377aaed24574b72399ab1",
+   "size": 5315
   },
   "background/kosmo_appliances/tasks/open_microwave/L2.usda": {
-   "sha256": "126f24610eefba64d5eaf8f2ffd41a4a858366e948a93d857f8c00c06a89fd8d",
-   "size": 5294
+   "sha256": "f992d7789b3a224a563e991582bcffdbfce83d626bc6695115cf87ef677c47a5",
+   "size": 5309
   },
   "background/kosmo_appliances/tasks/open_microwave/L3.usda": {
-   "sha256": "854fa776c759a5f23a82637c56ab34901efa7af7f3077f00e9d79346a5994ca1",
-   "size": 5273
+   "sha256": "985e7474e553a97f6df9838d838a8223c5e1c5aa2e7aaed062fbbf818ed066c4",
+   "size": 5288
   },
   "background/kosmo_appliances/tasks/open_microwave/L4.usda": {
-   "sha256": "98da1bd237f3cc5dc9162e2b40ef6953588017bdfdb327bceded1110d2d5545e",
-   "size": 5273
+   "sha256": "85fe943fefe854a8b4277016f3b5ce8bdbd69f0e4af11ce784ecdb9ba1771999",
+   "size": 5288
   },
   "objects/benchmark/beverage_bottle/benchmark_beverage_bottle_001/Aligned.usd": {
    "sha256": "dcf9c184bf5b20b252563017b6900ddb588871692909fde1fe65800c1a65849a",
@@ -2084,5 +2084,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 1181160648
+ "total_bytes": 1181160738
 }
