@@ -1,0 +1,485 @@
+diff --git a/source/agent2act/src/agent2act/adapters/motion/base.py b/source/agent2act/src/agent2act/adapters/motion/base.py
+new file mode 100644
+index 0000000..cf9ad7e
+--- /dev/null
++++ b/source/agent2act/src/agent2act/adapters/motion/base.py
+@@ -0,0 +1,162 @@
++# Copyright (c) 2023-2026, AgiBot Inc. All Rights Reserved.
++# Author: Genie Sim Team
++# License: Mozilla Public License Version 2.0
++
++"""Mobile-base moves for motion decisions (opt-in ``motion_backend.base_control``).
++
++A waypoint ``base_move: [forward_m, left_m, yaw_rad]`` is a pose delta relative to the base pose
++when the chunk starts, expressed in that base frame. The simulator (CoRobot ``wheels`` POSE_DELTA)
++servoes the base to that target in closed loop and keeps holding it afterwards; this adapter only
++issues the command. Arms hold their measured joints and ride with the base."""
++
++import math
++from copy import deepcopy
++from typing import Any
++
++from agent2act.adapters.telemetry import record_artifact
++from agent2act.domain.actions import hold_chunk
++from agent2act.domain.models import (
++    ActionChunk,
++    ContractError,
++    Decision,
++    Observation,
++    RobotSpec,
++    number,
++    vector,
++)
++from agent2act.domain.ports import ActionExecutor
++from agent2act.domain.validation import ActionValidator
++
++_DEFAULTS = {
++    "max_translation_m": 1.5,
++    "max_rotation_rad": math.pi,
++    "linear_speed_m_s": 0.5,
++    "angular_speed_rad_s": 0.8,
++    "min_duration_s": 1.0,
++    # Extra deadline so a 1 m drive is at rest before the next observation (simulator settle wait is 2 s).
++    "settle_s": 1.0,
++}
++
++
++def base_options(options: Any) -> dict[str, float]:
++    if options is True or options == {}:
++        options = {}
++    if not isinstance(options, dict) or set(options) - set(_DEFAULTS):
++        raise ContractError(f"base_control accepts only {sorted(_DEFAULTS)}")
++    result = dict(_DEFAULTS)
++    for key, value in options.items():
++        result[key] = number(value, f"base_control.{key}")
++        if result[key] < 0 or (result[key] == 0 and key != "settle_s"):
++            raise ContractError(f"base_control.{key} must be positive")
++    if result["max_rotation_rad"] > math.pi + 1e-9:
++        raise ContractError("base_control.max_rotation_rad must not exceed pi")
++    return result
++
++
++class BaseMotionExecutor:
++    """Compile ``base_move`` waypoints; delegate every other motion to the wrapped compiler."""
++
++    mode = "motion"
++
++    def __init__(self, executor: ActionExecutor, spec: RobotSpec, options: Any) -> None:
++        try:
++            self.options = base_options(options)
++        except ContractError:
++            executor.close()
++            raise
++        self.executor = executor
++        self.spec = spec
++        self.validator = ActionValidator(spec)
++        self.closed = False
++
++    def describe(self) -> dict[str, Any]:
++        o = self.options
++        return {
++            **self.executor.describe(),
++            "base_control": {
++                "waypoint_field": "base_move",
++                "units": "[forward_m, left_m, yaw_rad]",
++                "frame": "current base_link at the start of the move (x forward, y left, z up)",
++                "positive_yaw": "counterclockwise seen from above (turn left); negative turns right",
++                "max_translation_m": o["max_translation_m"],
++                "max_rotation_rad": o["max_rotation_rad"],
++                "planned_speeds": {
++                    "linear_m_s": o["linear_speed_m_s"],
++                    "angular_rad_s": o["angular_speed_rad_s"],
++                },
++                "min_duration_s": o["min_duration_s"],
++                "settle_s": o["settle_s"],
++                "world_pose_observed": False,
++                "meaning": "Relative base pose target. The simulator servoes the base to it in closed loop, holds it "
++                "while later arm actions run, and waits for the base to settle before the next observation. "
++                "No world base pose is reported; confirm the new position from the next images.",
++            },
++        }
++
++    def generate(self, observation: Observation, decision: Decision) -> ActionChunk:
++        if self.closed:
++            raise RuntimeError("base motion executor is closed")
++        motion = decision.motion
++        waypoints = motion.get("waypoints") if isinstance(motion, dict) else None
++        if not isinstance(waypoints, list) or not any(
++            isinstance(w, dict) and "base_move" in w for w in waypoints
++        ):
++            return self.executor.generate(observation, decision)
++        if len(waypoints) != 1:
++            raise ContractError("base_move must be the only waypoint of its decision")
++        waypoint = waypoints[0]
++        extra = set(waypoint) - {"base_move", "grippers", "duration_s"}
++        if extra:
++            raise ContractError(
++                f"a base_move waypoint accepts only grippers and duration_s besides base_move, not {sorted(extra)}; "
++                "arms keep their joint angles and ride with the base. Move arms or waist in a separate decision."
++            )
++        dx, dy, dyaw = vector(waypoint["base_move"], 3, "base_move")
++        distance = math.hypot(dx, dy)
++        o = self.options
++        if distance > o["max_translation_m"] + 1e-9:
++            raise ContractError(
++                f"base_move translation {distance:.3f} m exceeds max_translation_m {o['max_translation_m']}; split the move"
++            )
++        if abs(dyaw) > o["max_rotation_rad"] + 1e-9:
++            raise ContractError(
++                f"base_move yaw {dyaw:.3f} rad exceeds max_rotation_rad {o['max_rotation_rad']:.3f}; split the turn"
++            )
++        duration = max(
++            o["min_duration_s"],
++            distance / o["linear_speed_m_s"] + abs(dyaw) / o["angular_speed_rad_s"] + o["settle_s"],
++            number(waypoint.get("duration_s", 0.0), "waypoint duration_s"),
++        )
++        steps = math.ceil(duration / self.spec.dt_s - 1e-9)
++        if steps > self.spec.max_chunk_steps:
++            raise ContractError("base_move duration exceeds robot max_chunk_steps; split the move")
++        chunk = hold_chunk(observation, self.spec, steps=steps)
++        if "grippers" in waypoint and waypoint["grippers"] is not None:
++            grippers = vector(waypoint["grippers"], 2, "waypoint grippers")
++            chunk.grippers = [list(grippers) for _ in range(steps)]
++        target = [dx, dy, dyaw]
++        chunk.base = [list(target) for _ in range(steps)]
++        chunk.metadata.update(
++            compiler="base_move",
++            motion_steps=steps,
++            target_hold_steps=0,
++            base_motion={
++                "commanded_delta": target,
++                "duration_s": steps * self.spec.dt_s,
++                "meaning": "Commanded base pose delta; the simulator servoes it in closed loop. Actual arrival must "
++                "be checked in the next observation.",
++            },
++        )
++        self.validator.validate(chunk, observation)
++        record_artifact(
++            "motion-base-move", {"base_move": target, "steps": steps, "waypoint": deepcopy(waypoint)}
++        )
++        return chunk
++
++    def reset(self) -> None:
++        self.executor.reset()
++
++    def close(self) -> None:
++        if not self.closed:
++            self.closed = True
++            self.executor.close()
+diff --git a/source/agent2act/src/agent2act/adapters/planners/motion_context.py b/source/agent2act/src/agent2act/adapters/planners/motion_context.py
+index e6e4360..e989bc4 100644
+--- a/source/agent2act/src/agent2act/adapters/planners/motion_context.py
++++ b/source/agent2act/src/agent2act/adapters/planners/motion_context.py
+@@ -57,6 +57,11 @@ def _with_waist_control(result: dict[str, Any], execution: dict[str, Any]) -> di
+         result["context"]["execution"]["waist_control"] = deepcopy(waist)
+         if execution.get("body_execute_steps"):
+             result["context"]["execution"]["body_execute_steps"] = execution["body_execute_steps"]
++    base = execution.get("base_control") or execution.get("executors", {}).get("motion", {}).get(
++        "base_control"
++    )
++    if base:
++        result["context"]["execution"]["base_control"] = deepcopy(base)
+     return result
+ 
+ 
+diff --git a/source/agent2act/src/agent2act/adapters/planners/prompts.py b/source/agent2act/src/agent2act/adapters/planners/prompts.py
+index 5182248..205cf9c 100644
+--- a/source/agent2act/src/agent2act/adapters/planners/prompts.py
++++ b/source/agent2act/src/agent2act/adapters/planners/prompts.py
+@@ -45,6 +45,30 @@ waist_control.limits_rad. waist_control.episode_start_rad is the waist angle at
+ return to it when the task asks for the initial posture.
+ """
+ 
++BASE_INSTRUCTIONS = """
++
++MOBILE BASE CONTROL
++context.execution.base_control is present: the robot stands on a mobile base that you can drive. A
++motion decision whose ONLY waypoint is {"base_move":[forward_m, left_m, yaw_rad]} moves the base by that
++amount relative to its CURRENT pose, in the current base_link frame: forward_m along the current
++heading, left_m sideways to the left (negative = right), yaw_rad the final heading change
++(positive turns left / counterclockwise seen from above, negative turns right). Example: turn right by
++90 degrees in place is [0, 0, -1.5708]; drive 0.8 m straight ahead is [0.8, 0, 0]. The base reaches the
++translated point and the final heading together. Stay within base_control.max_translation_m and
++base_control.max_rotation_rad; split longer trips into several moves. A base_move waypoint may also
++carry grippers (for example keep a grasp closed), but no arm poses and no waist_yaw: both arms keep
++their joint angles and ride with the base, so a grasped object or a held handle (such as a shopping
++cart) is carried or pushed along. Move the arms in separate decisions before or after the drive; while
++arms move, the base holds its last position. For ranked candidates, the alternatives may be the same
++base_move or different moves toward the same goal. Because base_link moves with the robot, every
++base_link coordinate of the scene changes after a drive: re-estimate object positions from the next
++observation, never reuse old base_link targets. No world position of the base is reported: use the head
++camera to judge how far to drive (the floor, tables and shelves give scale), drive in moderate steps
++when the distance is uncertain, and confirm the new position from the next images before reaching.
++Drive the base when a target is out of the arms' reach or a task needs the robot somewhere else; do not
++drive for corrections of a few centimetres that the arms can make.
++"""
++
+ STATIC_RGB_CALIBRATION_INSTRUCTIONS = """
+ 
+ RGB camera calibration in this request:
+diff --git a/source/agent2act/src/agent2act/adapters/planners/responses.py b/source/agent2act/src/agent2act/adapters/planners/responses.py
+index 5e67f81..c05311a 100644
+--- a/source/agent2act/src/agent2act/adapters/planners/responses.py
++++ b/source/agent2act/src/agent2act/adapters/planners/responses.py
+@@ -49,6 +49,7 @@ from .motion_context import (
+     without_speed_context,
+ )
+ from .prompts import (
++    BASE_INSTRUCTIONS,
+     FINAL_HOLD_INSTRUCTIONS,
+     STATIC_RGB_CALIBRATION_INSTRUCTIONS,
+     WAIST_INSTRUCTIONS,
+@@ -114,7 +115,7 @@ def _normalize_motion_decision(data: Any, observation: Observation) -> Any:
+             if isinstance(value, list) and len(value) == 3:
+                 observed = observation.eef(arm, frame)
+                 normalized[key] = value + observed[3:]
+-        for key in ("grippers", "waist_yaw"):
++        for key in ("grippers", "waist_yaw", "base_move"):
+             if normalized.get(key) is None:
+                 normalized.pop(key, None)
+         waypoints.append(normalized)
+@@ -371,6 +372,7 @@ class ResponsesPlanner:
+         self._unrestricted_fixed_motion = False
+         self._prompt_profile: PromptProfile = "review"
+         self._waist_control_active = False
++        self._base_control_active = False
+         self._final_hold_active = False
+         self._episode_start_body: list[float] | None = None
+         self._visual_sequence: int | None = None
+@@ -382,6 +384,7 @@ class ResponsesPlanner:
+     def reset(self) -> None:
+         self._prompt_profile = "review"
+         self._waist_control_active = False
++        self._base_control_active = False
+         self._final_hold_active = False
+         self._episode_start_body = None
+         self._ranked_motion_candidates = False
+@@ -794,6 +797,9 @@ class ResponsesPlanner:
+         self._waist_control_active = self._prompt_profile == "motion" and bool(
+             context.get("execution", {}).get("executors", {}).get("motion", {}).get("waist_control")
+         )
++        self._base_control_active = self._prompt_profile == "motion" and bool(
++            context.get("execution", {}).get("executors", {}).get("motion", {}).get("base_control")
++        )
+         self._final_hold_active = bool(context.get("execution", {}).get("complete_hold_steps"))
+         self._fixed_motion_steps = (
+             context.get("execution", {})
+@@ -1185,6 +1191,7 @@ class ResponsesPlanner:
+         """Instructions for optional per-request context: waist control and motion options."""
+         return (
+             (WAIST_INSTRUCTIONS if waist and self._waist_control_active else "")
++            + (BASE_INSTRUCTIONS if self._base_control_active else "")
+             + (FINAL_HOLD_INSTRUCTIONS if self._final_hold_active else "")
+             + (
+                 ranked_motion_instructions(self._ranked_motion_candidate_count)
+diff --git a/source/agent2act/src/agent2act/adapters/simulators/corobot.py b/source/agent2act/src/agent2act/adapters/simulators/corobot.py
+index c99b296..712f0a5 100644
+--- a/source/agent2act/src/agent2act/adapters/simulators/corobot.py
++++ b/source/agent2act/src/agent2act/adapters/simulators/corobot.py
+@@ -77,6 +77,8 @@ def encode_result(chunk: ActionChunk, *, history: dict, need_depth: bool) -> dic
+             "left_effector": [[g[0]] for g in chunk.grippers],
+             "right_effector": [[g[1]] for g in chunk.grippers],
+             **({"waist": {"kind": "JOINT_ABS", "values": chunk.body}} if chunk.body else {}),
++            # CoRobot servoes the base toward the LAST row, relative to the chunk-start base pose.
++            **({"wheels": {"kind": "POSE_DELTA", "values": chunk.base}} if chunk.base else {}),
+             "history": history,
+             "need_depth": need_depth,
+             **({"episode_done": True} if chunk.metadata.get("episode_terminal") is True else {}),
+diff --git a/source/agent2act/src/agent2act/application/runtime.py b/source/agent2act/src/agent2act/application/runtime.py
+index 258e0a3..bd30a0c 100644
+--- a/source/agent2act/src/agent2act/application/runtime.py
++++ b/source/agent2act/src/agent2act/application/runtime.py
+@@ -617,6 +617,9 @@ class AgentRuntime:
+                 ):
+                     # A commanded body motion (e.g. a waist turn) is issued as one longer prefix.
+                     step_limit = max(step_limit, self.config.body_execute_steps)
++                if chunk.base:
++                    # One base pose target per chunk: the simulator's servo deadline is the issued length.
++                    step_limit = max(step_limit, chunk.steps)
+                 chunk = chunk.prefix(step_limit)
+                 chunk.metadata.update(
+                     {
+@@ -662,6 +665,7 @@ class AgentRuntime:
+                             "right_arm": chunk.right_arm[-1],
+                             "grippers": chunk.grippers[-1],
+                             "body": chunk.body[-1] if chunk.body else [],
++                            **({"base_move": chunk.base[-1]} if chunk.base else {}),
+                         },
+                         "mode": decision.mode,
+                         "backend": chunk.metadata.get("backend"),
+diff --git a/source/agent2act/src/agent2act/bootstrap.py b/source/agent2act/src/agent2act/bootstrap.py
+index 002d1a7..9e62469 100644
+--- a/source/agent2act/src/agent2act/bootstrap.py
++++ b/source/agent2act/src/agent2act/bootstrap.py
+@@ -10,6 +10,7 @@ from typing import Any
+ from uuid import uuid4
+ 
+ from agent2act.adapters.kinematics.urdf import UrdfKinematics
++from agent2act.adapters.motion.base import BaseMotionExecutor
+ from agent2act.adapters.motion.urdf_joint import UrdfJointMotion
+ from agent2act.adapters.planners.anthropic import AnthropicPlanner
+ from agent2act.adapters.planners.chat_completions import ChatCompletionsPlanner
+@@ -95,12 +96,17 @@ class ApplicationFactory:
+                 rollback.callback(codec.close)
+                 planner = self.registry.planners.resolve(settings.planner.type)(settings.planner.options)
+                 rollback.callback(planner.close)
++                motion_options = dict(settings.motion_backend.options)
++                base_control = motion_options.pop("base_control", None)
+                 motion = self.registry.motions.resolve(settings.motion_backend.type)(
+                     spec,
+                     settings.motion.to_timing(settings.execution.execute_steps),
+-                    settings.motion_backend.options,
++                    motion_options,
+                 )
+                 rollback.callback(motion.close)
++                if base_control is not None:
++                    motion = BaseMotionExecutor(motion, spec, base_control)
++                    rollback.callback(motion.close)
+                 if settings.ranked_motion_candidates:
+                     motion = RankedMotionExecutor(motion, spec, settings.ranked_motion_candidate_count)
+                     rollback.callback(motion.close)
+diff --git a/source/agent2act/src/agent2act/domain/models.py b/source/agent2act/src/agent2act/domain/models.py
+index 9960c75..abc1161 100644
+--- a/source/agent2act/src/agent2act/domain/models.py
++++ b/source/agent2act/src/agent2act/domain/models.py
+@@ -166,6 +166,8 @@ class ActionChunk:
+     grippers: list[list[float]]
+     metadata: dict[str, Any] = field(default_factory=dict)
+     body: list[list[float]] = field(default_factory=list)
++    # Mobile-base pose delta per step, [forward_m, left_m, yaw_rad] relative to the chunk-start base pose.
++    base: list[list[float]] = field(default_factory=list)
+ 
+     @property
+     def steps(self) -> int:
+@@ -181,6 +183,7 @@ class ActionChunk:
+             self.grippers[:steps],
+             dict(self.metadata),
+             self.body[:steps],
++            self.base[:steps],
+         )
+ 
+     @classmethod
+@@ -188,7 +191,7 @@ class ActionChunk:
+         if not isinstance(data, dict):
+             raise ContractError("action must be an object")
+         expected = {"kind", "frame", "dt_s", "left_arm", "right_arm", "grippers"}
+-        if set(data) - {"body"} != expected:
++        if set(data) - {"body", "base"} != expected:
+             raise ContractError(f"action requires exactly {sorted(expected)}")
+         return cls(**data)
+ 
+diff --git a/source/agent2act/src/agent2act/domain/validation.py b/source/agent2act/src/agent2act/domain/validation.py
+index 5cdc542..bcbec03 100644
+--- a/source/agent2act/src/agent2act/domain/validation.py
++++ b/source/agent2act/src/agent2act/domain/validation.py
+@@ -34,6 +34,10 @@ class ActionValidator:
+             raise ContractError("body actions require configured body joints")
+         if chunk.body and len(chunk.body) != chunk.steps:
+             raise ContractError("body actions must have the same horizon")
++        if not isinstance(chunk.base, list) or (chunk.base and len(chunk.base) != chunk.steps):
++            raise ContractError("base actions must have the same horizon")
++        for values in chunk.base:
++            vector(values, 3, "base action")
+         vector(obs.body, len(s.body_joints), "observed body")
+         # Like grippers: setpoint continuity is checked against the last issued body command.
+         previous_body = vector(
+diff --git a/source/agent2act/tests/unit/test_base_control.py b/source/agent2act/tests/unit/test_base_control.py
+new file mode 100644
+index 0000000..3e6b168
+--- /dev/null
++++ b/source/agent2act/tests/unit/test_base_control.py
+@@ -0,0 +1,94 @@
++# Copyright (c) 2023-2026, AgiBot Inc. All Rights Reserved.
++# Author: Genie Sim Team
++# License: Mozilla Public License Version 2.0
++
++"""Opt-in mobile-base moves: compiled as one POSE_DELTA chunk, issued whole, encoded as wheels."""
++
++import math
++
++import pytest
++
++from agent2act.adapters.motion.base import BaseMotionExecutor
++from agent2act.adapters.planners.motion_context import motion_only_state
++from agent2act.adapters.simulators.corobot import encode_result
++from agent2act.bootstrap import build_session
++from agent2act.domain.models import ContractError, Decision
++from agent2act.domain.timing import MotionTiming
++from agent2act.execution.motion import MotionCompiler
++
++
++def base_decision(move, **extra):
++    return {
++        "mode": "motion",
++        "instruction": "drive",
++        "reason": "target out of reach",
++        "motion": {"frame": "base_link", "waypoints": [{"base_move": move, **extra}]},
++    }
++
++
++def executor(spec, options=None):
++    return BaseMotionExecutor(MotionCompiler(spec, MotionTiming()), spec, options or {})
++
++
++def test_base_move_compiles_to_constant_pose_delta(spec, observation):
++    ex = executor(spec)
++    chunk = ex.generate(observation, Decision.from_dict(base_decision([1.0, 0.0, 0.0])))
++    # 1 m at 0.5 m/s planned speed + 1 s settle = 3 s; dt 0.05 s -> 60 steps.
++    assert chunk.steps == 60
++    assert all(row == [1.0, 0.0, 0.0] for row in chunk.base)
++    n = len(spec.left_joints)
++    assert all(row == observation.joints[:n] for row in chunk.left_arm)
++    wire = encode_result(chunk, history={}, need_depth=False)["result"]
++    assert wire["wheels"] == {"kind": "POSE_DELTA", "values": chunk.base}
++    assert ex.describe()["base_control"]["waypoint_field"] == "base_move"
++    turn = ex.generate(observation, Decision.from_dict(base_decision([0, 0, -math.pi / 2])))
++    assert turn.steps == math.ceil((math.pi / 2 / 0.8 + 1.0) / spec.dt_s - 1e-9)
++
++
++def test_base_move_rejects_mixed_or_oversized_waypoints(spec, observation):
++    ex = executor(spec, {"max_translation_m": 1.0})
++    with pytest.raises(ContractError, match="exceeds max_translation_m"):
++        ex.generate(observation, Decision.from_dict(base_decision([1.2, 0, 0])))
++    with pytest.raises(ContractError, match="accepts only grippers"):
++        ex.generate(
++            observation,
++            Decision.from_dict(base_decision([0.2, 0, 0], right_pose=[0.4, -0.2, 0.5, 0, 0, 0, 1])),
++        )
++    decision = base_decision([0.2, 0, 0])
++    decision["motion"]["waypoints"].append({"duration_s": 0.5})
++    with pytest.raises(ContractError, match="only waypoint"):
++        ex.generate(observation, Decision.from_dict(decision))
++    with pytest.raises(ContractError, match="base_control accepts only"):
++        executor(spec, {"speed": 1})
++
++
++def test_arm_motion_is_delegated_unchanged(spec, observation, motion_decision):
++    chunk = executor(spec).generate(observation, Decision.from_dict(motion_decision))
++    assert chunk.base == []
++    assert "wheels" not in encode_result(chunk, history={}, need_depth=False)["result"]
++
++
++def test_runtime_issues_base_chunk_whole_and_context_exposes_it(config, request_payload):
++    config["execution"]["execute_steps"] = 8
++    config["motion_backend"] = {"type": "local_interpolation", "base_control": {}}
++    config["planner"]["decisions"] = [base_decision([0.6, 0.2, 0.3])]
++    events = []
++    with build_session(config, event_sink=events.append) as session:
++        reply = session.handle(request_payload)["result"]
++        described = session.runtime.router.describe()
++    values = reply["wheels"]["values"]
++    assert len(values) == len(reply["left_arm"]["values"]) > 8
++    assert values[-1] == [0.6, 0.2, 0.3]
++    issued = next(e for e in events if e.get("status") == "issued")
++    assert issued["issued_endpoint"]["base_move"] == [0.6, 0.2, 0.3]
++    assert described["executors"]["motion"]["base_control"]["max_translation_m"] == 1.5
++    state = {"states": {}, "context": {"execution": described}}
++    assert "base_control" in motion_only_state(state)["context"]["execution"]
++
++
++def test_without_base_control_base_move_is_rejected(config, request_payload):
++    config["planner"]["decisions"] = [base_decision([0.5, 0, 0])]
++    config["execution"]["max_replans"] = 0
++    with build_session(config) as session:
++        with pytest.raises(Exception):
++            session.handle(request_payload)
