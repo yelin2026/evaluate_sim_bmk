@@ -4,167 +4,168 @@
   "overrides": true,
   "mass_kg": 0.3499999940395355,
   "grip_force_per_finger_n": [
-    30.0,
-    30.0
+    60.0,
+    60.0
   ],
   "grip_force_measured_n": [
-    30.0,
-    30.0
+    29.78,
+    30.23
   ],
   "drive": {
     "stiffness": 3000.0,
-    "maxForce": 30.0
+    "maxForce": 60.0
   },
   "pad_friction": [
     1.2000000476837158,
     1.0
   ],
   "gap_open_mm": 90.1,
-  "object_width_mm": 64.6,
-  "hand_rise_cm": 18.25,
-  "slip_lift_mm": 0.56,
-  "slip_lift_start_to_end_mm": 0.57,
+  "object_width_mm": 64.8,
+  "hand_rise_cm": 18.19,
+  "slip_lift_mm": 0.14,
+  "slip_lift_start_to_end_mm": 0.14,
   "lift_trace": [
     {
       "t": 2.61,
       "obj_in_hand_mm": [
-        0.0,
-        0.0,
+        -1.0,
+        -0.0,
         0.0
       ],
-      "obj_z": 0.9224
+      "obj_z": 0.9228
     },
     {
       "t": 2.81,
       "obj_in_hand_mm": [
-        -0.4,
-        0.0,
-        -0.0
+        -1.1,
+        -0.0,
+        0.0
       ],
-      "obj_z": 0.9225
+      "obj_z": 0.9228
     },
     {
       "t": 3.01,
       "obj_in_hand_mm": [
-        -0.6,
+        -1.0,
         0.0,
-        -0.0
+        0.0
       ],
-      "obj_z": 0.9233
+      "obj_z": 0.9234
     },
     {
       "t": 3.21,
       "obj_in_hand_mm": [
-        -0.4,
+        -0.9,
         0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 0.9322
+      "obj_z": 0.9342
     },
     {
       "t": 3.41,
       "obj_in_hand_mm": [
-        -0.4,
+        -0.9,
         0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 0.9619
+      "obj_z": 0.9623
     },
     {
       "t": 3.61,
       "obj_in_hand_mm": [
-        -0.5,
+        -0.9,
         0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 1.0024
+      "obj_z": 1.0023
     },
     {
       "t": 3.81,
       "obj_in_hand_mm": [
-        -0.4,
+        -0.9,
         0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 1.0319
+      "obj_z": 1.0325
     },
     {
       "t": 4.01,
       "obj_in_hand_mm": [
-        -0.5,
+        -0.9,
         0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 1.0504
+      "obj_z": 1.0513
     },
     {
       "t": 4.21,
       "obj_in_hand_mm": [
-        -0.5,
-        0.0,
-        -0.3
+        -0.9,
+        -0.0,
+        -0.0
       ],
-      "obj_z": 1.0708
+      "obj_z": 1.0709
     },
     {
       "t": 4.41,
       "obj_in_hand_mm": [
-        -0.5,
-        0.0,
-        -0.3
+        -0.9,
+        -0.0,
+        -0.0
       ],
-      "obj_z": 1.093
+      "obj_z": 1.0928
     },
     {
       "t": 4.61,
       "obj_in_hand_mm": [
-        -0.5,
+        -0.9,
         -0.0,
-        -0.3
+        -0.0
       ],
-      "obj_z": 1.1033
+      "obj_z": 1.1034
     },
     {
       "t": 4.81,
       "obj_in_hand_mm": [
-        -0.5,
-        0.0,
-        -0.3
+        -0.9,
+        -0.0,
+        -0.0
       ],
-      "obj_z": 1.0984
+      "obj_z": 1.099
     },
     {
       "t": 5.01,
       "obj_in_hand_mm": [
-        -0.5,
-        0.0,
-        -0.3
+        -0.9,
+        -0.0,
+        -0.0
       ],
-      "obj_z": 1.0915
+      "obj_z": 1.0918
     }
   ],
   "ik": {
     "approach_yaw_deg": -30.0,
     "residual_mm": 0.0
   },
+  "carry": null,
   "criteria": {
     "lift_ge_15cm": {
-      "value_cm": 17.44,
+      "value_cm": 17.42,
       "pass": true
     },
     "slip_hold_lt_1cm": {
-      "value_mm": 0.01,
-      "rotation_deg": 0.0,
+      "value_mm": 0.77,
+      "rotation_deg": 0.01,
       "hold_s": 5.0,
       "pass": true
     },
     "not_flung": {
-      "moved_while_closing_mm": 2.24,
-      "max_speed_mps": 0.057,
+      "moved_while_closing_mm": 5.3,
+      "max_speed_mps": 0.245,
       "pass": 1.0
     },
     "not_crushed": {
-      "penetration_mm": 1.51,
+      "penetration_mm": 1.67,
       "pass": true
     }
   },
@@ -180,8 +181,10 @@
     "grip_frac": 0.45,
     "depth": 0.0,
     "grasp": "side",
+    "carry": false,
+    "carry_slow": 1.0,
     "tag": ""
   },
   "test": "grasp_cola",
-  "written": "2026-11-24 14:18:05"
+  "written": "2026-11-25 04:29:55"
 }

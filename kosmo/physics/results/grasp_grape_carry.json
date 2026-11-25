@@ -1,0 +1,213 @@
+{
+  "object": "GrapeJuice",
+  "asset": "/geniesim_assets/objects/genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda",
+  "overrides": true,
+  "mass_kg": 0.44999998807907104,
+  "grip_force_per_finger_n": [
+    60.0,
+    60.0
+  ],
+  "grip_force_measured_n": [
+    28.22,
+    28.23
+  ],
+  "drive": {
+    "stiffness": 3000.0,
+    "maxForce": 60.0
+  },
+  "pad_friction": [
+    1.2000000476837158,
+    1.0
+  ],
+  "gap_open_mm": 90.1,
+  "object_width_mm": 60.7,
+  "hand_rise_cm": 17.77,
+  "slip_lift_mm": 0.19,
+  "slip_lift_start_to_end_mm": 0.19,
+  "lift_trace": [
+    {
+      "t": 2.61,
+      "obj_in_hand_mm": [
+        1.1,
+        -0.0,
+        -0.0
+      ],
+      "obj_z": 0.9266
+    },
+    {
+      "t": 2.81,
+      "obj_in_hand_mm": [
+        1.1,
+        -0.1,
+        -0.0
+      ],
+      "obj_z": 0.9268
+    },
+    {
+      "t": 3.01,
+      "obj_in_hand_mm": [
+        1.1,
+        -0.1,
+        -0.1
+      ],
+      "obj_z": 0.9275
+    },
+    {
+      "t": 3.21,
+      "obj_in_hand_mm": [
+        1.1,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 0.9322
+    },
+    {
+      "t": 3.41,
+      "obj_in_hand_mm": [
+        1.0,
+        -0.0,
+        -0.2
+      ],
+      "obj_z": 0.958
+    },
+    {
+      "t": 3.61,
+      "obj_in_hand_mm": [
+        1.0,
+        -0.0,
+        -0.2
+      ],
+      "obj_z": 1.0001
+    },
+    {
+      "t": 3.81,
+      "obj_in_hand_mm": [
+        1.0,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.0338
+    },
+    {
+      "t": 4.01,
+      "obj_in_hand_mm": [
+        1.0,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.0521
+    },
+    {
+      "t": 4.21,
+      "obj_in_hand_mm": [
+        0.9,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.0681
+    },
+    {
+      "t": 4.41,
+      "obj_in_hand_mm": [
+        0.9,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.0888
+    },
+    {
+      "t": 4.61,
+      "obj_in_hand_mm": [
+        0.9,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.1024
+    },
+    {
+      "t": 4.81,
+      "obj_in_hand_mm": [
+        0.9,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.1
+    },
+    {
+      "t": 5.01,
+      "obj_in_hand_mm": [
+        0.9,
+        -0.0,
+        -0.1
+      ],
+      "obj_z": 1.0912
+    }
+  ],
+  "ik": {
+    "approach_yaw_deg": -30.0,
+    "residual_mm": 0.0
+  },
+  "carry": {
+    "speed_scale": 1.0,
+    "waist_peak_dps": 86.0,
+    "tilt_max_deg": 17.97,
+    "in_hand_rotation_max_deg": 0.13,
+    "hand_tilt_max_deg": 17.97,
+    "slip_max_mm": 0.88,
+    "after_waist_turn": {
+      "tilt_deg": 10.35,
+      "in_hand_rotation_deg": 0.07,
+      "slip_mm": 0.81
+    },
+    "still_held": true
+  },
+  "criteria": {
+    "lift_ge_15cm": {
+      "value_cm": 16.85,
+      "pass": true
+    },
+    "slip_hold_lt_1cm": {
+      "value_mm": 0.82,
+      "rotation_deg": 0.05,
+      "hold_s": 5.0,
+      "pass": true
+    },
+    "not_flung": {
+      "moved_while_closing_mm": 4.9,
+      "max_speed_mps": 0.171,
+      "pass": 1.0
+    },
+    "not_crushed": {
+      "penetration_mm": -6.16,
+      "pass": true
+    },
+    "carry_tilt_lt_15deg": {
+      "in_hand_deg": 0.13,
+      "world_deg": 17.97,
+      "hand_itself_deg": 17.97,
+      "pass": true
+    },
+    "carry_slip_lt_1cm": {
+      "value_mm": 0.88,
+      "pass": true
+    }
+  },
+  "pass": true,
+  "args": {
+    "obj": "grape",
+    "force": null,
+    "mass": null,
+    "pad_mu": null,
+    "no_overrides": false,
+    "lift": 0.15,
+    "hold": 5.0,
+    "grip_frac": 0.45,
+    "depth": 0.0,
+    "grasp": "side",
+    "carry": true,
+    "carry_slow": 1.0,
+    "tag": "carry"
+  },
+  "test": "grasp_grape_carry",
+  "written": "2026-11-25 04:31:19"
+}

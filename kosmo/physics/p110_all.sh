@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 export PHYS_OUT=${OUT:-/tmp/phys_out}
 mkdir -p "$PHYS_OUT"
 # each argument is one test: a short name (grasp:cola, cart, microwave:force) or "script.py args..."
-[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos cart microwave:force microwave:gripper
+[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos "grasp_test.py --obj cola --carry --tag carry" "grasp_test.py --obj grape --carry --tag carry" "grasp_test.py --obj orange --carry --tag carry" "grasp_test.py --obj thermos --carry --tag carry" cart microwave:force microwave:gripper
 n=0
 for t in "$@"; do
   n=$((n + 1))

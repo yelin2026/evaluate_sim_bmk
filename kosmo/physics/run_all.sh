@@ -4,7 +4,7 @@
 # Each argument is one test: grasp:<obj>, cart, microwave:<force|gripper>, or "script.py args...".
 # No arguments = the full set. JSON results are copied to kosmo/physics/results/ by run.sh.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos cart microwave:force microwave:gripper
+[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos "grasp_test.py --obj cola --carry --tag carry" "grasp_test.py --obj grape --carry --tag carry" "grasp_test.py --obj orange --carry --tag carry" "grasp_test.py --obj thermos --carry --tag carry" cart microwave:force microwave:gripper
 for t in "$@"; do
   echo "=== $t $(date +%T)"
   case $t in

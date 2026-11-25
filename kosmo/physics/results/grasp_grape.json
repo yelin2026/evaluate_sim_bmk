@@ -4,167 +4,168 @@
   "overrides": true,
   "mass_kg": 0.44999998807907104,
   "grip_force_per_finger_n": [
-    30.0,
-    30.0
+    60.0,
+    60.0
   ],
   "grip_force_measured_n": [
-    30.0,
-    30.0
+    28.22,
+    28.23
   ],
   "drive": {
     "stiffness": 3000.0,
-    "maxForce": 30.0
+    "maxForce": 60.0
   },
   "pad_friction": [
     1.2000000476837158,
     1.0
   ],
   "gap_open_mm": 90.1,
-  "object_width_mm": 59.9,
-  "hand_rise_cm": 17.85,
-  "slip_lift_mm": 0.24,
-  "slip_lift_start_to_end_mm": 0.24,
+  "object_width_mm": 60.7,
+  "hand_rise_cm": 17.77,
+  "slip_lift_mm": 0.19,
+  "slip_lift_start_to_end_mm": 0.19,
   "lift_trace": [
     {
       "t": 2.61,
       "obj_in_hand_mm": [
-        0.0,
+        1.1,
         -0.0,
-        0.0
+        -0.0
       ],
-      "obj_z": 0.9265
+      "obj_z": 0.9266
     },
     {
       "t": 2.81,
       "obj_in_hand_mm": [
-        0.1,
-        -0.0,
+        1.1,
+        -0.1,
         -0.0
       ],
-      "obj_z": 0.9265
+      "obj_z": 0.9268
     },
     {
       "t": 3.01,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        -0.0
+        1.1,
+        -0.1,
+        -0.1
       ],
       "obj_z": 0.9275
     },
     {
       "t": 3.21,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        -0.0
+        1.1,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 0.931
+      "obj_z": 0.9322
     },
     {
       "t": 3.41,
       "obj_in_hand_mm": [
-        0.0,
-        0.0,
-        0.0
+        1.0,
+        -0.0,
+        -0.2
       ],
-      "obj_z": 0.9604
+      "obj_z": 0.958
     },
     {
       "t": 3.61,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        1.0,
+        -0.0,
+        -0.2
       ],
-      "obj_z": 1.0009
+      "obj_z": 1.0001
     },
     {
       "t": 3.81,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        1.0,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.0325
+      "obj_z": 1.0338
     },
     {
       "t": 4.01,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        1.0,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.0515
+      "obj_z": 1.0521
     },
     {
       "t": 4.21,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        0.9,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.0694
+      "obj_z": 1.0681
     },
     {
       "t": 4.41,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        0.9,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.09
+      "obj_z": 1.0888
     },
     {
       "t": 4.61,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        0.9,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.1021
+      "obj_z": 1.1024
     },
     {
       "t": 4.81,
       "obj_in_hand_mm": [
-        -0.3,
-        0.0,
-        0.0
+        0.9,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.0992
+      "obj_z": 1.1
     },
     {
       "t": 5.01,
       "obj_in_hand_mm": [
-        -0.2,
-        0.0,
-        0.0
+        0.9,
+        -0.0,
+        -0.1
       ],
-      "obj_z": 1.0915
+      "obj_z": 1.0912
     }
   ],
   "ik": {
     "approach_yaw_deg": -30.0,
     "residual_mm": 0.0
   },
+  "carry": null,
   "criteria": {
     "lift_ge_15cm": {
-      "value_cm": 16.88,
+      "value_cm": 16.85,
       "pass": true
     },
     "slip_hold_lt_1cm": {
-      "value_mm": 0.01,
-      "rotation_deg": 0.0,
+      "value_mm": 0.82,
+      "rotation_deg": 0.05,
       "hold_s": 5.0,
       "pass": true
     },
     "not_flung": {
-      "moved_while_closing_mm": 2.07,
-      "max_speed_mps": 0.049,
+      "moved_while_closing_mm": 4.9,
+      "max_speed_mps": 0.171,
       "pass": 1.0
     },
     "not_crushed": {
-      "penetration_mm": -7.12,
+      "penetration_mm": -6.16,
       "pass": true
     }
   },
@@ -180,8 +181,10 @@
     "grip_frac": 0.45,
     "depth": 0.0,
     "grasp": "side",
+    "carry": false,
+    "carry_slow": 1.0,
     "tag": ""
   },
   "test": "grasp_grape",
-  "written": "2026-11-24 14:18:29"
+  "written": "2026-11-25 04:30:50"
 }

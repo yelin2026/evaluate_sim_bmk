@@ -69,34 +69,43 @@ over "World"
     {
         over "joints"
         {
-            # Dex1 fingers: position drive towards the closed limit (+0.0245 m), stiffness 3000 N/m, capped at 30 N.
-            # Measured (get_measured_joint_efforts): ~19 N per finger on thin parts (16 mm door bar, 28 mm thermos
-            # handle), 30 N (the cap) on the 6 cm bottles / can. The asset's finger 1 zero is offset ~16 mm from
-            # finger 2, so q1 != q2 at contact; forces are still equal. Damping 300 -> closes in ~0.3 s.
-            # (1000 N/m gave only 6.6 N on the thermos handle and let the door bar slip 4 cm in the grip.)
+            # Dex1 fingers = one motor in the real gripper: finger 2 is coupled to finger 1 (mimic, gearing -1:
+            # q2 = q1), only finger 1 is driven. Drive: towards the closed limit (+0.0245 m), 3000 N/m, cap 60 N
+            # (the cap covers both fingers through the coupling): measured ~28-30 N per finger on bottles/can,
+            # ~19 N on thin parts. Uncoupled fingers capped at 30 N each let the object + fingers shift ~1 cm
+            # sideways in the hand when the robot turned (no common-mode stiffness); coupled: 0.9 mm.
+            # Damping 300 -> closes in ~0.3 s. Policies still command both finger joints; finger 2's target is ignored.
             over "right_hand_Joint1_1"
             {
                 float drive:linear:physics:damping = 300
-                float drive:linear:physics:maxForce = 30
+                float drive:linear:physics:maxForce = 60
                 float drive:linear:physics:stiffness = 3000
             }
-            over "right_hand_Joint2_1"
+            over "right_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX"])
             {
-                float drive:linear:physics:damping = 300
-                float drive:linear:physics:maxForce = 30
-                float drive:linear:physics:stiffness = 3000
+                float drive:linear:physics:damping = 0
+                float drive:linear:physics:maxForce = 0
+                float drive:linear:physics:stiffness = 0
+                rel physxMimicJoint:rotX:referenceJoint = </World/Robot/joints/right_hand_Joint1_1>
+                uniform token physxMimicJoint:rotX:referenceJointAxis = "rotX"
+                float physxMimicJoint:rotX:gearing = -1
+                float physxMimicJoint:rotX:offset = 0
             }
             over "left_hand_Joint1_1"
             {
                 float drive:linear:physics:damping = 300
-                float drive:linear:physics:maxForce = 30
+                float drive:linear:physics:maxForce = 60
                 float drive:linear:physics:stiffness = 3000
             }
-            over "left_hand_Joint2_1"
+            over "left_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX"])
             {
-                float drive:linear:physics:damping = 300
-                float drive:linear:physics:maxForce = 30
-                float drive:linear:physics:stiffness = 3000
+                float drive:linear:physics:damping = 0
+                float drive:linear:physics:maxForce = 0
+                float drive:linear:physics:stiffness = 0
+                rel physxMimicJoint:rotX:referenceJoint = </World/Robot/joints/left_hand_Joint1_1>
+                uniform token physxMimicJoint:rotX:referenceJointAxis = "rotX"
+                float physxMimicJoint:rotX:gearing = -1
+                float physxMimicJoint:rotX:offset = 0
             }
         }
 
@@ -347,6 +356,22 @@ over "World"
                 {
                     over "vessel" (prepend apiSchemas = ["PhysxRigidBodyAPI", "PhysxArticulationAPI"])
                     {
+                        # flat box over the straight vertical part of the handle (vessel frame; 1 mm proud of the
+                        # rounded hull on each side): the flat pads get an area contact with a real lever against
+                        # the thermos turning in the pinch (line contact on the rounded bar let it creep 15 deg / 5 cm)
+                        over "Collisions"
+                        {
+                            def Cube "handle_bar_box" (prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"])
+                            {
+                                double size = 1
+                                uniform token purpose = "guide"
+                                double3 xformOp:translate = (-0.0819, -0.0335, 0.193)
+                                float xformOp:rotateZ = -160.91
+                                float3 xformOp:scale = (0.022, 0.030, 0.072)
+                                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+                                rel material:binding:physics = </World/Objects/KettleFrontLeft/Model/PhysicsMaterials/molded_polymer> (bindMaterialAs = "strongerThanDescendants")
+                            }
+                        }
                         float physxRigidBody:maxDepenetrationVelocity = 0.5
                         int physxArticulation:solverPositionIterationCount = 32
                         int physxArticulation:solverVelocityIterationCount = 4
@@ -366,6 +391,22 @@ over "World"
                 {
                     over "vessel" (prepend apiSchemas = ["PhysxRigidBodyAPI", "PhysxArticulationAPI"])
                     {
+                        # flat box over the straight vertical part of the handle (vessel frame; 1 mm proud of the
+                        # rounded hull on each side): the flat pads get an area contact with a real lever against
+                        # the thermos turning in the pinch (line contact on the rounded bar let it creep 15 deg / 5 cm)
+                        over "Collisions"
+                        {
+                            def Cube "handle_bar_box" (prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"])
+                            {
+                                double size = 1
+                                uniform token purpose = "guide"
+                                double3 xformOp:translate = (-0.0819, -0.0335, 0.193)
+                                float xformOp:rotateZ = -160.91
+                                float3 xformOp:scale = (0.022, 0.030, 0.072)
+                                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+                                rel material:binding:physics = </World/Objects/KettleFrontRight/Model/PhysicsMaterials/molded_polymer> (bindMaterialAs = "strongerThanDescendants")
+                            }
+                        }
                         float physxRigidBody:maxDepenetrationVelocity = 0.5
                         int physxArticulation:solverPositionIterationCount = 32
                         int physxArticulation:solverVelocityIterationCount = 4
@@ -385,6 +426,22 @@ over "World"
                 {
                     over "vessel" (prepend apiSchemas = ["PhysxRigidBodyAPI", "PhysxArticulationAPI"])
                     {
+                        # flat box over the straight vertical part of the handle (vessel frame; 1 mm proud of the
+                        # rounded hull on each side): the flat pads get an area contact with a real lever against
+                        # the thermos turning in the pinch (line contact on the rounded bar let it creep 15 deg / 5 cm)
+                        over "Collisions"
+                        {
+                            def Cube "handle_bar_box" (prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"])
+                            {
+                                double size = 1
+                                uniform token purpose = "guide"
+                                double3 xformOp:translate = (-0.0819, -0.0335, 0.193)
+                                float xformOp:rotateZ = -160.91
+                                float3 xformOp:scale = (0.022, 0.030, 0.072)
+                                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+                                rel material:binding:physics = </World/Objects/KettleRearLeft/Model/PhysicsMaterials/molded_polymer> (bindMaterialAs = "strongerThanDescendants")
+                            }
+                        }
                         float physxRigidBody:maxDepenetrationVelocity = 0.5
                         int physxArticulation:solverPositionIterationCount = 32
                         int physxArticulation:solverVelocityIterationCount = 4
@@ -404,6 +461,22 @@ over "World"
                 {
                     over "vessel" (prepend apiSchemas = ["PhysxRigidBodyAPI", "PhysxArticulationAPI"])
                     {
+                        # flat box over the straight vertical part of the handle (vessel frame; 1 mm proud of the
+                        # rounded hull on each side): the flat pads get an area contact with a real lever against
+                        # the thermos turning in the pinch (line contact on the rounded bar let it creep 15 deg / 5 cm)
+                        over "Collisions"
+                        {
+                            def Cube "handle_bar_box" (prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"])
+                            {
+                                double size = 1
+                                uniform token purpose = "guide"
+                                double3 xformOp:translate = (-0.0819, -0.0335, 0.193)
+                                float xformOp:rotateZ = -160.91
+                                float3 xformOp:scale = (0.022, 0.030, 0.072)
+                                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+                                rel material:binding:physics = </World/Objects/KettleRearRight/Model/PhysicsMaterials/molded_polymer> (bindMaterialAs = "strongerThanDescendants")
+                            }
+                        }
                         float physxRigidBody:maxDepenetrationVelocity = 0.5
                         int physxArticulation:solverPositionIterationCount = 32
                         int physxArticulation:solverVelocityIterationCount = 4

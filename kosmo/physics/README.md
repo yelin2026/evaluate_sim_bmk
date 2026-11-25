@@ -28,7 +28,7 @@ kosmo/physics/run.sh microwave_test.py --mode gripper
 docker exec -u isaac-sim geniesim4 python3 <repo 副本>/kosmo/physics/mw_reach.py   # 站位搜索（已存 results/mw_reach_L0.json）
 ```
 P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_all.sh'`。
-每个测试 20–60 s。诊断开关：`grasp_test.py --obj box|none`（4×4×10 cm 方块 / 空合指）、`--force --mass --pad-mu --grasp side|top`；
+每个测试 20–60 s。搬运测试：`grasp_test.py --obj X --carry [--carry-slow N]`。诊断开关：`grasp_test.py --obj box|none`（4×4×10 cm 方块 / 空合指）、`--force --mass --pad-mu --grasp side|top`；
 `cart_test.py --flat --box-floor --deactivate <collider> --no-overrides`；`microwave_test.py --hinge-friction s,d --gcomp`。
 
 ## 实测结果（2026-11-24，GPU 工作站，最终覆盖层；JSON 在 `results/`）
@@ -37,16 +37,44 @@ P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_
 
 ### 1. 摩擦抓取（G1 base-fix + Dex1，`grasp_test.py`，不粘手）
 
+静态：提起后保持 5 s（2026-11-25 复测，两指联动 + 保温壶把手方块）。
+
 | 物体 | 质量 | 夹持力/指（实测） | 提起（≥15 cm） | 保持 5 s 滑移（<1 cm） | 合指时物体位移/速度（不被弹飞） | 穿透（<3 mm，不压坏） | 结果 |
 |---|---|---|---|---|---|---|---|
-| 葡萄汁 `genie_beverage_bottle_009` | 0.45 kg | 30 N | 16.9 cm | 0.01 mm | 2.1 mm / 0.05 m/s | 无（垫间隙 > 瓶宽） | ✅ |
-| 橙汁 `genie/juice` | 0.45 kg | 30 N | 16.9 cm | 0.01 mm | 2.4 mm / 0.05 m/s | 无 | ✅ |
-| 可乐 `benchmark_beverage_bottle_001` | 0.35 kg | 30 N | 17.4 cm | 0.01 mm | 2.2 mm / 0.06 m/s | 1.5 mm | ✅ |
-| 保温壶（kettle，捏把手，带盖铰链） | 0.47 + 0.04 kg | 18 N | 16.2 cm | 0.02 mm（转动 0.01°） | 1.9 mm / 0.02 m/s | 无 | ✅ |
+| 葡萄汁 `genie_beverage_bottle_009` | 0.45 kg | 28 N | 16.9 cm | 0.8 mm | 4.9 mm / 0.17 m/s | 无（垫间隙 > 瓶宽） | ✅ |
+| 橙汁 `genie/juice` | 0.45 kg | 28 N | 16.8 cm | 0.9 mm | 3.7 mm / 0.17 m/s | 无 | ✅ |
+| 可乐 `benchmark_beverage_bottle_001` | 0.35 kg | 30 N | 17.4 cm | 0.8 mm | 5.3 mm / 0.25 m/s | 1.7 mm | ✅ |
+| 保温壶（kettle，捏把手，带盖铰链） | 0.47 + 0.04 kg | 23 N | 18.6 cm | 0.01 mm | 3.4 mm / 0.08 m/s | 无 | ✅ |
 
-- 侧面抓取：手指水平，闭合轴水平。瓶和罐夹在 45% 高度；保温壶转到把手朝手，夹在把手竖杆中段（宽 28 mm）。
-- 手抬起 17.7–18.3 cm（IK 多给 7 cm 补偿手臂下垂）。提升过程中物体在手里滑 ≤0.5 mm。
-- 开口间隙 90 mm。物体宽：瓶约 60 mm，罐 65 mm，把手 28 mm。
+- 侧面抓取：手指水平，闭合轴水平。瓶和罐夹在 45% 高度；保温壶转到把手朝手，夹在把手竖杆中段。
+- 开口间隙 90 mm。物体宽：瓶约 60 mm，罐 65 mm，把手 28 mm（加方块后 30 mm）。
+- 可乐合指速度 0.25 m/s，离 0.3 m/s 的上限较近：两指联动后合得比单指快。
+
+搬运中的稳定性（`grasp_test.py --obj X --carry`，2026-11-25 新增，应 G2 集成窗口要求）：
+保持之后做两个动作。
+- 腰转 0 → +60° → −60° → 0，峰值 86°/s。
+- 手水平横移 ±15 cm，峰值约 0.45 m/s。base-fix 不能走，用它代替「端着走」的水平加速度。
+- 这一段手臂加重力前馈。
+- 判据：物体在手里的转角 < 15°，在手里的滑移 < 1 cm，全程不掉。
+
+| 物体 | 在手里的转角 | 在手里的滑移 | 物体相对竖直的倾斜 | 其中手本身的倾斜 | 结果 |
+|---|---|---|---|---|---|
+| 保温壶（把手） | 1.2° | 4.0 mm | 19.1° | 18.2° | ✅ |
+| 可乐 | 0.1° | 1.0 mm | 17.2° | 17.2° | ✅ |
+| 葡萄汁 | 0.1° | 0.9 mm | 18.0° | 18.0° | ✅ |
+| 橙汁 | 0.3° | 0.9 mm | 18.0° | 18.0° | ✅ |
+
+- 物体相对竖直的倾斜（17–19°）几乎全是手本身在晃。USD 手臂驱动只有 100 N·m/rad，横移时手腕被甩歪。
+  这是手臂控制问题，不是抓取问题：在手里的转角只有 0.1–1.2°。真机或 runner 的手臂增益与前馈决定这一项。
+- 修之前的数据：保温壶捏把手，腰转时在手里转 27°（加前馈后直接甩飞）。慢到 1/3、1/6 速度也一样转 15° 左右、滑 3.5–5 cm，
+  所以不是速度问题。瓶子滑 9–10 mm。G2 集成窗口在 G2 上看到的「转腰时 30–75° 倾斜」就是这个问题。
+  有两个原因，现在都已修：
+  1. 两根手指各自限力 30 N，没有「共模刚度」，物体连同两指在手里整体横移。
+     真 Dex1 是单电机带两指，所以改成联动（mimic）。
+  2. 保温壶把手的凸分解是圆杆，平的指垫只有线接触，抗不住保温壶绕夹持轴的重力矩。
+     在把手竖直段加了一个平的方块碰撞，指垫变成面接触。
+- 用 `--carry-slow N` 可以把所有搬运动作放慢 N 倍。
+- 「改成抓壶身」不可行：壶身直径 13 cm、颈部 8.7 cm，而 Dex1 开口只有 9 cm。所以保持捏把手，不需要任务约束。
 
 ### 2. 购物车（`cart_drinks_to_cart/L0` 扫描地面，`cart_test.py`）
 
@@ -80,9 +108,9 @@ P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_
 
 `--mode gripper`（G1 + Dex1 摩擦夹住把手，沿门弧拉）：
 
-- 门到 **94.8°** ✅。门跟随指令：5→2°、50→48°、95→92°。
-- 夹持中把手滑移 11 mm（到 90° 为止，< 20 mm）✅。整段弧（到 100° 门接近限位）是 70 mm。
-- 柜体滑动 0.5 mm ✅。
+- 门到 **104.8°** ✅（2026-11-25 两指联动后复测）。门跟随指令：5→2°、50→48°、95→93°。
+- 夹持中把手滑移 8.9 mm（到 90° 为止，< 20 mm）✅，整段弧 13.9 mm。不联动时整段弧是 70 mm。
+- 柜体滑动 3.3 mm ✅。
 - 前提 1：base-fix G1 在 L0 布局的站位（把手离骨盆 0.67 m）**够不到把手**。`mw_reach.py` 搜出的站位是
   (-4.008, -2.386)，yaw 7.4°，离门 0.40 m，偏向铰链侧 0.45 m；手绕竖直把手可再转 ±30°。
   真任务里这一段靠走路/下蹲。
@@ -93,14 +121,18 @@ P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_
 ## 覆盖层里改了什么（以及为什么）
 
 **Dex1 手指**（`/World/Robot/joints/{left,right}_hand_Joint{1,2}_1`，`*_Link{1,2}_{2,3}`）
-- 驱动：stiffness 3000 N/m、damping 300、maxForce 30 N（原 100 / 1 / 200：力很弱、合指很慢）。目标 = 闭合限位 +0.0245。
-  实测（`get_measured_joint_efforts`）：细件（16 mm 门把、28 mm 保温壶把手）每指约 19 N，6 cm 瓶/罐 30 N（上限）。
-  1000 N/m 时保温壶把手只有 6.6 N、门把在夹持中滑 4 cm；60 N 上限时瓶子被夹到 60 N（过大）。
-  **需要和真机 Dex1-1 的额定夹持力核对**（我手上没有规格），改 maxForce 一个数即可。
+- **两指联动**：`Joint2_1` 用 `PhysxMimicJointAPI:rotX`（gearing −1，即 q2 = q1）跟随 `Joint1_1`，自己的驱动关掉。
+  只驱动 `Joint1_1`：stiffness 3000 N/m、damping 300、maxForce 60 N（经联动分到两指），目标 = 闭合限位 +0.0245。
+  原 USD 是两指各自 100 / 1 / 200，力弱、合指慢。
+- 实测（`get_measured_joint_efforts`）：瓶/罐每指 28–30 N，保温壶把手 23 N，门把手约 19 N。
+  **需要和真机 Dex1-1 的额定夹持力核对**（我手上没有规格），改 `Joint1_1` 的 maxForce 一个数即可。
+- 策略仍可给两个手指关节都发目标；`Joint2_1` 的目标会被忽略。评测 hook 读的是 `Joint1_1`。
+- 为什么要联动：两指各自限力时没有共模刚度，转腰或横移时物体连同两指在手里整体漂约 1 cm；联动后 ≤1 mm。
+  1000 N/m 时保温壶把手只有 6.6 N，门把在夹持中滑 4 cm；不联动、上限 60 N 时瓶子被夹到 60 N。
 - 指垫材料 `dex1_finger_pad`：静 1.2 / 动 1.0（橡胶），torsional patch 半径 2 cm。原 USD 手指没绑物理材料（PhysX 默认 0.5）。
 - **关掉指身 `Link*_2` 的碰撞**：它的凸包把手指内侧凹处填平，比指垫多伸出 3.5–8 mm，物体实际被凸包夹住、偏心
   （居中 4 cm 方块时一根手指早 8 mm 接触）。现在只有 4 mm 厚、5×2.8 cm 的指垫 `Link*_3` 接触物体。
-- 资产怪癖（未改）：finger1 的关节零位比 finger2 偏约 16 mm，接触时 q1≠q2 但两指力相等；只看 q 会误判。
+  PhysX 会对这两个 mesh 报「triangle mesh ... falling back to convexHull」，但碰撞已关掉，这条报错无害。
 
 **饮料**（`GrapeJuice` / `OrangeJuice` / `Cola` 的 `entity`）
 - 质量 0.45 / 0.45 / 0.35 kg（任务文件写的 0.55 / 0.55 / 0.35；资产自带 0.25）。瓶 4.9×6.0×16.7 cm ≈ 400 ml。
@@ -119,7 +151,11 @@ P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_
 - 坑：USD `Cube.size` 是 **double**；写成 `float size = 1` 会被静默忽略、按默认 2 处理——曾让把手变成 84 cm 宽、
   卡在台面边上把车顶翻（扫描地面上 22° 倾斜）。现在是 `double size = 1`。
 
-**保温壶**（四个 `Kettle*` 的 vessel / lid）：maxDepenetrationVelocity 0.5，vessel 关节体 solver 32/4 次迭代。
+**保温壶**（四个 `Kettle*` 的 vessel / lid）
+- maxDepenetrationVelocity 0.5，vessel 关节体 solver 32/4 次迭代。
+- 新增把手竖直段的平面方块碰撞 `vessel/Collisions/handle_bar_box`（vessel 系）：中心 (-0.0819, -0.0335, 0.193)，
+  rotateZ −160.91°，尺寸 径向 22 × 切向 30 × 高 72 mm，比原圆杆凸包每侧宽 1 mm，用壶自己的 `molded_polymer` 材料。
+  原把手碰撞保留。
 
 **微波炉**：门铰链没改（物理已合理，见结果）。BMK 3 报告：在 L0 的随机变体（xy ±4 cm、yaw ±10°）里，门静置 2 s
 会自己转 4–9°（扫描台面不平，柜体倾斜，门靠重力外摆）。我在 L0 原布局测到 40 s 只转 0.27°。
@@ -131,7 +167,9 @@ P110（Mac 上）：`bash run_on_p110.sh --fetch 'bash $CODE/kosmo/physics/p110_
 
 见 `results/` 和上面；要点：(1) 任务文件里的 `physics:mass` 在 root layer，会被本覆盖层（session）压住；若要写进任务文件，
 请把本层作为 sublayer 并删掉 build_tasks 里的 mass 覆盖，或直接把数值抄进 build_tasks；(2) `add_cart_colliders`
-按上面的轮/底盘/把手/筐体改；(3) 购物车不要 kinematic；(4) 机器人换 Dex1 时带上手指覆盖。
+按上面的轮/底盘/把手/筐体改；(3) 购物车不要 kinematic；(4) 机器人换 Dex1 时带上手指覆盖（两指联动、驱动、指垫、
+关指身碰撞）；(5) 保温壶把手方块。它在本层里按 `/World/Objects/Kettle*` 路径加，scene.usda 和任务文件都用这些路径，
+只要加载本层就生效，不用改任务 USD。要固化的话，加进 `assets/kettle` 资产或 scene.usda 即可。
 
 ## 行走（第 4 项）：现状盘点（不做策略，只记录有什么、缺什么）
 

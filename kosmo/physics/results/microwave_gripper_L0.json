@@ -2,7 +2,7 @@
   "door_mass_kg": 1.5295823812484741,
   "cabinet_mass_kg": 10.488479614257812,
   "hinge": {
-    "physxJointAxis:angular:staticFrictionEffort": 0.6539999842643738,
+    "physxJointAxis:angular:staticFrictionEffort": 1.5,
     "physxJointAxis:angular:dynamicFrictionEffort": 0.49050000309944153,
     "drive:angular:physics:damping": 0.0007853981805965304,
     "drive:angular:physics:maxForce": 5.0
@@ -14,23 +14,23 @@
     7.373594611557226
   ],
   "arc_cmd_max_deg": 100,
-  "door_final_deg": 94.8,
+  "door_final_deg": 104.8,
   "door_after_close_deg": -0.0,
-  "handle_slip_in_grip_max_mm": 11.1,
-  "handle_slip_whole_arc_mm": 70.2,
-  "cabinet_slide_mm": 0.5,
+  "handle_slip_in_grip_max_mm": 8.9,
+  "handle_slip_whole_arc_mm": 13.9,
+  "cabinet_slide_mm": 3.3,
   "track": [
     [
       5,
-      2.2
+      1.8
     ],
     [
       10,
-      8.8
+      8.9
     ],
     [
       15,
-      13.0
+      12.8
     ],
     [
       20,
@@ -46,7 +46,7 @@
     ],
     [
       35,
-      33.5
+      33.6
     ],
     [
       40,
@@ -58,11 +58,11 @@
     ],
     [
       50,
-      48.2
+      48.3
     ],
     [
       55,
-      53.2
+      53.1
     ],
     [
       60,
@@ -78,42 +78,42 @@
     ],
     [
       75,
-      73.3
+      73.4
     ],
     [
       80,
-      78.3
+      78.1
     ],
     [
       85,
-      83.1
+      82.8
     ],
     [
       90,
-      86.7
+      86.4
     ],
     [
       95,
-      91.9
+      92.9
     ],
     [
       100,
-      96.5
+      104.5
     ]
   ],
   "criteria": {
     "door_ge_90": {
       "pass": true,
-      "deg": 94.8
+      "deg": 104.8
     },
     "grip_kept": {
       "pass": true,
-      "handle_slip_to_90deg_mm": 11.1,
-      "handle_slip_whole_arc_mm": 70.2
+      "handle_slip_to_90deg_mm": 8.9,
+      "handle_slip_whole_arc_mm": 13.9
     },
     "body_stays": {
       "pass": true,
-      "slide_mm": 0.5
+      "slide_mm": 3.3
     }
   },
   "pass": true,
@@ -129,5 +129,5 @@
     "tag": ""
   },
   "test": "microwave_gripper_L0",
-  "written": "2026-11-24 14:24:24"
+  "written": "2026-11-25 04:33:12"
 }

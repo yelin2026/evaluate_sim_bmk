@@ -10,6 +10,8 @@ Procedure (physics only, 120 Hz, CPU PhysX like tools/g1/run_episode.py):
     point is between the pads: bottles/can at 45 % height on the axis, thermos at its handle bar
  3. close (finger targets = closed limit, force-limited drive), 1.2 s
  4. lift the hand straight up by IK joint targets (2 s), 5. hold 5 s
+With --carry, afterwards: waist 0 -> +60 -> -60 -> 0 deg and a +-15 cm sideways hand sweep (arm gravity feed-forward on);
+pass: object rotation in the hand < 15 deg, slip in the hand < 1 cm, still held (world tilt and hand tilt reported).
 Criteria: object lifted >= 15 cm; slip during the 5 s hold < 1 cm (object COM in the hand frame);
 not flung (object moved < 2 cm and < 0.3 m/s while the fingers close); not crushed (pad penetration < 3 mm).
 """
@@ -23,7 +25,7 @@ import common as C  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("--obj", required=True, choices=["grape", "orange", "cola", "thermos", "box", "none"],
                 help="box = 4x4x10 cm 0.3 kg test cube, none = close on nothing (gripper symmetry checks)")
-ap.add_argument("--force", type=float, default=None, help="grip force per finger (drive maxForce, N)")
+ap.add_argument("--force", type=float, default=None, help="finger 1 drive cap (N; finger 2 is mimic-coupled, ~half each)")
 ap.add_argument("--mass", type=float, default=None)
 ap.add_argument("--pad-mu", default=None, help="static,dynamic friction of the finger pads")
 ap.add_argument("--no-overrides", action="store_true")
@@ -33,6 +35,10 @@ ap.add_argument("--grip-frac", type=float, default=0.45, help="grasp height as a
 ap.add_argument("--depth", type=float, default=0.0, help="shift the object along the approach axis (m, + = deeper)")
 ap.add_argument("--grasp", choices=["auto", "side", "top"], default="auto",
                 help="side (default): fingers horizontal, thermos pinched across its handle bar; top: fingers pointing down")
+ap.add_argument("--carry", action="store_true",
+                help="after the hold: turn the waist 0 -> +60 -> -60 -> 0 deg (90 deg/s peak) and sweep the hand +-15 cm "
+                     "sideways (~0.45 m/s peak); pass: object tilt < 15 deg and slip in the hand < 1 cm")
+ap.add_argument("--carry-slow", type=float, default=1.0, help="carry: stretch all carry motions by this factor (3 = 1/3 speed)")
 ap.add_argument("--tag", default="")
 args = ap.parse_args()
 if args.grasp == "auto":
@@ -136,9 +142,9 @@ body_path = f"{obj_root}/{body_rel}"
 # parameter overrides from the command line go into the session layer itself (stronger than its sublayers)
 with Usd.EditContext(stage, stage.GetSessionLayer()):
     if args.force is not None:
-        for j in ("right_hand_Joint1_1", "right_hand_Joint2_1"):
-            p = stage.GetPrimAtPath(f"/World/Robot/joints/{j}")
-            p.GetAttribute("drive:linear:physics:maxForce").Set(float(args.force))
+        # finger 2 is coupled to finger 1 in the layer (mimic): the cap on finger 1 covers both fingers
+        stage.GetPrimAtPath("/World/Robot/joints/right_hand_Joint1_1").GetAttribute(
+            "drive:linear:physics:maxForce").Set(float(args.force))
     if args.mass is not None:
         stage.GetPrimAtPath(body_path).CreateAttribute("physics:mass", Sdf.ValueTypeNames.Float).Set(float(args.mass))
     if args.pad_mu:
@@ -274,9 +280,14 @@ robot.apply_action(ArticulationAction(joint_positions=target))
 t = 0.0
 
 
+PRE_STEP = []  # carry phase: arm gravity feed-forward
+
+
 def step(n=1, rec=None):
     global t
     for _ in range(n):
+        for f_ in PRE_STEP:
+            f_()
         sim.step(render=False)
         t += dt
         if rec is not None:
@@ -410,6 +421,83 @@ lifted_end = float(p1[2] - z_before_lift)
 C.log(f"lifted {lifted * 100:.1f} cm (end of hold {lifted_end * 100:.1f} cm); slip during hold {slip_hold * 1000:.1f} mm, "
       f"rotation in hand {rot_hold:.1f} deg; slip lift start->end {slip_total * 1000:.1f} mm; penetration at hold {pen_hold * 1000:.1f} mm")
 
+carry = None
+if args.carry:
+    # in-hand stability while the robot turns / carries (base-fix: waist yaw + a sideways hand sweep stand in for
+    # turning on the spot and walking with the object)
+    q_top = dict(lift_q[-1])
+    T_top = g1_kin.fk(jp, q_top)
+    side = {}
+    for dy in (0.15, -0.15):
+        T = T_top.copy()
+        T[1, 3] += dy
+        side[dy] = g1_kin.ik(jp, T, dict(q_top), iters=120)[0]
+    wi = idx["waist_yaw_joint"]
+    comp_idx = [i for i, n_ in enumerate(names) if ("shoulder" in n_ or "elbow" in n_ or "wrist" in n_ or "waist" in n_)]
+
+    def _gcomp():  # gravity feed-forward like the real G1 controller (also used in microwave_test.py --mode gripper)
+        g = robot._articulation_view.get_generalized_gravity_forces()
+        g = np.asarray(g.cpu().numpy() if hasattr(g, "cpu") else g, dtype=float).reshape(-1)
+        eff = np.zeros(len(names))
+        eff[comp_idx] = g[comp_idx]
+        robot.set_joint_efforts(eff)
+
+    PRE_STEP.append(_gcomp)
+    step(int(0.5 / dt))  # let the arm settle onto the feed-forward before measuring
+    rel_c0, Rrel_c0, _, q_c0 = obj_in_hand()
+    u_loc = C.quat_to_mat(q_c0).T @ np.array([0.0, 0.0, 1.0])  # object axis that is vertical at the start
+    uh_loc = C.quat_to_mat(pose(v_hand)[1]).T @ np.array([0.0, 0.0, 1.0])
+    ctr = {"tilt": 0.0, "slip": 0.0, "rot": 0.0, "hand_tilt": 0.0}
+
+    def ang_up(R, ul):
+        u = R @ ul
+        return math.degrees(math.acos(max(-1.0, min(1.0, float(u[2])))))
+
+    def crec():
+        rel, Rrel, _, q_ = obj_in_hand()
+        ctr["tilt"] = max(ctr["tilt"], ang_up(C.quat_to_mat(q_), u_loc))          # object vs world vertical
+        ctr["hand_tilt"] = max(ctr["hand_tilt"], ang_up(C.quat_to_mat(pose(v_hand)[1]), uh_loc))  # the hand itself
+        ctr["rot"] = max(ctr["rot"], float(np.degrees(np.linalg.norm(Rot.from_matrix(Rrel @ Rrel_c0.T).as_rotvec()))))
+        ctr["slip"] = max(ctr["slip"], float(np.linalg.norm(rel - rel_c0)))
+
+    def ramp(fn_set, a, b, secs):
+        n = max(1, int(secs / dt))
+        for i in range(n):
+            s_ = (i + 1) / n
+            s_ = s_ * s_ * (3 - 2 * s_)
+            fn_set(a + (b - a) * s_ if not isinstance(a, dict) else {k: a[k] + (b[k] - a[k]) * s_ for k in a})
+            robot.apply_action(ArticulationAction(joint_positions=target))
+            step(1, crec)
+
+    def set_waist(v):
+        target[wi] = v
+
+    def set_arm(qd):
+        for k_n, v in qd.items():
+            if k_n != "waist_yaw_joint":
+                target[idx[k_n]] = v
+
+    W = math.radians(60.0)
+    ramp(set_waist, 0.0, W, 1.05 * args.carry_slow)   # smoothstep peak speed = 1.5 x mean = 86 deg/s
+    step(int(0.3 / dt), crec)
+    ramp(set_waist, W, -W, 2.1 * args.carry_slow)
+    step(int(0.3 / dt), crec)
+    ramp(set_waist, -W, 0.0, 1.05 * args.carry_slow)
+    tilt_w, slip_w, rot_w = ctr["tilt"], ctr["slip"], ctr["rot"]
+    ramp(set_arm, q_top, side[0.15], 0.5 * args.carry_slow)
+    ramp(set_arm, side[0.15], side[-0.15], 1.0 * args.carry_slow)  # peak ~0.45 m/s
+    ramp(set_arm, side[-0.15], q_top, 0.5 * args.carry_slow)
+    step(int(1.0 / dt), crec)
+    p_end = pose(obj)[0]
+    carry = {"speed_scale": round(1.0 / args.carry_slow, 3), "waist_peak_dps": round(86.0 / args.carry_slow, 1),
+             "tilt_max_deg": round(ctr["tilt"], 2), "in_hand_rotation_max_deg": round(ctr["rot"], 2),
+             "hand_tilt_max_deg": round(ctr["hand_tilt"], 2), "slip_max_mm": round(ctr["slip"] * 1000, 2),
+             "after_waist_turn": {"tilt_deg": round(tilt_w, 2), "in_hand_rotation_deg": round(rot_w, 2),
+                                  "slip_mm": round(slip_w * 1000, 2)},
+             "still_held": bool(p_end[2] > z_before_lift + 0.10)}
+    C.log(f"carry: waist +-60 deg -> tilt {tilt_w:.1f} deg (in hand {rot_w:.1f}), slip {slip_w * 1000:.1f} mm; + hand sweep +-15 cm -> "
+          f"tilt max {ctr['tilt']:.1f} deg (in hand {ctr['rot']:.1f}, hand itself {ctr['hand_tilt']:.1f}), slip max {ctr['slip'] * 1000:.1f} mm, still held {carry['still_held']}")
+
 mass = stage.GetPrimAtPath(body_path).GetAttribute("physics:mass").Get()
 pad_mat = stage.GetPrimAtPath("/World/PhysicsMaterials/dex1_finger_pad")
 crit = {
@@ -420,6 +508,13 @@ crit = {
                   "pass": moved_close < 0.02 and spd_cl.max() < 0.3},
     "not_crushed": {"penetration_mm": round(max(pen, pen_hold) * 1000, 2), "pass": max(pen, pen_hold) < 0.003},
 }
+if carry is not None:
+    # tilt criterion on the rotation IN THE HAND (grasp stability); the world tilt also contains the hand's own
+    # swing (USD arm drives 100 N m/rad, no feed-forward) and is reported next to it
+    crit["carry_tilt_lt_15deg"] = {"in_hand_deg": carry["in_hand_rotation_max_deg"], "world_deg": carry["tilt_max_deg"],
+                                   "hand_itself_deg": carry["hand_tilt_max_deg"],
+                                   "pass": carry["in_hand_rotation_max_deg"] < 15 and carry["still_held"]}
+    crit["carry_slip_lt_1cm"] = {"value_mm": carry["slip_max_mm"], "pass": carry["slip_max_mm"] < 10}
 ok = all(v["pass"] for v in crit.values())
 C.write_result(f"grasp_{args.obj}{('_' + args.tag) if args.tag else ''}", {
     "object": name, "asset": str(asset), "overrides": not args.no_overrides, "mass_kg": mass,
@@ -430,7 +525,7 @@ C.write_result(f"grasp_{args.obj}{('_' + args.tag) if args.tag else ''}", {
     "hand_rise_cm": round(hand_rise * 100, 2), "slip_lift_mm": round(slip_lift * 1000, 2),
     "slip_lift_start_to_end_mm": round(slip_total * 1000, 2), "lift_trace": lift_trace,
     "ik": {"approach_yaw_deg": yaw_a, "residual_mm": round(pe * 1000, 1)},
-    "criteria": crit, "pass": ok, "args": vars(args),
+    "carry": carry, "criteria": crit, "pass": ok, "args": vars(args),
 })
 sim.stop()
 C.close_app()
