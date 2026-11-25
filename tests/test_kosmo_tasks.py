@@ -165,11 +165,13 @@ MW_HALF = (0.207, 0.231, 0.134)
 
 
 def k01_states(peak=85.0, close_at=None, touch=True, base=None, drag_cm=0.0, duration=8.0, mw_center=MW_C,
-               bind=MW_BIND):
-    base = base or tuple(MW_L0["robot_xy"])
+               bind=MW_BIND, walk_to=None):
+    """walk_to：开局站在 layout 起点（过道上），0–1.5 s 走到 walk_to（K01 0.1.2 起开局要先走到微波炉前）。"""
+    base0 = base or tuple(MW_L0["robot_xy"])
     neighbor = (-3.4943, -3.1126, 0.98)
 
     def f(t):
+        base = lerp(base0, walk_to, min(1.0, t / 1.5)) if walk_to else base0
         u = max(0.0, min(1.0, (t - 2.0) / 1.5))
         door = peak * u
         if close_at is not None and t >= close_at:
@@ -188,6 +190,19 @@ def test_k01_success_and_partial():
     assert r["success"] and r["progress"] == 1.0 and r["penalties"] == []
     assert r["partial"]["door_max_deg"] == pytest.approx(85.0) and r["partial"]["touched"]
     assert r["subtasks"]["door_20"] < r["subtasks"]["door_45"] < r["subtasks"]["door_60"]
+
+
+def test_k01_walk_to_microwave():
+    """K01 0.1.2：开局在过道上（离门面约 0.66 m），先走 0.3 m 到微波炉前再开门：照常成功，指标记下走近了多少。"""
+    sx, sy = MW_L0["robot_xy"]
+    fx, fy = MW_BIND["geo"]["mw_front"]                       # 门朝向（L0 朝 -x，指向机器人）
+    to = (sx - fx * 0.30, sy - fy * 0.30)                     # 朝微波炉走 0.3 m
+    r = score("K01", MW_BIND, k01_states(walk_to=to))
+    assert r["success"] and r["penalties"] == []
+    m = r["metrics"]
+    assert m["robot_start_dist_m"] == pytest.approx(0.663, abs=0.005)       # 骨盆到微波炉包围盒（门面）
+    assert m["robot_min_dist_m"] == pytest.approx(0.663 - 0.30, abs=0.005)
+    assert spec("K01")["t_max"] == 90 and "MOB" in spec("K01")["capabilities"]
 
 
 def test_k01_touch_counts_for_progress_only():
@@ -531,12 +546,12 @@ def test_k01_door_swing_uses_closed_door_box():
 
 
 def test_time_limit_counts_control_steps():
-    """t_max 按控制步数：策略每秒只走 15 个控制步（control_hz 30）时，60 s 的时限要到仿真 120 s 才用完。"""
+    """t_max 按控制步数：策略每秒只走 15 个控制步（control_hz 30）时，90 s 的时限要到仿真 180 s 才用完。"""
     def f(t):
         s = k01_states(peak=0.0, touch=False, duration=0.0)[0]
         s.t, s.step = round(t, 4), int(t * 15)
         return s
-    states = run(f, 100.0)
-    assert score("K01", MW_BIND, states)["end_reason"] == "timeout"                      # 不给 control_hz：按仿真时间 60 s
+    states = run(f, 150.0)
+    assert score("K01", MW_BIND, states)["end_reason"] == "timeout"                      # 不给 control_hz：按仿真时间 90 s
     r = score_episode("K01", MW_BIND, states, AssetContract.load(ROOT / "contracts/kosmo_g1.yaml"), control_hz=30.0)
-    assert r["end_reason"] == "episode_ended" and r["judge"]["t_max_steps"] == 1800
+    assert r["end_reason"] == "episode_ended" and r["judge"]["t_max_steps"] == 2700

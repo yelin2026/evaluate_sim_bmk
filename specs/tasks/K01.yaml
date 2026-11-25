@@ -3,12 +3,14 @@
 # 绑定由 layout JSON 生成：python -m bmk.kosmo_layout bindings <tasks/open_microwave/L*.usda>
 #   {"mw": "Microwave", "geo": {"mw_front": [fx, fy], "support": "<台面名>", "furniture": [[[x, y], ...]]}}
 # 关节角读契约 Microwave.door（door_hinge，0–106°）。
+# 开局站在过道上，需要先走到微波炉前（用户决定 2026-11-25）：L0–L4 起点离微波炉中心 0.87 m、离门面约 0.69 m，
+# 固定基座的 G1 从这里够不着把手。走近不单设检查点（进度分母不变），kosmo_metrics 记 robot_start_dist_m / robot_min_dist_m。
 id: K01
-version: "0.1.1"
+version: "0.1.2"
 level: task
 kind: basic
 name_zh: 打开微波炉门（Kosmo · G1）
-capabilities: [DEX, PHY, SPA]
+capabilities: [DEX, PHY, SPA, MOB]
 params:
   mw: {type: object_ref, category: [microwave]}
   geo: {type: text}           # layout 几何（dict），见 bmk/kosmo_layout.py
@@ -29,7 +31,8 @@ steps:
     keep_until: end                              # 开够之后不能再关回去
 # 成功 = 门 ≥ 60° 连续保持 1 s，不要求碰到过（touch 只计进度）（门只有阻尼、没有回弹弹簧，松不松手都会停在原角度，所以不要求松手）
 goal: {joint_ge: {joint: $mw.door, deg: 60}}
-t_max: 60          # 机器人开局就站在操作位；脚本参考解约 10–15 s，取 4 倍左右，等 BMK2 参考解出来再按示范时长校准
+t_max: 90          # 开局站在过道上，要先走 ~0.3–0.4 m 到微波炉前（G1 起步 / 停稳 / 对正约 10 s）+ 开门 10–15 s，
+                   # 取 3.5 倍左右（0.1.1 按“开局就在操作位”取 60 s）；等 BMK2 参考解出来再按示范时长 × 2 校准
 t_hold: 1.0
 violations:
   - knock_over                 # 无关物体倾斜 > 30° 或下落 > 5 cm：致命

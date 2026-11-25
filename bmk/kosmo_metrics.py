@@ -70,8 +70,12 @@ def _k01(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
     t0 = ctx.initial.t if ctx.initial else None
     partial = {"touched": j.trackers["touch"].first_t is not None,
                "door_max_deg": _over_history(ctx, door, max, t0)}
+    # K01 0.1.2 起开局站在过道上、要先走到微波炉前：记骨盆到微波炉包围盒的水平距离（开局 / 全程最近）
+    near = {"robot_dist": {"target": "$mw"}}
     metrics = {"door_final_deg": _r(_val(ctx, door)),
-               "mw_disp_cm": _r(_val(ctx, {"start_disp_cm": {"obj": "$mw"}}), 2)}
+               "mw_disp_cm": _r(_val(ctx, {"start_disp_cm": {"obj": "$mw"}}), 2),
+               "robot_start_dist_m": _over_history(ctx, near, lambda v: next(iter(v))),   # 录像第一帧
+               "robot_min_dist_m": _over_history(ctx, near, min, t0)}
     return {"partial": partial, "metrics": metrics}
 
 

@@ -15,7 +15,7 @@ BMK_BINDINGS="$(python -m bmk.kosmo_layout bindings --only <任务 USD>)"   # BM
 python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>     # 容器里跑；G2 回合加 --contract contracts/placeholder_geniesim.yaml
 ```
 时限 t_max 按**控制步数**计（t_max × control_hz，control_hz 取回合 meta.json），与钩子、replay.py 一致；
-推理期间物理不暂停时，结束时刻的仿真时间会长于 t_max（G2 π0.5 回合：1800 步 ≈ 92 s 仿真时间）。
+推理期间物理不暂停时，结束时刻的仿真时间会长于 t_max（G2 π0.5 回合按 K01 0.1.1 的 60 s：1800 步 ≈ 92 s 仿真时间；0.1.2 起 90 s = 2700 步）。
 
 ## 成功、部分得分、扣分
 
@@ -24,11 +24,12 @@ python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>     # 容器里跑
 | 成功（goal，连续保持） | 门 ≥ 60°，1 s | 橘子在目标桌多边形内、底面离台面 ≤ 2 cm、已松手，2 s（不判倾斜） | 3 瓶都在车筐内腔（车的局部系）且已松手、车倾斜 < 15°，2 s |
 | 检查点（进度分 = 达成数 / 总数） | 碰到微波炉（只计进度，不是成功条件）→ 门 ≥ 20° → ≥ 45° → ≥ 60°（保持 1 s，到结束不能关回） | 抓住（到放下前不能掉）→ 抬起 ≥ 5 cm → 拿着离起点 ≥ 25 cm 且到目标桌 0.5 m 内 → 放好（1 s） | 握住车 → 车停到柜台边（外形 ≤ 30 cm、离饮料中心 ≤ 0.9 m、1 s）→ 每瓶：抓住 → 抬起 ≥ 3 cm → 进车筐并松手（1 s，到结束不能掉出） |
 | 部分得分（kosmo_metrics.partial） | touched、door_max_deg | grasp / lifted / carried / placed、max_lift_cm | cart_held、cart_at_counter、drinks_grasped / lifted / placed / in_cart（0–3） |
-| 连续指标（metrics） | door_final_deg、mw_disp_cm | goal_dist_m、min_goal_dist_m、carry_cm、bottom_gap_cm | cart_counter_gap_cm、cart_max_tilt_deg、cart_max_speed_mps |
+| 连续指标（metrics） | door_final_deg、mw_disp_cm、robot_start_dist_m、robot_min_dist_m | goal_dist_m、min_goal_dist_m、carry_cm、bottom_gap_cm | cart_counter_gap_cm、cart_max_tilt_deg、cart_max_speed_mps |
 | 致命违规（当帧判失败） | knock_over、fallen | knock_over、drop_outside、fallen | knock_over、drop_outside、fallen |
 | 计数违规 | push（其他物体 > 2 cm） | 同左 | 同左 |
 | 扣分标签（penalties） | never_touched、insufficient_opening、door_closed_again、microwave_moved（≥ 5 cm）、microwave_tipped、others_disturbed（≥ 2 cm）、robot_hit_furniture、blocked_by_robot、robot_fell | never_grasped、dropped_in_transit、orange_on_floor、wrong_place、orange_rolled_off、still_holding、others_disturbed、robot_hit_furniture、robot_fell | cart_not_at_counter、cart_tipped（≥ 15°）、cart_hit_counter（贴边时 ≥ 0.3 m/s）、drink_on_floor、drink_dropped_in_transit、drink_fell_out、not_all_in_cart、others_disturbed、robot_hit_furniture、robot_fell |
-| 时限 t_max | 60 s | 180 s | 300 s |
+| 开局 | 站在过道上（离门面约 0.69 m），要先走到微波炉前（0.1.2 起） | — | — |
+| 时限 t_max | 90 s（0.1.1 为 60 s） | 180 s | 300 s |
 
 时限是估计值（开局站位、行走 0.3–0.5 m/s、抓放次数），等 BMK2 参考解出来按“示范时长 × 2”校准。
 
