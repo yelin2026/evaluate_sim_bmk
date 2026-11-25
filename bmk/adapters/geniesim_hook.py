@@ -897,11 +897,14 @@ class BmkJudgeHook(HookBase):
         self.diag["wall_end"] = time.time()
         # 平台自己的判定：Genie Sim 检查树根节点 FINISHED = 判任务完成（它会当场结束回合），CANCELED = 判失败
         platform = None
-        try:
-            root = env.task.task_progress[0]["acion_obj"]
-            platform = {"finished": bool(root.is_finished()), "canceled": bool(root.is_canceled())}
-        except Exception as e:
-            platform = {"error": f"{type(e).__name__}: {e}"}
+        if getattr(env, "task", None) is None:          # 没有平台检查树（G1 运行器 isaac_g1.G1Env）
+            platform = {"available": False}
+        else:
+            try:
+                root = env.task.task_progress[0]["acion_obj"]
+                platform = {"finished": bool(root.is_finished()), "canceled": bool(root.is_canceled())}
+            except Exception as e:
+                platform = {"error": f"{type(e).__name__}: {e}"}
         if platform.get("finished") and self.judge is not None and hasattr(self.judge, "platform_finished"):
             try:
                 self.judge.platform_finished()

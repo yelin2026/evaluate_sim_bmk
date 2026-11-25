@@ -1,9 +1,11 @@
 """用录制的 states.jsonl 离线重跑判定（不需要仿真）。
 
   python3 tools/replay.py out/runs/<目录> specs/atoms/ART.HINGE.OPEN.yaml '{"appliance":"benchmark_door_000"}'
+G1 / Kosmo 回合：先设 BMK_CONTRACT=contracts/kosmo_g1.yaml（默认是 Genie Sim 的 placeholder 契约）。
 也可以只看读到的状态摘要：python3 tools/replay.py out/runs/<目录> --summary
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -40,7 +42,7 @@ def main(run_dir, *rest):
         return
     spec = load_any_spec(rest[0])        # 原子操作卡、子任务卡、任务卡都行
     bind = json.loads(rest[1]) if len(rest) > 1 else {}
-    contract = AssetContract.load(ROOT / "contracts/placeholder_geniesim.yaml")
+    contract = AssetContract.load(os.environ.get("BMK_CONTRACT") or ROOT / "contracts/placeholder_geniesim.yaml")   # G1 回合：contracts/kosmo_g1.yaml
     meta = Path(run_dir) / "meta.json"
     if meta.exists() and json.loads(meta.read_text()).get("control_hz"):
         contract.control_hz = float(json.loads(meta.read_text())["control_hz"])   # 时限按控制步数换算
