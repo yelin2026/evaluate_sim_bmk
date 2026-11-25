@@ -650,6 +650,190 @@ def th_plan(jp, g):
     return plan, ""
 
 
+# ====================================================================== move_orange_to_table (K02 0.2.0)
+# The orange (7.4 x 7.4 x 6.4 cm, origin at its centre) sits on the wall counter in front of the kettles.
+# Grasp from above: palm facing down, the orange under the palm between the open fingers and the thumb, so the
+# hand comes straight down past nothing and leaves straight up after placing (a ball pushed sideways rolls).
+OR_HALF = 0.0325                        # centre to bottom
+G_OR = np.array([0.10, 0.115, 0.0])     # orange centre in the palm frame (fingers +X, palm normal +Y): under the
+                                        # middle of the fingers. The thumb hangs ~10 cm below the heel of the palm:
+                                        # with the orange at x=0.05 it pushed the orange sideways on the way down
+OR_PRE_UP = 0.15                        # pre-grasp: straight above
+OR_LIFT = 0.20
+FURN_MIN = 0.12                         # pelvis to furniture polygons (K02 robot_hit_furniture: 0.10)
+
+
+def R_down(yaw_world):
+    """palm normal down, fingers horizontal at yaw_world"""
+    c, s = math.cos(math.radians(yaw_world)), math.sin(math.radians(yaw_world))
+    return np.array([[c, 0.0, -s], [s, 0.0, c], [0.0, -1.0, 0.0]])
+
+
+def or_geometry(stage, usda):
+    from pxr import UsdGeom
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from bmk.kosmo_layout import bindings_for_usda
+    g = th_geometry_kettles(stage)
+    T = np.array(UsdGeom.Xformable(stage.GetPrimAtPath("/World/Objects/Orange")).ComputeLocalToWorldTransform(0)).T
+    g.update(orange=T[:3, 3].copy(), geo=bindings_for_usda(usda)["bindings"]["geo"])
+    return g
+
+
+def th_geometry_kettles(stage):
+    from pxr import UsdGeom
+    L = json.loads(stage.GetRootLayer().customLayerData["layout_json"])
+    cache = UsdGeom.BBoxCache(0, ["default", "render", "proxy", "guide"])
+    ks = {}
+    for k in KETTLES:
+        base = f"/World/Objects/{k}/Model/Links/vessel"
+        T = np.array(UsdGeom.Xformable(stage.GetPrimAtPath(base)).ComputeLocalToWorldTransform(0)).T
+        r = cache.ComputeWorldBound(stage.GetPrimAtPath(base + "/Collisions/shell_and_pour_lip/Geom/mesh")).ComputeAlignedRange()
+        h = cache.ComputeWorldBound(stage.GetPrimAtPath(base + "/Collisions/fixed_handle/Geom/mesh")).ComputeAlignedRange()
+        c = (np.array(r.GetMin()) + np.array(r.GetMax())) / 2
+        ks[k] = dict(T=T, bottom=float(T[2, 3]), axis=np.array([c[0], c[1]]),
+                     handle=(np.array(h.GetMin()) + np.array(h.GetMax())) / 2, handle_zmin=float(h.GetMin()[2]))
+    mw = cache.ComputeWorldBound(stage.GetPrimAtPath("/World/Objects/Microwave")).ComputeAlignedRange()
+    return dict(layout=L, kettles=ks, mw_box=(np.array(mw.GetMin()), np.array(mw.GetMax())))
+
+
+def or_obstacles(g):
+    """all kettles: body cylinders + handles"""
+    obs = []
+    for kk in g["kettles"].values():
+        obs.append((kk["axis"], TH_R, kk["bottom"] + 0.29))
+        obs.append((kk["handle"][:2], 0.035, kk["bottom"] + 0.29))
+    return obs
+
+
+def or_grasp_targets(c, yaw_world):
+    R = R_down(yaw_world)
+    P = c - R @ G_OR
+    pre = P + [0, 0, OR_PRE_UP]
+    home_up = np.array([COUNTER_FRONT_X - 0.05, pre[1], pre[2]])
+    lift = P + [0, 0, OR_LIFT]
+    back = lift + [-0.20, 0, 0]
+    return R, [(home_up, R), (pre, R), (P, R), (lift, R), (back, R)]
+
+
+def or_plan_grasp(jp, g, verbose=False):
+    c = g["orange"]
+    obst = or_obstacles(g)
+    furn = g["geo"]["furniture"]
+    from bmk.kosmo_layout import polygon_dist
+    cands = []
+    for bx in (-4.06, -4.02, -3.98):
+        for dy in (-0.25, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15):
+            base = (bx, c[1] + dy)
+            if min(polygon_dist(base[0], base[1], f) for f in furn) < FURN_MIN:
+                continue
+            Tb = base_T(base, 0.0)
+            for yaw in range(-150, 91, 15):
+                R, tg = or_grasp_targets(c, yaw)
+                qs, res = solve_chain(jp, Tb, tg[1:3], {**REST, **K.SEEDS[1]})
+                if res > 0.006:
+                    continue
+                cands.append((res + 0.02 * abs(bx + 4.02) + 0.01 * abs(dy + 0.10), base, yaw))
+    cands.sort(key=lambda x: x[0])
+    # the orange itself is an obstacle until the last descent frames (thumb ~5 cm under the palm)
+    orange_obs = [(c[:2], 0.04, c[2] + OR_HALF + 0.05)]
+    for score, base, yaw in cands[:40]:
+        Tb = base_T(base, 0.0)
+        R, tg = or_grasp_targets(c, yaw)
+        home_up, pre, P, lift, back = tg
+        # raise the hand next to the body first (a joint-space swing from the tuck went through the orange)
+        P0 = (Tb @ K.fk(jp, REST))[:3, 3]
+        up = (np.array([P0[0], P0[1], home_up[0][2]]), R)
+        q_up, r0 = solve_chain(jp, Tb, [up], {**REST, **K.SEEDS[1]})
+        qs_reach, r3 = solve_chain(jp, Tb, lerp_targets(up, home_up), q_up[0])
+        qs_in, r1 = solve_chain(jp, Tb, lerp_targets(home_up, pre) + lerp_targets(pre, P, 0.015), qs_reach[-1])
+        qs_out, r2 = solve_chain(jp, Tb, lerp_targets(P, lift) + lerp_targets(lift, back), qs_in[-1])
+        res = max(r0, r1, r2, r3)
+        if res > 0.006:
+            continue
+        n_desc = int(np.ceil(OR_PRE_UP / 0.015))
+        hit = (sweep_hits(jp, Tb, [dict(REST), q_up[0]] + qs_reach + qs_in, obst, boxes=th_boxes(g))
+               or sweep_hits(jp, Tb, [dict(REST), q_up[0]] + qs_reach + qs_in[:-n_desc], orange_obs)
+               or sweep_hits(jp, Tb, qs_out, obst, boxes=th_boxes(g)))
+        if verbose:
+            print(f"   cand base {np.round(base, 2)} yaw {yaw} res {res:.4f} hit {hit}")
+        if hit is None:
+            return dict(base=list(base), yaw=yaw, res=res, q_up=q_up[0], path_reach=qs_reach, q_home=qs_reach[-1],
+                        path_in=qs_in, path_out=qs_out, palm=P[0].tolist())
+    return None
+
+
+def edge_dist(x, y, poly):
+    """distance from a point inside the polygon to its boundary (0 outside)"""
+    from bmk.kosmo_layout import _seg_dist, point_in_polygon
+    if not point_in_polygon(x, y, poly):
+        return 0.0
+    n = len(poly)
+    return min(_seg_dist(x, y, *poly[i], *poly[(i + 1) % n]) for i in range(n))
+
+
+def or_place_targets(place_xy, top_z, yaw_world):
+    R = R_down(yaw_world)
+    c = np.array([place_xy[0], place_xy[1], top_z + OR_HALF + 0.004])
+    P = c - R @ G_OR
+    return [(P + [0, 0, 0.12], R), (P, R), (P + [0, 0, 0.12], R)]   # above, place, retreat straight up
+
+
+def or_plan_place(jp, g, verbose=False):
+    from bmk.kosmo_layout import point_in_polygon, polygon_dist
+    geo, table = g["geo"], g["layout"]["table"]
+    poly, top = geo["goal_polygon"], geo["goal_top_z"]
+    best = None
+    for standoff in (0.22, 0.27, 0.32):
+        for depth in (0.12, 0.16, 0.20, 0.25):
+            for lat in (0.0, 0.08, 0.16, 0.22):
+                stand, ryaw, place = table_stand(table, depth, standoff, lat)
+                if edge_dist(place[0], place[1], poly) < 0.08:
+                    continue   # the place point must be 8 cm inside the table top (room to roll)
+                if polygon_dist(stand[0], stand[1], poly) < FURN_MIN:
+                    continue
+                Tb = base_T(stand, ryaw)
+                for yrel in range(-120, 61, 30):
+                    tg = or_place_targets(place, top, ryaw + yrel)
+                    qs, res = solve_chain(jp, Tb, tg, {**REST, **K.SEEDS[1]})
+                    score = res + 0.01 * abs(standoff - 0.27) - 0.002 * edge_dist(place[0], place[1], poly)
+                    if best is None or score < best[0]:
+                        best = (score, stand, ryaw, place, yrel, qs, res, dict(standoff=standoff, depth=depth, lat=lat))
+    return best
+
+
+def or_carry_q(jp):
+    """carry pose: orange under the palm in front of the right hip, ~0.95 m"""
+    Tb = base_T((0, 0), 0.0)
+    R = R_down(0.0)
+    c = np.array([0.32, -0.15, PELVIS_Z + 0.16])
+    qs, res = solve_chain(jp, Tb, [(c - R @ G_OR, R)], {**REST, **K.SEEDS[1]})
+    return qs[0], res
+
+
+GRASP_KEYS = ("base", "yaw", "res", "q_home", "path_in", "path_out", "palm")
+
+
+def or_plan(jp, g, gb=None):
+    """gb: grasp part of an earlier plan (the grasp search takes ~2 min per layout)"""
+    gb = gb or or_plan_grasp(jp, g)
+    if gb is None:
+        return None, "no reachable top-down grasp with a collision-free hand path"
+    pb = or_plan_place(jp, g)
+    if pb is None or pb[6] > 0.006:
+        why = "place IK residual " + ("none (no stand/place point passes the table checks)" if pb is None else f"{pb[6]:.3f} m")
+        return None, why
+    qc, rc = or_carry_q(jp)
+    _, stand, ryaw, place, yrel, qp, rp, prm = pb
+    plan = dict(grasp_base=gb["base"], grasp_yaw=gb["yaw"], grasp_res=gb["res"], palm_grasp=gb["palm"],
+                q_up=gb["q_up"], path_reach=gb["path_reach"],
+                q_home=gb["q_home"], path_in=gb["path_in"], path_out=gb["path_out"], q_carry=qc, carry_res=rc,
+                stand=[float(stand[0]), float(stand[1])], stand_yaw=ryaw, place_xy=[float(place[0]), float(place[1])],
+                place_yrel=yrel, place_res=rp, place_prm=prm, geo=g["geo"],
+                q_place=dict(zip(("above", "place", "retreat"), qp)),
+                route=[list(map(float, p)) for p in th_route(g["layout"]["table"], stand)])
+    return plan, ""
+
+
 def plan_cached(path, fn):
     if path and os.path.exists(path):
         return json.load(open(path))
@@ -683,11 +867,20 @@ if __name__ == "__main__":
         mw_report(kosmo, names)
     elif which == "th":
         th_report(kosmo, names)
+    elif which == "or":   # orange reach report: grasp candidates per layout
+        from pxr import Usd
+        for name in names:
+            u = f"{kosmo}/tasks/move_orange_to_table/{name}.usda"
+            st = Usd.Stage.Open(u)
+            g = or_geometry(st, u)
+            print(f"== {name}: orange {g['orange'].round(3)} -> {g['layout']['table']}", flush=True)
+            b = or_plan_grasp(K.load(st), g, verbose=True)
+            print("  grasp:", "none" if b is None else f"base {np.round(b['base'], 3)} yaw {b['yaw']} res {b['res']:.4f}", flush=True)
     elif which == "plan":  # oracle_plan.py <kosmo> plan <out_dir> mw|th L0 ..: plan caches read by the oracles (--plan)
         from pxr import Usd
         out_dir, kind, names = names[0], names[1], names[2:] or [f"L{i}" for i in range(5)]
         os.makedirs(out_dir, exist_ok=True)
-        task = "open_microwave" if kind == "mw" else "move_thermos_to_table"
+        task = {"mw": "open_microwave", "th": "move_thermos_to_table", "or": "move_orange_to_table"}[kind]
         for name in names:
             st = Usd.Stage.Open(f"{kosmo}/tasks/{task}/{name}.usda")
             jp = K.load(st)
@@ -697,6 +890,16 @@ if __name__ == "__main__":
             if kind == "mw":
                 g = mw_geometry(st)
                 p = plan_cached(path, lambda: mw_plan(jp, g, 70.0) or mw_plan(jp, g, 65.0) or {"fail": "no stance reaches the arc"})
+            elif kind == "or":
+                g = or_geometry(st, f"{kosmo}/tasks/{task}/{name}.usda")
+                gcache = f"{out_dir}/or_{name}_grasp.json"   # keep the slow grasp search across re-plans
+                if os.path.exists(gcache):
+                    gb = json.load(open(gcache))
+                else:
+                    gb = or_plan_grasp(jp, g)
+                    if gb:
+                        json.dump(gb, open(gcache, "w"), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+                p = plan_cached(path, lambda: (lambda r: r[0] if r[0] else {"fail": r[1]})(or_plan(jp, g, gb)))
             else:
                 g = th_geometry(st)
                 p = plan_cached(path, lambda: (lambda r: r[0] if r[0] else {"fail": r[1]})(th_plan(jp, g)))

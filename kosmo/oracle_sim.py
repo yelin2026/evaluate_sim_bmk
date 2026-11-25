@@ -262,7 +262,7 @@ class AttachGrasp:
 
 class FollowGrasp:
     """Temporary grasp used by the oracles: kinematic coupling, applied every physics substep.
-      kind='rigid': the held articulation's root follows the palm at the relative pose it had at attach();
+      kind='rigid': the held articulation's root (or a plain rigid body: body=True) follows the palm at the relative pose it had at attach();
       kind='door' : the hinge angle follows the hand: the bar point held at attach() (fixed in the palm frame)
                     is projected onto the hinge plane and the door joint is set to that angle.
     Why not a PhysX joint: palm<->object joints authored at runtime (and pre-authored ones enabled at runtime)
@@ -270,10 +270,14 @@ class FollowGrasp:
     is scripted, like render_task3's drinks. Same attach()/release() interface as AttachGrasp, so bmk1's
     friction grasp can replace it."""
 
-    def __init__(self, rig, target_root, kind="rigid", door=None, palm_path=PALM):
+    def __init__(self, rig, target_root, kind="rigid", door=None, palm_path=PALM, body=False):
         self.rig, self.kind, self.door = rig, kind, door
         self.palm = SingleXFormPrim(palm_path)
-        self.art = SingleArticulation(target_root)
+        if body:  # a single rigid body (the K02 orange), not an articulation
+            from isaacsim.core.prims import SingleRigidPrim
+            self.art = SingleRigidPrim(target_root)
+        else:
+            self.art = SingleArticulation(target_root)
         self.art.initialize()
         self.target = None
         rig.hooks.append(self._step)
@@ -380,5 +384,5 @@ class Monitor:
                 continue
             T0, T1 = self.init[p], self.pose(p)
             dtilt = abs(tilt_deg(T1) - tilt_deg(T0))
-            out[p] = dict(disp=float(np.linalg.norm(T1[:3, 3] - T0[:3, 3])), dtilt=dtilt)
+            out[p] = dict(disp=float(np.linalg.norm(T1[:3, 3] - T0[:3, 3])), dtilt=dtilt, drop=float(T0[2, 3] - T1[2, 3]))
         return out

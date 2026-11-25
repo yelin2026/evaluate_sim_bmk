@@ -1,10 +1,81 @@
-# BMK-2: reference solutions (oracles) for open_microwave and move_thermos_to_table
+# BMK-2: reference solutions (oracles) for open_microwave, move_orange_to_table (and the retired move_thermos_to_table)
 
-Purpose: prove that every layout L0–L4 of the two tasks can be completed by a Unitree G1 (29 DoF + Dex3,
+Purpose: prove that every layout L0–L4 of the tasks can be completed by a Unitree G1 (29 DoF + Dex3,
 fixed base) in the Kosmo scene, Isaac Sim 6.2, with physics running. Task 3 (cart drinks) is covered by the
 parent session.
 
-**Result: 10 layouts × 3 runs = 30/30 pass.** Physics-only runs (no rendering) on P110,
+## move_orange_to_table (K02 0.2.0) — 15/15 pass
+
+K02 switched from the thermos to an orange (95b4fe1, user decision 2026-11-25). Reference solution
+`kosmo/oracle_move_orange.py`, judged against the K02 0.2.0 card (e96b569). Physics-only runs on P110, 2026-11-25,
+5 layouts × 3 runs, deterministic (the three repeats give identical numbers).
+
+| layout | run 1 | run 2 | run 3 | pass | placed (sim s) | orange end (x, y) on table | drop at release | roll in 2 s after release | pre-grasp push | others moved |
+|---|---|---|---|---|---|---|---|---|---|---|
+| L0 → T11 | ✅ | ✅ | ✅ | 3/3 | 26.6 | (-4.383, -6.991) | 0.4 mm | 0.9 mm | 0 | ≤ 0.9 cm |
+| L1 → T10 | ✅ | ✅ | ✅ | 3/3 | 30.6 | (-6.447, -6.876) | 0.7 mm | 1.5 mm | 0 | ≤ 0.9 cm |
+| L2 → T09 | ✅ | ✅ | ✅ | 3/3 | 37.4 | (-8.471, -7.001) | 2.4 mm | 1.6 mm | 0 | ≤ 0.9 cm |
+| L3 → T07 | ✅ | ✅ | ✅ | 3/3 | 41.6 | (-8.094, -2.252) | 5.7 mm | 1.6 mm | 0 | ≤ 0.9 cm |
+| L4 → T08 | ✅ | ✅ | ✅ | 3/3 | 54.6 | (-8.057, 2.604) | 7.7 mm | 1.6 mm | 0 | ≤ 0.9 cm |
+
+All runs reach the four K02 steps (grasp at ~7.3 s, lifted ~0.3 s later, carried, placed). The goal held for
+5.8 s at the end (≥ 2 s needed). The orange's bottom is within 0.2 mm of the table top, at least 0.24 m inside the
+goal polygon edge. The pelvis stays ≥ 0.18 m from the furniture polygons (`robot_hit_furniture` needs < 0.10). No
+`others_disturbed` (largest other move 0.9 cm, the settling kettle lids). Total simulated time 31–59 s, well under
+`t_max` 180 s. Wall time 24–45 s per run. Raw results: workstation `out/bmk2_bench_orange/or_<L>_r<k>.json`.
+
+**Judge (in the oracle, every frame, after K02 0.2.0):**
+- grasp = the hand holds the orange;
+- lifted = held and ≥ 5 cm above the start;
+- carried = held, ≥ 25 cm from the start and ≤ 0.5 m from `geo.goal_polygon`;
+- placed = centre inside the polygon, bottom (centre − 3.25 cm) within 2 cm of `goal_top_z`, released, for ≥ 1 s;
+- success = placed for the last ≥ 2 s;
+- fatal: another object tilted > 30° or dropped > 5 cm, or the orange on the floor;
+- tags: `others_disturbed` (> 2 cm), `robot_hit_furniture` (pelvis < 0.10 m), `dropped_in_transit`;
+- the oracle also fails itself if the hand pushes the orange > 2 cm before the grasp.
+
+The checker `holding` is approximated by the oracle's grasp state (see the grasp-coupling note below), not by contacts.
+
+**What it does:**
+1. Step from the layout start (-4.15, y) to the grasp base (-4.02, y_orange − 0.10). That is 0.36 m behind the
+   orange and 10 cm to its right, with the pelvis 0.18 m from the counter edge.
+2. Right hand, palm down, fingers pointing left (+y):
+   - raise the hand next to the body;
+   - straight line over the counter edge;
+   - straight down until the orange sits under the middle of the open fingers, with its centre 11.5 cm under the palm;
+   - `FollowGrasp` (kinematic, the orange body follows the palm);
+   - lift 20 cm, pull back 20 cm, carry pose.
+
+   The top-down approach never comes near the kettles, so the 8 cm gap in L0/L1 is no problem.
+3. Walk the same aisle routes as the thermos oracle to the open end of the goal table.
+4. Lower until the bottom is 4 mm above the top, release, hand straight up, tuck, step back, settle 2.5 s.
+
+| layout | grasp base (x, y) | table | stand (x, y), yaw | place point |
+|---|---|---|---|---|
+| L0 | (-4.02, -3.21) | T11 | (-4.300, -6.471), −90° | (-4.380, -6.991) |
+| L1 | (-4.02, -3.35) | T10 | (-6.442, -6.360), −90° | (-6.442, -6.880) |
+| L2 | (-4.02, -2.42) | T09 | (-8.467, -6.485), −90° | (-8.467, -7.005) |
+| L3 | (-4.02, -0.90) | T07 | (-7.577, -2.256), 180° | (-8.097, -2.256) |
+| L4 | (-4.02, 0.20) | T08 | (-7.540, 2.600), 180° | (-8.060, 2.600) |
+
+**Reachability:** all five orange spots are fine for G1. No layout change is needed. Each needs a 13 cm step in
+from the layout start x = −4.15 (the hand reaches 0.36 m ahead of the pelvis at counter height). A start at
+x ≈ −4.02, y = y_orange − 0.10 would make the step unnecessary, but it isn't required.
+
+**Lessons (orange):**
+- The Dex3's open thumb hangs ~10 cm below the heel of the palm when the palm faces down. With the orange under
+  the palm centre (x = 0.05 in the palm frame) the thumb pushed it 1.8 cm sideways on the way down. Under the
+  middle of the fingers (x = 0.10) there is no contact.
+- A joint-space move from the tuck to "above the counter edge" swung the hand through the orange's height and
+  rolled it 16 cm. Raise the hand next to the body first, then go over in a straight line. The orange is part
+  of the planner's sweep check up to the final descent.
+- Releasing 4 mm above the table: the orange settles 0.4–7.7 mm lower (largest at T07/T08; the cause, e.g. the
+  table height in `goal_top_z` vs the collider, was not checked) and rolls ≤ 1.6 mm within 2 s. Rolling is not a problem
+  at this release height.
+
+## open_microwave and move_thermos_to_table
+
+**Result: 10 layouts × 3 runs = 30/30 pass.** (move_thermos_to_table is retired from the BMK since K02 0.2.0; kept for the old scenes.) Physics-only runs (no rendering) on P110,
 2026-11-25, task USDs of commit 5d692b7 (BMK1 contact physics, door static friction 1.5).
 The runs are deterministic: the three repeats give identical numbers.
 
@@ -105,9 +176,11 @@ The planner checks the executed joint interpolation of every move offline before
 # plans (CPU, once per USD change), into kosmo/oracle_plans/
 python3 -I kosmo/oracle_plan.py <kosmo_dir> plan kosmo/oracle_plans mw L0 L1 L2 L3 L4   # inside geniesim4
 python3 -I kosmo/oracle_plan.py <kosmo_dir> plan kosmo/oracle_plans th L0 L1 L2 L3 L4
+python3 -I kosmo/oracle_plan.py <kosmo_dir> plan kosmo/oracle_plans or L0 L1 L2 L3 L4   # run from the repo copy (imports bmk/)
 # physics runs on P110 from the Mac (needs tools/p110/run_on_p110.sh next to it)
 bash kosmo/oracle_p110.sh mw L0 3
 bash kosmo/oracle_p110.sh th L0 3
+bash kosmo/oracle_p110.sh or L0 3
 python3 kosmo/oracle_table.py <dir with the result jsons>
 ```
 On the workstation, `kosmo/run_oracles.sh` does the same inside `tools/gpu_slot.sh` (slow on the shared GPU).
