@@ -48,10 +48,10 @@ from isaacsim.core.prims import SingleXFormPrim  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import g1_kin as K  # noqa: E402
 import oracle_plan as OP  # noqa: E402
-from oracle_sim import AttachGrasp, Monitor, Rig, T_of, tilt_deg  # noqa: E402
+from oracle_sim import FollowGrasp, Monitor, Rig, T_of, tilt_deg  # noqa: E402
 
 t_wall = time.time()
-rig = Rig(app, args.task_usda)
+rig = Rig(app, args.task_usda, start=False)  # grasp joint is authored before play
 stage = rig.stage
 jp = K.load(stage)
 g = OP.th_geometry(stage)
@@ -65,7 +65,8 @@ def finish():
     print("RESULT " + json.dumps(res), flush=True)
     if args.out:
         json.dump(res, open(args.out, "w"), indent=1)
-    rig.sim.stop()
+    if hasattr(rig, "sim"):
+        rig.sim.stop()
     app.close()
     sys.exit(0)
 
@@ -81,14 +82,16 @@ print(f"[plan] grasp base {np.round(plan['grasp_base'], 3)} yaw {plan['grasp_yaw
       f" place {np.round(plan['place_xy'], 3)} ({res['plan_s']} s)", flush=True)
 
 VESSEL = f"/World/Objects/{g['target']}/Model/Links/vessel"
+rig.start()
+grasp = FollowGrasp(rig, VESSEL, kind="rigid")  # thermos follows the palm while held
+VESSEL = f"/World/Objects/{g['target']}/Model/Links/vessel"
 vessel = SingleXFormPrim(VESSEL)
 # every other rigid body under /World/Objects is watched for "knocked over"
 others = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath("/World/Objects"))
           if p.HasAPI(UsdPhysics.RigidBodyAPI) and not str(p.GetPath()).startswith(f"/World/Objects/{g['target']}/")]
 mon = Monitor(rig, others + [VESSEL], speed_warn=0.8)
 mon.exclude.add(VESSEL)
-grasp = AttachGrasp(rig, kind="fixed")
-rig.finger_scale = 0.15  # the 15 cm body is wider than the Dex3 grip: fingers only pre-shape (curling pushed it)
+rig.finger_scale = 0.0  # the 15 cm body is wider than the Dex3 grip; curling the fingers pushed it
 vlog = {"phase": None, "ref": None}
 
 
@@ -120,7 +123,7 @@ rig.follow_q(plan["path_in"], 4)        # Cartesian: over the kettles' tops, dow
 rig.phase = "close"
 rig.move_q(plan["path_in"][-1], 15, fingers="close")
 Tv = T_of(*vessel.get_world_pose())
-grasp.attach(VESSEL)
+grasp.attach()
 print(f"[pre-attach] palm {np.round(rig.palm_world()[:3, 3], 3)} planned {np.round(plan.get('palm_grasp', [0, 0, 0]), 3)}", flush=True)
 print(f"[grasp] thermos moved {np.linalg.norm(Tv[:3, 3] - v0[:3, 3]):.3f} m before attach, tilt {tilt_deg(Tv):.1f}", flush=True)
 rig.frames(5)
@@ -130,7 +133,7 @@ rig.follow_q(plan["path_out"], 4)       # Cartesian: lift above the neighbours, 
 Tl = T_of(*vessel.get_world_pose())
 if Tl[2, 3] - v0[2, 3] < 0.15:
     print("[ATTACH FAILED] the thermos did not follow the lift", flush=True)
-print(f"[lifted] thermos z {Tl[2, 3]:.3f} (was {v0[2, 3]:.3f}), palm-thermos {np.linalg.norm(rig.palm_world()[:3, 3] - Tl[:3, 3]):.3f} m, joint {stage.GetPrimAtPath(grasp.path).IsValid()}", flush=True)
+print(f"[lifted] thermos z {Tl[2, 3]:.3f} (was {v0[2, 3]:.3f}), palm-thermos {np.linalg.norm(rig.palm_world()[:3, 3] - Tl[:3, 3]):.3f} m, holding {grasp.holding}", flush=True)
 rig.phase = "to_carry"
 rig.move_q(plan["q_carry"], 40)
 # ------------------------------------------------------------------ walk
@@ -184,6 +187,7 @@ if not inside:
     fails.append("outside table")
 if knocked:
     fails.append("knocked: " + ",".join(knocked))
+res["phase_disp"] = mon.phase_disp
 res["ok"] = not fails
 res["fail"] = "; ".join(fails)
 finish()

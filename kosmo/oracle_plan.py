@@ -100,8 +100,13 @@ def mw_geometry(stage):
     r_h = float(np.linalg.norm(e))
     e /= r_h
     out = float((handle - hinge) @ n)
+    def aabb(p):
+        rr = cache.ComputeWorldBound(stage.GetPrimAtPath(p)).ComputeAlignedRange()
+        return np.array(rr.GetMin()), np.array(rr.GetMax())
+    cab = aabb("/World/Objects/Microwave/Model/Links/cabinet")
+    dlo, dhi = aabb("/World/Objects/Microwave/Model/Links/door")
     return dict(hinge=hinge, handle=handle, n=n, e=e, r=r_h, out=out, handle_z=float(handle[2]),
-                layout=L, door_T=D)
+                layout=L, door_T=D, cab_box=cab, door_z=(float(dlo[2]), float(dhi[2])))
 
 
 def mw_handle_at(g, th_deg):
@@ -117,7 +122,8 @@ def mw_handle_at(g, th_deg):
 # grasp: palm frame fingers +X, palm normal +Y (g1_kin convention). Palm flat on the door bar from the front,
 # fingers pointing UP along the bar (Dex3 finger links reach ~12 cm past the palm origin; a hook grasp from the
 # free edge slid the fingers round the door edge, pried the door and pushed the control panel).
-MW_PALM_OUT = 0.045   # palm origin in front of the bar centre, along the door normal
+MW_PALM_OUT = 0.085   # palm origin in front of the bar centre: the Dex3 thumb sticks out ~5 cm towards the door
+# (0.065 still touched the bar and pushed the microwave ~3 cm on the approach; the grasp needs no contact)
 MW_PALM_DZ = -0.05    # palm origin below the bar centre (fingers run up the bar)
 MW_PRE = 0.08         # pre-grasp: palm backed off along the door normal
 
@@ -158,15 +164,17 @@ def mw_frame(g, d, s):
 YAW_OFFS = list(range(-30, 31, 15))
 
 
-def mw_plan_stance(jp, g, d, s, th_list, verbose=False, max_off=60, tilt=MW_TILT):
+def mw_plan_stance(jp, g, d, s, th_list, verbose=False, max_off=60, tilt=MW_TILT, q_init=None, off_init=0):
     """pelvis at hinge + d*n + s*e facing the door; IK along the arc with the palm yaw allowed to deviate
     from the door-following grasp by up to max_off deg (hand rolling about the bar).
     Returns base, robot yaw, [(th, q, res, yaw_off, T)]"""
     base, ryaw, Wi = mw_frame(g, d, s)
     out = []
-    q = dict(REST)
-    q.update(K.SEEDS[1])
-    prev_off = 0
+    q = dict(q_init) if q_init else {**REST, **K.SEEDS[1]}
+    prev_off = off_init
+    first = q_init is None
+    step = float(th_list[1] - th_list[0]) if len(th_list) > 1 else 3.0
+    max_jump = 0.15 + 0.04 * step  # rad per keyframe (3 deg: 0.27, 10 deg coarse screen: 0.55)
     for th in th_list:
         cands = []
         for off in YAW_OFFS:
@@ -180,9 +188,15 @@ def mw_plan_stance(jp, g, d, s, th_list, verbose=False, max_off=60, tilt=MW_TILT
                 if res < 0.004:
                     break
             jump = sum(abs(qq[j] - q[j]) for j in VARS)
-            cands.append((res > 0.004, abs(off - prev_off) / 15 + jump, off, qq, res, T))
+            # an IK branch switch between neighbouring keyframes makes the executed joint interpolation
+            # sweep the hand through the door: treat it like an unreachable pose
+            bad = res > 0.004 or (not first and max(abs(qq[j] - q[j]) for j in VARS) > max_jump)
+            cands.append((bad, abs(off - prev_off) / 15 + jump, off, qq, res, T))
         cands.sort(key=lambda c: (c[0], c[1]))
-        _, _, off, q, res, T = cands[0]
+        bad, _, off, q, res, T = cands[0]
+        if bad:
+            res = max(res, 0.05)  # report as unreachable
+        first = False
         prev_off = off
         out.append((th, dict(q), res, off, T))
         if verbose:
@@ -191,7 +205,8 @@ def mw_plan_stance(jp, g, d, s, th_list, verbose=False, max_off=60, tilt=MW_TILT
     return base, ryaw, out
 
 
-MW_STANCES = [(0.55, 0.25), (0.50, 0.25), (0.50, 0.35), (0.55, 0.35), (0.45, 0.30), (0.50, 0.30)]
+MW_STANCES = [(0.55, 0.25), (0.50, 0.25), (0.50, 0.35), (0.55, 0.35), (0.45, 0.30), (0.50, 0.30),
+              (0.60, 0.30), (0.60, 0.25), (0.60, 0.35), (0.65, 0.30)]
 MW_TILTS = [45.0, 70.0, 90.0]
 MW_CLEAR = 0.24  # pelvis axis to door slab, 2D
 
@@ -204,10 +219,61 @@ def _arc_ok(g, base, out):
     return not [th for th, q, r, off, T in out if r > 0.005 or mw_doorline_dist(g, th, base) < MW_CLEAR]
 
 
-def mw_plan(jp, g, target=70.0, step=3.0, stances=MW_STANCES, tilts=MW_TILTS):
-    """first (tilt, stance) from which the whole arc 0..target is IK-reachable with the torso clear of the
-    door (coarse 10-deg screen, then the full arc). Returns dict(d, s, tilt, base, yaw, Wi, arc=[(deg, q)],
-    offs, q_pre, approach=[q], max_res) or None"""
+MW_FAR = 0.25        # reach first to a point this far in front of the bar, then approach in a straight line
+MW_ARM_CLEAR = 0.08  # arm (upper-arm mid, elbow, forearm mid, wrist) to the door slab
+MW_BOX_MARGIN = 0.012
+
+
+def _door_seg_dist(g, th, p):
+    if not (g["door_z"][0] - 0.05 < p[2] < g["door_z"][1] + 0.05):
+        return 9.0
+    return mw_doorline_dist(g, th, p)
+
+
+def arm_points(jp, Tb, q):
+    """upper-arm mid, elbow, forearm mid, wrist (world) - the parts that can touch the swinging door"""
+    T = np.eye(4)
+    out = {}
+    for jn in K.CHAIN:
+        Rr = np.eye(4)
+        Rr[:3, :3] = Rot.from_rotvec(jp[jn]["axis"] * q.get(jn, 0.0)).as_matrix()
+        T = T @ jp[jn]["T0"] @ Rr
+        out[jn] = (Tb @ T)[:3, 3]
+    sh, el, wr = out["right_shoulder_pitch_joint"], out["right_elbow_joint"], out["right_wrist_roll_joint"]
+    return [(sh + el) / 2, el, (el + wr) / 2, wr]
+
+
+def mw_sweep(jp, Tb, g, qs, th, sub=4, arm_only_door=True):
+    """first collision along the executed joint interpolation: any hand point inside the cabinet box,
+    elbow/wrist closer than MW_ARM_CLEAR to the door slab at angle th. Returns (what, point) or None"""
+    lo, hi = g["cab_box"][0] - MW_BOX_MARGIN, g["cab_box"][1] + MW_BOX_MARGIN
+    for qa, qb in zip(qs[:-1], qs[1:]):
+        for k in range(sub + 1):
+            q = {j: qa[j] + (qb[j] - qa[j]) * k / sub for j in qb}
+            pts = hand_points(jp, Tb, q)   # wrist side, palm, mid finger, fingertip, elbow
+            for p in pts:
+                if np.all(p > lo) and np.all(p < hi):
+                    return ("cabinet", p.round(3).tolist())
+                c = (g["cab_box"][0] + g["cab_box"][1]) / 2
+                v = p - c
+                half = (g["cab_box"][1] - g["cab_box"][0]) / 2
+                a_n, a_e = float(v @ g["n"]), float(v @ g["e"])
+                h_n, h_e = float(abs(half @ g["n"])), float(abs(half @ g["e"]))
+                # surface under the microwave: 30 cm to the sides/back, only 5 cm out in front of the door
+                near = -h_n - 0.30 < a_n < h_n + 0.05 and abs(a_e) < h_e + 0.30
+                if near and p[2] < g["cab_box"][0][2] + 0.02:   # the counter / table under the microwave
+                    return ("table", p.round(3).tolist())
+            for p in arm_points(jp, Tb, q):
+                if _door_seg_dist(g, th, p) < MW_ARM_CLEAR:
+                    return ("door", p.round(3).tolist())
+    return None
+
+
+def mw_plan(jp, g, target=70.0, step=3.0, stances=MW_STANCES, tilts=MW_TILTS, verbose=False):
+    """first (tilt, stance) whose whole motion is reachable and collision-checked offline:
+    tuck -> far point (MW_FAR in front of the bar) -> straight approach -> arc 0..target (every 3 deg) ->
+    retreat straight out of the door and down. Returns dict(d, s, tilt, base, yaw, Wi, q_far, approach,
+    arc=[(deg, q)], offs, retreat, max_res) or None"""
     ths = list(np.arange(0.0, target + 1e-6, step))
     coarse = list(np.arange(0.0, target + 1e-6, 10.0))
     for tilt in tilts:
@@ -215,33 +281,65 @@ def mw_plan(jp, g, target=70.0, step=3.0, stances=MW_STANCES, tilts=MW_TILTS):
             base, ryaw, out = mw_plan_stance(jp, g, d, s, coarse, tilt=tilt)
             if not _arc_ok(g, base, out):
                 continue
-            base, ryaw, out = mw_plan_stance(jp, g, d, s, ths, tilt=tilt)
-            if not _arc_ok(g, base, out):
-                continue
             _, _, Wi = mw_frame(g, d, s)
+            Tb = np.linalg.inv(Wi)
             off0, q0 = out[0][3], out[0][1]
-            approach = []
-            P, R = mw_palm_target(g, 0.0, back=MW_PRE, yaw_off=off0, tilt=tilt)
-            q_pre, r_pre, _ = _ik_local(jp, Wi, P, R, q0)
-            q = dict(q_pre)
-            for f in (0.75, 0.5, 0.25, 0.0):
-                P, R = mw_palm_target(g, 0.0, back=MW_PRE * f, yaw_off=off0, tilt=tilt)
+            P_far, R0 = mw_palm_target(g, 0.0, back=MW_FAR, yaw_off=off0, tilt=tilt)
+            P_g, _ = mw_palm_target(g, 0.0, yaw_off=off0, tilt=tilt)
+            q_far, r_far, _ = _ik_local(jp, Wi, P_far, R0, q0)
+            approach, q, r_app = [], dict(q_far), 0.0
+            for P, R in lerp_targets((P_far, R0), (P_g, R0), 0.02):
                 q, r, _ = _ik_local(jp, Wi, P, R, q)
                 approach.append(dict(q))
-            return dict(d=d, s=s, tilt=tilt, base=base, yaw=ryaw, Wi=Wi, arc=[(float(th), q) for th, q, *_ in out],
-                        offs=[o[3] for o in out], q_pre=q_pre, approach=approach,
-                        max_res=max([o[2] for o in out] + [r_pre]))
+                r_app = max(r_app, r)
+            base, ryaw, out = mw_plan_stance(jp, g, d, s, ths, tilt=tilt, q_init=approach[-1], off_init=off0)
+            if not _arc_ok(g, base, out) or max(r_far, r_app) > 0.005:
+                continue
+            plan = dict(d=d, s=s, tilt=tilt, base=base, yaw=ryaw, Wi=Wi, q_far=q_far, approach=approach,
+                        arc=[(float(th), q) for th, q, *_ in out], offs=[o[3] for o in out])
+            hit = mw_sweep(jp, Tb, g, [dict(REST), q_far] + approach, 0.0)
+            if hit is None:
+                for (th_a, qa), (th_b, qb) in zip(plan["arc"][:-1], plan["arc"][1:]):
+                    hit = mw_sweep(jp, Tb, g, [qa, qb], th_b)
+                    if hit:
+                        hit = (f"arc {th_b:.0f}",) + hit
+                        break
+            if hit is None:  # retreat: first variant that is clear (with the tuck if possible)
+                hit = ("retreat", "no clear variant")
+                for tuck in (True, False):
+                    for back, down in MW_RETREATS:  # (out, along)
+                        rq = mw_retreat(jp, g, plan, out[-1][1], back, down)
+                        seq = [out[-1][1]] + rq + ([dict(REST)] if tuck else [])
+                        if mw_sweep(jp, Tb, g, seq, ths[-1]) is None:
+                            plan.update(retreat=rq, tuck_after=tuck, retreat_bd=(back, down))
+                            hit = None
+                            break
+                    if hit is None:
+                        break
+            if verbose:
+                print(f"   tilt {tilt} stance ({d}, {s}): hit {hit}", flush=True)
+            if hit:
+                continue
+            plan["max_res"] = max([o[2] for o in out] + [r_far, r_app])
+            return plan
     return None
 
 
-def mw_retreat(jp, g, plan, q_now):
-    """after releasing at the last arc angle: palm out of the bar (along the door normal), then towards the robot"""
-    th, off, Wi = plan["arc"][-1][0], plan["offs"][-1], plan["Wi"]
+MW_RETREATS = [(0.03, 0.12), (0.03, 0.20), (0.06, 0.15), (0.02, 0.28)]
+
+
+def mw_retreat(jp, g, plan, q_now, out=0.03, along=0.12):
+    """after releasing at the last arc angle. The arm wraps round the door's free edge (hand on the outer
+    face, elbow on the robot side), so a straight pull-out drags the elbow into the slab: lift the palm off
+    the face by `out`, then slide it past the free edge along the door (towards the robot) by `along`."""
+    th, off, Wi, tilt = plan["arc"][-1][0], plan["offs"][-1], plan["Wi"], plan.get("tilt", MW_TILT)
+    _, e_t, n_t = mw_handle_at(g, th)
+    P0, R = mw_palm_target(g, th, yaw_off=off, tilt=tilt)
+    P1 = P0 + n_t * out
+    P2 = P1 + e_t * along
     qs, q = [], dict(q_now)
-    for back, toward in ((0.04, 0.0), (0.10, 0.0), (0.10, 0.12)):
-        P, R = mw_palm_target(g, th, back=back, yaw_off=off, tilt=plan.get("tilt", MW_TILT))
-        P = P + g["n"] * toward
-        q, r, _ = _ik_local(jp, Wi, P, R, q)
+    for P, RR in lerp_targets((P0, R), (P1, R), 0.015) + lerp_targets((P1, R), (P2, R), 0.02):
+        q, r, _ = _ik_local(jp, Wi, P, RR, q)
         qs.append(dict(q))
     return qs
 
@@ -285,8 +383,8 @@ TABLE_OPEN = {"T07": "+x", "T08": "+x", "T09": "+y", "T10": "+y", "T11": "+y"}
 COUNTER_FRONT_X = -3.85     # wall counter front edge
 TH_R = 0.077                # thermos body radius
 GRASP_H = 0.085             # palm height above the thermos bottom (below the handle, which starts at +0.11)
-G_TH = np.array([0.045, 0.115, 0.0])  # body axis in the palm frame (fingers +X, palm normal +Y);
-# 0.100 left 2.4 cm palm-to-body and the Dex3 fingers pushed the thermos ~9 cm before the attach
+G_TH = np.array([0.045, 0.135, 0.0])  # body axis in the palm frame (fingers +X, palm normal +Y);
+# the Dex3 thumb sticks out ~5 cm on the palm side: 0.100/0.115 pushed the thermos 6-9 cm before the attach
 PRE_BACK = 0.08             # pre-grasp: palm backed off along -palm normal
 
 
@@ -567,6 +665,24 @@ if __name__ == "__main__":
         mw_report(kosmo, names)
     elif which == "th":
         th_report(kosmo, names)
+    elif which == "plan":  # oracle_plan.py <kosmo> plan <out_dir> mw|th L0 ..: plan caches read by the oracles (--plan)
+        from pxr import Usd
+        out_dir, kind, names = names[0], names[1], names[2:] or [f"L{i}" for i in range(5)]
+        os.makedirs(out_dir, exist_ok=True)
+        task = "open_microwave" if kind == "mw" else "move_thermos_to_table"
+        for name in names:
+            st = Usd.Stage.Open(f"{kosmo}/tasks/{task}/{name}.usda")
+            jp = K.load(st)
+            path = f"{out_dir}/{kind}_{name}.json"
+            if os.path.exists(path):
+                os.remove(path)
+            if kind == "mw":
+                g = mw_geometry(st)
+                p = plan_cached(path, lambda: mw_plan(jp, g, 70.0) or mw_plan(jp, g, 65.0) or {"fail": "no stance reaches the arc"})
+            else:
+                g = th_geometry(st)
+                p = plan_cached(path, lambda: (lambda r: r[0] if r[0] else {"fail": r[1]})(th_plan(jp, g)))
+            print(kind, name, "FAIL " + p["fail"] if "fail" in p else "OK", flush=True)
     elif which == "th_plan":  # write plan json per layout: oracle_plan.py <kosmo> th_plan <out_dir> L0..
         from pxr import Usd
         out_dir, names = names[0], names[1:] or [f"L{i}" for i in range(5)]
