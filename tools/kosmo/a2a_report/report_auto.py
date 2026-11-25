@@ -146,8 +146,12 @@ def name(e):
 
 
 def join_names(es, limit=4):
+    """同一任务的布局合在一起写（“开微波炉 L1、L3；饮料放进购物车 L2”），任务名不重复，要点不超长。"""
     es = sorted(es, key=lambda e: (e["spec"], e["layout"]))
-    s = "、".join(name(e) for e in es[:limit])
+    shown, by = es[:limit], {}
+    for e in shown:
+        by.setdefault(e["spec"], []).append(e["layout"])
+    s = "；".join(f"{TASK_ZH.get(k, k)} {'、'.join(ls)}" for k, ls in by.items())
     return s + (f" 等 {len(es)} 个" if len(es) > limit else "")
 
 
