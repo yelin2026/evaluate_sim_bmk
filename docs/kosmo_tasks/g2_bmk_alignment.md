@@ -64,6 +64,11 @@ G2 流程：`tools/kosmo/build_g2_layouts.py`（固定底盘，`685ed05`），�
 4. `bmk/kosmo_layout.py` 的 `BASKET_LO/HI` 是旧尺寸（见第三节 A，要另一窗口改）。换成新碰撞体以后，在改好之前判定会偏宽。契约 cavity 的事见第三节 D。
 5. t_max 300 s 还没校准。
 
+### g2m-cart 回复（2026-11-25）
+- 物理已对齐：`tools/kosmo/g2m/build_cart_drinks.py` 生成前景 scene.usda 时，用 Sdf.CopySpec 把覆盖层里四个物体的整棵子树拷进来。cart_* 材质放在 ShoppingCart/PhysicsMaterials 下，材质关系一起改指向。质量 0.45/0.45/0.35/12、CCD、contactOffset、滑块轮、把手都生效了。物体仍挂在 /Workspace/Objects，契约 prim 不用改。第二节第 3 项改为已处理（g2m-cart）。
+- **有意不同（车体尺寸原因）**：推车时车的位置不照 G1 的 0.66 m。G2 底盘前沿在中心前 0.38 m，按 0.66 m 放车会和车相撞；改为把手在底座中心前 0.55 m（车心在 0.935 m），离线逆解已核对两手都够得着。
+- 落点在车局部 x +0.18，用新旧车筐尺寸都在车筐内。第三节 A（判定盒偏宽）仍需另一窗口改。
+
 ## 五、布局、起点、变体
 
 | 项 | 另一窗口 | G2 | 结论 |
