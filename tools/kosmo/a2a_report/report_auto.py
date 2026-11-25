@@ -5,10 +5,10 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-TASK_ZH = {"K01": "开微波炉", "K02": "移保温壶", "K03": "饮料放进购物车"}
+TASK_ZH = {"K01": "开微波炉", "K02": "把橘子拿到卡座桌", "K03": "饮料放进购物车"}
 KIND_ZH = {"K01": "基础", "K02": "基础", "K03": "长程"}
 CP_ZH = {"touch": "碰到门或把手", "door_20": "门开到 20°", "door_45": "门开到 45°", "door_60": "门开到 60°（目标）",
-         "grasp": "抓住保温壶", "lifted": "抬起 ≥ 5 cm", "carried": "拿到目标台面 0.5 m 内", "placed": "放稳在目标台面上",
+         "grasp": "抓住橘子", "lifted": "抬起 ≥ 5 cm", "carried": "拿到目标台面 0.5 m 内", "placed": "放稳在目标台面上",
          "cart_held": "握住购物车", "cart_at_counter": "购物车到台前",
          "grasp_1": "抓住第 1 瓶", "lifted_1": "抬起第 1 瓶", "in_cart_1": "第 1 瓶进车",
          "grasp_2": "抓住第 2 瓶", "lifted_2": "抬起第 2 瓶", "in_cart_2": "第 2 瓶进车",
@@ -28,6 +28,23 @@ STAGE = {"touch": "没碰到目标", "door_20": "碰到了但拉不开门", "doo
 SKIP_CP = ("cart_held", "cart_at_counter")      # G2 版装饮料不推车：车一开始就停在台边
 VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
            "collision_scene": "撞到场景", "collision_human": "碰到人", "damage": "损坏物体"}
+# 失败标签 / 扣分标签（判定卡 failure_tags；violation:* 用 VIOL_ZH）。K02 按 docs/kosmo_tasks/K02_orange.md（2026-11-25 改成橘子）
+PENALTY_ZH = {"never_touched": "没碰到微波炉", "insufficient_opening": "门开度不够", "door_closed_again": "门开够后又关回去",
+              "microwave_moved": "微波炉被拖动", "microwave_tipped": "微波炉被拉斜", "blocked_by_robot": "站在门扫过的区域里挡门",
+              "never_grasped": "没抓住橘子", "dropped_in_transit": "搬运途中掉落", "orange_on_floor": "橘子掉在地上",
+              "wrong_place": "放错位置", "orange_rolled_off": "放上桌后滚出台面", "still_holding": "到结束还没松手",
+              "cart_not_at_counter": "购物车没到台前", "cart_tipped": "购物车倾倒", "cart_hit_counter": "购物车撞台",
+              "drink_on_floor": "饮料掉在地上", "drink_dropped_in_transit": "饮料途中掉落", "drink_fell_out": "饮料掉出车外",
+              "not_all_in_cart": "没有全部放进车", "others_disturbed": "碰动了其他物体", "robot_hit_furniture": "机器人撞到台面 / 桌子",
+              "robot_fell": "机器人跌倒"}
+
+
+def penalty_zh(tag):
+    if tag.startswith("violation:"):
+        return "违规：" + VIOL_ZH.get(tag.split(":", 1)[1], tag.split(":", 1)[1])
+    return PENALTY_ZH.get(tag, tag)
+
+
 T_MAX_FALLBACK = {"K01": 60, "K02": 180, "K03": 300}
 # 结束类别（a2a_report_data.end_class 判）：做完 / 失败（做错结束）/ 未完成（没做完就被截断）/ 无效
 END_ZH = {"success": "做完", "failed": "失败", "unfinished_wall": "未完成：到墙钟预算", "unfinished_quota": "未完成：额度用完被停",
@@ -222,7 +239,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         elif k == "K02":
             g = min((e["metrics"].get("min_goal_dist_m") for e in es if e["metrics"].get("min_goal_dist_m") is not None), default=None)
             if g is not None:
-                pts.append(f"保温壶离目标最近 {g:.2f} m")
+                pts.append(f"橘子离目标最近 {g:.2f} m")
         elif k == "K03":
             inc = max((sum(1 for c in ("in_cart_1", "in_cart_2", "in_cart_3") if (e.get("subtasks") or {}).get(c) is not None) for e in es), default=0)
             pts.append(f"单回合最多放进 {inc} 瓶（共 3 瓶）")

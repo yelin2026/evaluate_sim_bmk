@@ -152,7 +152,7 @@ for a, b, c, d in TESTS:
 w("</tbody></table></div></section>")
 
 # 04 运行记录
-ORDER = {"open_microwave": "K01", "move_thermos": "K02", "cart_drinks": "K03"}
+ORDER = {"open_microwave": "K01", "move_orange": "K02", "move_thermos": "K02", "cart_drinks": "K03"}
 
 
 def _key(e):

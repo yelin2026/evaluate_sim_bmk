@@ -10,6 +10,24 @@ G2 流程：`tools/kosmo/build_g2_layouts.py`（固定底盘，`685ed05`），�
 - **任务会话**：g2m-microwave / g2m-thermos / g2m-cart。
 - **另一窗口**：布局、判定卡、契约、物理层、参考解。
 
+## 〇、K02 已改为"把橘子拿到卡座桌"（2026-11-25 用户决定，定义见 `docs/kosmo_tasks/K02_orange.md`，`a15dc1d`）
+
+原 K02"搬保温壶"太难：平行指要准确捏住把手，搬运时壶会在手里转动或滑脱。下面第二、四、五节里关于保温壶的条目（把手碰撞盒、`GRIPPER_FORCE=15`、`THERMOS_YAW_G2` 等）只对旧回合有意义，新 K02 以本节为准。
+
+| 项 | 新定义（G1、G2 共用） | G2 现状 / 要做的 | 谁来改 |
+|---|---|---|---|
+| 任务名 | `move_orange_to_table`（替换 `move_thermos_to_table`）；判定卡仍是 `specs/tasks/K02.yaml`，升到 0.2.0 | G2 移动版的配置是 `configs/kosmo_g2m/move_orange.json` | 判定卡、`bmk/kosmo_layout.py`：另一窗口；G2 布局和参考解：原 g2m-thermos 会话 |
+| 物体 | 橘子 `assets/fruit/orange/orange.usd`（`fruit_261124.zip`），7.4×7.4×6.4 cm，0.174 kg；场景路径 `/World/Objects/Orange`，绑定参数名 `orange`，类别 `orange`。`orange2`、`apple` 暂不用，旧的 `revo_orange*` 不用 | 要放进 G2 场景。挂在背景外壳的 `/World/Objects/Orange` 下，契约 id、prim 名才和 G1 一致；放前景（`/Workspace/Objects`）的话，契约要另加一条 G2 条目 | 原 g2m-thermos 会话；契约条目：另一窗口 |
+| 物理 | **用资产自带的物理参数**：静 / 动摩擦 0.5 / 0.4，弹性 0.08，质量 0.174 kg。物理层 `physics_overrides.usda` 里没有橘子的条目 | G2 外壳不用加覆盖，也不要改橘子的质量和摩擦。G2 夹爪力（`gripper_drive_max_force`）要按橘子重新验证：原来的 15 是给保温壶把手定的 | 原 g2m-thermos 会话 |
+| 起点 | 水吧台台面，原来被抓的那只壶的前方，离台边约 0.25 m（壶不动），按各平台的可达性定 | G2 按自己的可达性定，写进 g2m 布局 | 原 g2m-thermos 会话 |
+| 目标桌 | 沿用原 K02 各布局的目标桌（G1：L0 T11 … L4 T08；G2 移动版沿用 g2m 已定的目标桌） | 沿用 | — |
+| 检查点 | grasp → lifted（≥ 5 cm）→ carried（抓着、离起点 ≥ 25 cm、到目标桌 0.5 m 内）→ placed（在台面多边形内，底面在台面 ±2 cm，已松手，连续 1 s）；进度分 = 达成数 / 4 | 钩子：等新卡提交后核对谓词。原 K02 用到的谓词钩子都支持；新卡只要不引入新谓词就不用改钩子 | 本会话（新卡提交后核对） |
+| 成功 | placed 连续 2 s（t_hold）；去掉倾斜条件（橘子没有朝向） | — | 另一窗口 |
+| t_max | 仍是 180 s（未校准） | — | 另一窗口 |
+| 违规 | knock_over（壶等其他物体倒了 / 掉了，致命）、push > 2 cm（只计数）、drop_outside（橘子掉地上，致命）、fallen | — | 另一窗口 |
+| 失败标签 | never_grasped、dropped_in_transit、orange_on_floor、wrong_place、orange_rolled_off（放上桌后滚出台面）、still_holding、others_disturbed、robot_hit_furniture、robot_fell | 报告词表已改（见下） | 本会话（已改） |
+| 报告名 | K02 把橘子拿到卡座桌 | **已改**：`report_auto.py` 的 `TASK_ZH`、`CP_ZH.grasp`、K02 结论句，新增 `PENALTY_ZH` / `penalty_zh()`（回合表的扣分列显示中文，K02 按上面的新标签）；`gen_pipeline_report.py` 的任务顺序认 `move_orange`（旧 `move_thermos` 回合仍归 K02） | 本会话 |
+
 ## 一、用户定的例外（有意不同，不跟随另一窗口）
 
 | 项 | 另一窗口（G1） | G2 | 说明 |
