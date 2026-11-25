@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from report_style import CSS  # noqa: E402
+from report_style import CSS, generator_note  # noqa: E402
 from report_spec import SECTION, check_conclusions  # noqa: E402
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt)
@@ -302,6 +302,7 @@ for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E(', '.join(e.get('penalties') or []) or '—')}</td></tr>")
 w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section></div>")
+w(generator_note("gen_report.py"))
 OUTF.parent.mkdir(parents=True, exist_ok=True)
 OUTF.write_text("\n".join(o), encoding="utf-8")
 print("wrote", OUTF)

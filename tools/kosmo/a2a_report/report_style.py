@@ -36,3 +36,24 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:76ch}code{font-fam
 .concl ol{margin:0;padding-left:1.4em;display:grid;gap:10px;max-width:none}.concl ol>li>b{display:block}.concl ul{margin-top:4px;gap:2px;font-size:14px}
 @media (max-width:720px){.cover{grid-template-columns:1fr 1fr}.cover>div:first-child{grid-column:1/-1}}
 """
+
+
+def generator_note(script):
+    """页脚：本页由哪个评测代码文件、哪个代码版本生成（报告只由评测代码出，页面版本能对回代码）。
+    代码版本优先读 git（工作站），没有 git 时读批跑同步代码时写的 CODE_VERSION（P110）。"""
+    import subprocess
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[3]
+    ver = None
+    try:
+        h = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+        if h.returncode == 0:
+            dirty = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--", "tools/kosmo/a2a_report"],
+                                   capture_output=True, text=True, timeout=5).stdout.strip()
+            ver = h.stdout.strip() + ("（报告代码有未提交改动）" if dirty else "")
+    except Exception:
+        pass
+    if ver is None and (repo / "CODE_VERSION").exists():
+        ver = (repo / "CODE_VERSION").read_text().strip()
+    return (f"<div class='wrap'><p class='note'>本页由评测代码自动生成：maxinsights_sim_self/tools/kosmo/a2a_report/{script}"
+            f"（代码版本 {ver or '未记录'}）。改报告请改这份代码再重新生成，不要直接改页面。</p></div>")

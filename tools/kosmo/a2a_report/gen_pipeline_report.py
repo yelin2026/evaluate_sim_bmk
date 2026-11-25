@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from report_style import CSS  # noqa: E402
+from report_style import CSS, generator_note  # noqa: E402
 from report_auto import TASK_ZH, END_ZH, END_DEF, efforts_txt, end_class, class_counts, unfinished_txt  # noqa: E402
 import meta_static as MS  # noqa: E402
 
@@ -226,6 +226,7 @@ w("</section>")
 w("<section id='p110'><h2><span class='sec-n'>07</span>运行环境</h2><ul>" + "".join(f"<li>{E(x)}</li>" for x in MS.P110_ENV) + "</ul>"
   "<p class='note'>接入 genie_sim 和批跑中修过的问题记录在 docs/kosmo_tasks/a2a_g2_eval_log.md。</p></section></div>")
 
+w(generator_note("gen_pipeline_report.py"))
 OUTF.parent.mkdir(parents=True, exist_ok=True)
 OUTF.write_text("\n".join(o), encoding="utf-8")
 print("wrote", OUTF)
