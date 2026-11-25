@@ -207,10 +207,22 @@ for k in TESTED:
     w("</tr>")
 w("</tbody></table></div><p class='note'>" + E(SAMPLE_TXT) + "。格子里是结束类别（做完 / 失败 / 未完成：被什么截断），同一布局的重复回合上下排列。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数"
   + ("（K03 的两个推车检查点在 G2 版里不考，见下方说明）" if "K03" in TESTED else "") + "。</p>")
-_st = {}
+_st, _mv = {}, {}
 for e in VALID:
-    if e.get("stance"):
+    if isinstance(e.get("stance"), dict):          # 固定基座：开局直接放在参考解操作位
         _st.setdefault((e["spec"], e["layout"]), e)
+    elif isinstance(e.get("stance"), list) and len(e.get("robot") or []) >= 3:   # 移动版：开局在过道，操作位只是参考
+        _mv.setdefault((e["spec"], e["layout"]), e)
+if _mv:
+    w("<h3>站位（测评条件）</h3><div class='na-box'>本轮是移动版 G2：开局站在过道上，要由被测方自己开底盘走到操作位再开门。"
+      "下表的“参考操作位”是参考解用的站位（BMK2 验证过能开门），只作对照，不要求被测方站在那里。</div>")
+    w("<div class='tbl'><table><thead><tr><th>任务 / 布局</th><th>开局位置 x, y, 朝向</th><th>参考操作位 x, y, 朝向</th><th>开局离操作位</th></tr></thead><tbody>")
+    for (k, lv), e in sorted(_mv.items()):
+        r, sp = e["robot"], e["stance"]
+        dist = ((r[0] - sp[0]) ** 2 + (r[1] - sp[1]) ** 2) ** 0.5
+        w(f"<tr><td>{k} {lv}</td><td class='num'>{r[0]:.2f}, {r[1]:.2f}, {r[2]:.0f}°</td>"
+          f"<td class='num'>{sp[0]:.2f}, {sp[1]:.2f}, {sp[2]:.0f}°</td><td class='num'>{dist:.2f} m</td></tr>")
+    w("</tbody></table></div>")
 if _st:
     w("<h3>站位（测评条件）</h3><div class='na-box'>本轮是“固定基座 + 参考解站位”测评：机器人骨盆焊在地上，开局直接放在 BMK2 参考解的操作位，"
       "不包含走到微波炉前这一步。layout 文件里的站位（离微波炉中心约 0.88 m）固定基座够不着把手；将来接上行走后由策略自己走过去，两种结果不能直接比较。</div>")
