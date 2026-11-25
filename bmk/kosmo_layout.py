@@ -1,4 +1,4 @@
-"""Kosmo 家电店 3 个任务（K01 开微波炉、K02 移保温壶、K03 推车装饮料）：layout JSON → 判定绑定（BMK_BINDINGS）。
+"""Kosmo 家电店 3 个任务（K01 开微波炉、K02 把橘子拿到卡座桌、K03 推车装饮料）：layout JSON → 判定绑定（BMK_BINDINGS）。
 
 任务 USD（tasks/<task>/L*.usda，以及 BMK3 的变体 tasks/<task>/variants/<L>_s<seed>.usda）根层 customLayerData
 里有 layout_json（kosmo/layouts.py 生成，变体里是采样值）。判定卡 specs/tasks/K0*.yaml 的几何参数都从这里来，
@@ -7,7 +7,7 @@
 绑定里的几何放在一个扁平的 dict 参数 geo 里（卡里写 $geo.<键>），台面 / 台子都是世界系水平多边形 [[x, y], ...]：
 
   K01 open_microwave         {mw: Microwave, geo: {mw_front, support, furniture}}
-  K02 move_thermos_to_table  {thermos: Kettle*, goal_table: T07–T11, geo: {goal_table, goal_polygon, goal_top_z, furniture}}
+  K02 move_orange_to_table   {orange: Orange, goal_table: T07–T11, geo: {goal_table, goal_polygon, goal_top_z, furniture}}
   K03 cart_drinks_to_cart    {cart: ShoppingCart, d1, d2, d3: 饮料（layout 顺序）, geo: {basket_lo, basket_hi, cart_lo, cart_hi,
                               counter_polygon, drinks_xy, furniture}}
 
@@ -36,7 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]   # 不经 bmk.spec：宿主机 pytho
 
 SURFACES_PATH = ROOT / "specs/kosmo/surfaces.json"
 
-TASK_SPEC = {"open_microwave": "K01", "move_thermos_to_table": "K02", "cart_drinks_to_cart": "K03"}
+# K02 0.2.0：move_orange_to_table 取代 move_thermos_to_table（旧保温壶场景不再有判定卡）
+TASK_SPEC = {"open_microwave": "K01", "move_orange_to_table": "K02", "cart_drinks_to_cart": "K03"}
 
 # 购物车车筐（collision 层 simple_collision 的 floor / wall_* 立方体，换算到 ShoppingCart/entity 的局部系，y 朝上）：
 # 内腔 x ±0.369、z ±0.199，底板顶面 y 0.07、车沿 y 0.41。entity 原点离地 0.413 m → 底板顶面离地 0.483、车沿 0.823。
@@ -204,8 +205,8 @@ def read_layout(usda: str) -> dict:
 def task_of_layout(layout: dict) -> str:
     if "microwave" in layout:
         return "open_microwave"
-    if "thermos" in layout:
-        return "move_thermos_to_table"
+    if "orange_xy" in layout:
+        return "move_orange_to_table"
     if "drinks" in layout:
         return "cart_drinks_to_cart"
     raise ValueError(f"认不出 layout 属于哪个任务：{sorted(layout)}")
@@ -229,13 +230,13 @@ def bindings_for(layout: dict, task: Optional[str] = None) -> Dict[str, Any]:
         return {"mw": "Microwave",
                 "geo": {"layout": layout.get("name"), "mw_front": mw_front(float(mw["yaw"])), "support": support,
                         "furniture": furn}}
-    if task == "move_thermos_to_table":
+    if task == "move_orange_to_table":
         table = layout["table"]
         s = _surf(table)
-        tx, ty = layout.get("thermos_xy") or (None, None)
-        start = surface_at(tx, ty) if tx is not None else "wall_counter"
+        ox, oy = layout["orange_xy"]
+        start = surface_at(ox, oy) or "wall_counter"
         furn = [s["polygon"]] + ([_surf(start)["polygon"]] if start else [])
-        return {"thermos": layout["thermos"], "goal_table": table,
+        return {"orange": "Orange", "goal_table": table,
                 "geo": {"layout": layout.get("name"), "goal_table": table, "goal_polygon": s["polygon"],
                         "goal_top_z": float(layout.get("goal_z", s["top_z"])), "goal_xy": list(layout.get("goal_xy") or []),
                         "furniture": furn}}

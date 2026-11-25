@@ -1,87 +1,88 @@
-# Kosmo 家电店任务卡 K02：move_thermos_to_table（G1 + Dex1）
-# 指令：把水吧台上的保温壶拿到指定卡座桌上。目标桌、哪一只壶随 layout 变（L0 T11 … L4 T08），全部从绑定读：
-#   python -m bmk.kosmo_layout bindings <tasks/move_thermos_to_table/L*.usda>
-#   {"thermos": "Kettle*", "goal_table": "T11", "geo": {"goal_table", "goal_polygon": [[x, y], ...], "goal_top_z", "goal_xy", "furniture"}}
-# 保温壶物体系 +Z 朝上（契约 parts.up.normal），位姿读 vessel 刚体。
+# Kosmo 家电店任务卡 K02：move_orange_to_table（G1 + Dex1；G2 移动版共用）
+# 0.2.0（2026-11-25，用户决定）：保温壶换成橘子（平行指捏壶把太难），定义见 docs/kosmo_tasks/K02_orange.md。
+# 指令：把水吧台上的橘子拿到指定卡座桌上。目标桌随 layout 变（L0 T11 … L4 T08），全部从绑定读：
+#   python -m bmk.kosmo_layout bindings <tasks/move_orange_to_table/L*.usda>
+#   {"orange": "Orange", "goal_table": "T11", "geo": {"goal_table", "goal_polygon": [[x, y], ...], "goal_top_z", "goal_xy", "furniture"}}
+# 橘子挂在 /World/Objects/Orange（资产根 /orange 就是刚体），7.4 × 7.4 × 6.4 cm，0.174 kg；没有朝向，不判倾斜。
 id: K02
-version: "0.1.0"
+version: "0.2.0"
 level: task
 kind: basic
-name_zh: 把保温壶搬到卡座桌上（Kosmo · G1）
+name_zh: 把橘子拿到卡座桌上（Kosmo）
 capabilities: [DEX, MOB, SPA, PLN]
 ops: {items: 1, kind: 搬运}
 params:
-  thermos: {type: object_ref, category: [thermos]}
+  orange: {type: object_ref, category: [orange]}
   goal_table: {type: text}    # 目标桌编号 T07–T11（指令里的 {goal_table}）
   geo: {type: text}           # layout 几何（dict），见 bmk/kosmo_layout.py
-related: [$thermos]
+related: [$orange]
 init: []
-# 检查点 = 部分得分（进度分 = 达成数 / 4）：抓住 → 抬起 ≥ 5 cm → 拿着走到目标桌 0.5 m 内 → 放稳在目标桌上
+# 检查点 = 部分得分（进度分 = 达成数 / 4）：抓住 → 抬起 ≥ 5 cm → 拿着离起点 ≥ 25 cm 且到目标桌 0.5 m 内 → 放在目标桌上
 steps:
   - id: grasp
-    expr: {holding: {obj: $thermos}}
+    expr: {holding: {obj: $orange}}
     keep_until: placed          # 抓住后到放下前不能掉（掉了记 lost:grasp）
-    keep: {holding: {obj: $thermos}}
+    keep: {holding: {obj: $orange}}
   - id: lifted
     expr:
       all:
-        - holding: {obj: $thermos}
-        - lifted: {obj: $thermos, min_cm: 5}
+        - holding: {obj: $orange}
+        - lifted: {obj: $orange, min_cm: 5}
   - id: carried
     expr:
       all:
-        - holding: {obj: $thermos}
-        - displaced: {obj: $thermos, min_cm: 25}   # 真的搬走了：G2 版 L3/L4 目标就在同一台面 0.65 m 外，只看“离目标 0.5 m 内”一抓起就满足
-        - near_polygon: {obj: $thermos, polygon: $geo.goal_polygon, dist_m: 0.5}
+        - holding: {obj: $orange}
+        - displaced: {obj: $orange, min_cm: 25}   # 真的搬走了：G2 版 L3/L4 目标就在同一台面 0.65 m 外，只看“离目标 0.5 m 内”一抓起就满足
+        - near_polygon: {obj: $orange, polygon: $geo.goal_polygon, dist_m: 0.5}
   - id: placed
     expr: &placed
       all:
-        - on_polygon: {obj: $thermos, polygon: $geo.goal_polygon, top_z: $geo.goal_top_z, gap_cm: 2.0}
-        - not: {tilted: {obj: $thermos, min_deg: 15, absolute: true}}
-        - released: {obj: $thermos}
+        - on_polygon: {obj: $orange, polygon: $geo.goal_polygon, top_z: $geo.goal_top_z, gap_cm: 2.0}
+        - released: {obj: $orange}
     hold_s: 1.0
     keep_until: end
-# 成功 = 壶竖直（倾斜 < 15°）、底面在目标桌台面 ±2 cm、中心在台面多边形内、已松手，连续 2 s
+# 成功 = 橘子底面在目标桌台面 ±2 cm、中心在台面多边形内、已松手，连续 2 s（橘子没有朝向，不判倾斜）
 goal: *placed
 t_max: 180         # 水吧台到卡座约 4 m；按 G1 行走 0.3–0.5 m/s + 抓放估，等 BMK2 参考解后按示范时长 ×2 校准
 t_hold: 2.0
 violations:
-  - knock_over                 # 其他物体（旁边 3 只壶等）倾斜 > 30° 或下落 > 5 cm：致命
+  - knock_over                 # 其他物体（水吧台上的壶等）倾斜 > 30° 或下落 > 5 cm：致命
   - {push: {push_cm: 2.0}}     # 其他物体被推动 > 2 cm：只计数
-  - drop_outside               # 保温壶掉到地上：致命
+  - drop_outside               # 橘子掉到地上：致命
   - fallen
 failure_tags:
   never_grasped:
-    desc: 一直没抓住保温壶
+    desc: 一直没抓住橘子
     when: {not: {step_done: {id: grasp}}}
   dropped_in_transit:
     desc: 抓起后、放到桌上前掉了（含掉在别的台面上）
     when: {step_lost: {id: grasp}}
-  thermos_on_floor:
-    desc: 保温壶掉到地上
+  orange_on_floor:
+    desc: 橘子掉到地上
     when: {event: {type: drop_outside}}
   wrong_place:
     desc: 拿起过，最后松手放在了目标桌以外的地方
     when:
       all:
         - step_done: {id: lifted}
-        - released: {obj: $thermos}
-        - not: {near_polygon: {obj: $thermos, polygon: $geo.goal_polygon, dist_m: 0.0}}
-  thermos_tipped:
-    desc: 放在目标桌上但倒了 / 歪了（倾斜 ≥ 15°）
+        - released: {obj: $orange}
+        - not: {near_polygon: {obj: $orange, polygon: $geo.goal_polygon, dist_m: 0.0}}
+  orange_rolled_off:
+    desc: 放上目标桌后（placed 已达成）又滚出了台面
     when:
       all:
-        - near_polygon: {obj: $thermos, polygon: $geo.goal_polygon, dist_m: 0.0}
-        - tilted: {obj: $thermos, min_deg: 15, absolute: true}
+        - step_lost: {id: placed}
+        - released: {obj: $orange}
+        - not: {on_polygon: {obj: $orange, polygon: $geo.goal_polygon, top_z: $geo.goal_top_z, gap_cm: 2.0}}
   still_holding:
     desc: 到了目标桌但一直没松手
     when:
       all:
-        - holding: {obj: $thermos}
-        - near_polygon: {obj: $thermos, polygon: $geo.goal_polygon, dist_m: 0.3}
+        - holding: {obj: $orange}
+        - near_polygon: {obj: $orange, polygon: $geo.goal_polygon, dist_m: 0.3}
   others_disturbed:
-    desc: 其他物体（旁边的壶、桌上的东西）被碰动 ≥ 2 cm
-    when: {ever: {others_moved: {exclude: [$thermos], min_cm: 2.0}}}
+    desc: 其他物体（水吧台上的壶、桌上的东西）被碰动 ≥ 2 cm
+    when: {ever: {others_moved: {exclude: [$orange], min_cm: 2.0}}}
   robot_hit_furniture:
     desc: 机器人骨盆压进水吧台 / 目标桌投影 10 cm 以内（撞台）
     when: {ever: {robot_in_polygons: {polygons: $geo.furniture, radius_m: 0.10}}}
@@ -89,6 +90,6 @@ failure_tags:
     desc: 机器人跌倒
     when: {event: {type: fallen}}
 instructions:
-  - 把水吧台上的保温壶拿到 {goal_table} 桌上
-  - 把那只保温壶放到 {goal_table} 号桌上
+  - 把水吧台上的橘子拿到 {goal_table} 号桌上
+  - 把那个橘子放到 {goal_table} 号桌上
 body: {embodiments: [biped]}
