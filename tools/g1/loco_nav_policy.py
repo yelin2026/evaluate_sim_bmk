@@ -42,11 +42,10 @@ for s in ("left", "right"):
 ARMS = "default"
 RAMP_SCALE = 1.0             # --no-ramp sets 1e6: step commands
 VWALK, WWALK = 0.3, 0.5      # forward speed command and steering limit while walking
-SPOT_RIGHT = (0.1, 0.0, -0.8)   # tight right turn: ~-0.2 rad/s, ~0.03 m/s forward (sub-test J2); pure in-place
-                                # yaw commands are unreliable (wz -1.0 turned in one run and not in another)
+SPOT_RIGHT = (0.0, 0.0, -0.5)   # policy1: right turn on the spot, ~-0.45 rad/s in Kosmo (sub-test Q2)
 ARC_LEFT = (0.3, 0.0, 0.5)   # left turns are walked as an arc
 TURN_ENTER, TURN_EXIT = math.radians(35), math.radians(12)
-STOP_DIST = 0.12             # stop this far before a waypoint (the robot coasts ~0.1 m)
+STOP_DIST = 0.15             # stop this far before a waypoint (the robot coasts ~0.1 m)
 ACC, WACC = 0.5, 1.0          # m/s^2, rad/s^2 command rate limits
 
 

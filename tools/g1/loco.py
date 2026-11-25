@@ -214,3 +214,60 @@ def configure_gains(robot):
     view.set_max_joint_velocities(vel[None])
     view.set_armatures(arm[None])
     return {n: (float(kp[i]), float(kd[i]), float(eff[i])) for i, n in enumerate(names)}
+
+
+def describe_colliders(stage, root="/World/Aligned/Collision"):
+    """Collision settings of the scene's scanned floor (debug for README_loco.md sub-test N)."""
+    from pxr import PhysxSchema, Usd, UsdPhysics
+    out = []
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        if prim.HasAPI(UsdPhysics.CollisionAPI):
+            mc = UsdPhysics.MeshCollisionAPI(prim)
+            pc = PhysxSchema.PhysxCollisionAPI(prim)
+            out.append({"prim": str(prim.GetPath()),
+                        "approximation": mc.GetApproximationAttr().Get() if mc else None,
+                        "contactOffset": pc.GetContactOffsetAttr().Get() if pc else None,
+                        "restOffset": pc.GetRestOffsetAttr().Get() if pc else None,
+                        "apis": [str(a) for a in prim.GetAppliedSchemas()]})
+    return out
+
+
+def add_flat_floor(stage, z, half=20.0, path="/World/LocoFlatFloor"):
+    """Debug: a flat two-triangle collider at height z (friction 1.0, combine max), above a scanned floor mesh."""
+    from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
+    m = UsdGeom.Mesh.Define(stage, path)
+    m.CreatePointsAttr([Gf.Vec3f(-half, -half, 0), Gf.Vec3f(half, -half, 0), Gf.Vec3f(half, half, 0),
+                        Gf.Vec3f(-half, half, 0)])
+    m.CreateFaceVertexCountsAttr([4])
+    m.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    m.AddTranslateOp().Set(Gf.Vec3d(-4.2, -5.0, z))
+    m.CreateVisibilityAttr("invisible")
+    UsdPhysics.CollisionAPI.Apply(m.GetPrim())
+    mat = UsdShade.Material.Define(stage, path + "_mat")
+    pm = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
+    pm.CreateStaticFrictionAttr().Set(FRICTION)
+    pm.CreateDynamicFrictionAttr().Set(FRICTION)
+    PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim()).CreateFrictionCombineModeAttr().Set("max")
+    UsdShade.MaterialBindingAPI.Apply(m.GetPrim()).Bind(mat, UsdShade.Tokens.strongerThanDescendants, "physics")
+    return path
+
+
+def tracking_report(robot, loco, target, tag=""):
+    """Debug (sub-test P): leg target vs actual, applied effort and active limits."""
+    v = robot._articulation_view
+
+    def a(x):
+        x = x.cpu() if hasattr(x, "cpu") else x
+        return np.asarray(x, dtype=float).reshape(-1)
+    q = a(robot.get_joint_positions())
+    dq = a(robot.get_joint_velocities())
+    try:
+        eff = a(v.get_applied_joint_efforts())
+    except Exception:
+        eff = np.full(len(q), np.nan)
+    emax, vmax = a(v.get_max_efforts()), a(v.get_joint_max_velocities())
+    rows = []
+    for k, i in enumerate(loco.i_leg):
+        rows.append(f"{LEGS[k].replace('_joint', '')}: tgt {target[i]:+.2f} q {q[i]:+.2f} err {target[i] - q[i]:+.2f} "
+                    f"dq {dq[i]:+.2f} tau {eff[i]:+.1f}/{emax[i]:.0f} vmax {vmax[i]:.1f}")
+    return f"[P]{tag} " + " | ".join(rows)

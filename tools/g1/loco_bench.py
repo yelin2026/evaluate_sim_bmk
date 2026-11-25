@@ -20,6 +20,7 @@ ap.add_argument("--walk-s", type=float, default=5.0)
 ap.add_argument("--vx", type=float, default=0.3)
 ap.add_argument("--cmds", default="", help='H: "vx,vy,wz;..." each run after --stand-s for --walk-s (policy:default only)')
 ap.add_argument("--weights-name", default="policy", help="policy | policy1 for --cmds runs")
+ap.add_argument("--track", action="store_true", help="P: print leg tracking every 0.5 s")
 ap.add_argument("--ramp", type=float, default=0.0, help="L: command rate limit per second (0 = step command)")
 ap.add_argument("--arms", default="default", help="default | zero | carry (thermos task pose) for --cmds runs")
 ap.add_argument("--canonical", action="store_true", help="apply bmk.sim_settings CANONICAL (CPU PhysX...) at 200 Hz")
@@ -141,6 +142,8 @@ for spec, walk_cmd in specs:
         g = L.quat_rotate_inverse(np.asarray(quat, float), [0, 0, -1.0])
         tilt = math.degrees(math.acos(max(-1.0, min(1.0, -g[2]))))
         worst_tilt, min_z = max(worst_tilt, tilt), min(min_z, float(pos[2]))
+        if args.track and k % 25 == 0:
+            print(f"t={t:5.2f} " + L.tracking_report(robot, loco, target), flush=True)
         if k > 0 and k % 25 == 0 and t > args.stand_s:   # J1: observed body yaw rate vs numerical yaw rate
             yaw_now = math.atan2(2 * (quat[0] * quat[3] + quat[1] * quat[2]), 1 - 2 * (quat[2] ** 2 + quat[3] ** 2))
             if "yaw_prev" in dir() and yaw_prev is not None:

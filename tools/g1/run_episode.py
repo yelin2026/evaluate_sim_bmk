@@ -46,8 +46,9 @@ ap.add_argument("--level", default="L0", help="layout level L0..L4 (tasks/<task>
 ap.add_argument("--kosmo", default="/geniesim_assets/background/kosmo_appliances")
 ap.add_argument("--robot-usd", default="", help="default: Dex1 base-fix USD, or the floating Dex1 USD with --base floating")
 ap.add_argument("--base", default="fixed", choices=["fixed", "floating"], help="floating = walking G1 (needs --loco)")
-ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy.npz",
+ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy1.npz",
                 help="walking policy weights (.npz exported from Unitree's whole-body policy.onnx), used with --base floating")
+ap.add_argument("--start-pose", default="", help='floating base: "x,y,yaw_deg" instead of the task file\'s robot pose')
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
 ap.add_argument("--max-s", type=float, default=40.0, help="episode limit in simulated seconds")
 ap.add_argument("--physics-hz", type=float, default=None, help="default 120 (fixed) / 200 (floating, the walking policy's rate)")
@@ -146,7 +147,7 @@ for _ in range(5):
 
 # Contact reports must be on before physics starts: adding the API later rebuilds the articulations.
 n_contact = 0
-for root in (ROBOT_ROOT, OBJECTS_ROOT):
+for root in ((OBJECTS_ROOT,) if os.environ.get("LOCO_NO_CONTACT") == "1" else (ROBOT_ROOT, OBJECTS_ROOT)):
     rp = stage.GetPrimAtPath(root)
     for prim in (Usd.PrimRange(rp) if rp and rp.IsValid() else []):
         if prim.HasAPI(UsdPhysics.RigidBodyAPI):
@@ -157,6 +158,10 @@ if FLOATING:
     from tools.g1 import loco as loco_mod
     FOOT_PRIMS = loco_mod.configure_usd(stage, ROBOT_ROOT)
     log(f"foot friction material (1.0 / 1.0, combine max) bound to {FOOT_PRIMS} only")
+    if os.environ.get("LOCO_DEBUG") == "1":
+        log(f"[loco] scene floor colliders: {loco_mod.describe_colliders(stage)}")
+    if os.environ.get("LOCO_FLAT_FLOOR"):    # debug (sub-test N): flat collider above the scanned floor
+        log(f"[loco] debug flat floor {loco_mod.add_flat_floor(stage, float(os.environ['LOCO_FLAT_FLOOR']))}")
 log(f"scene {usd} (layout {layer_data.get('layout_json', '')[:80]}), contact reports on {n_contact} bodies")
 
 # ---------------------------------------------------------------- physics
@@ -190,7 +195,7 @@ for side in ("left", "right"):
         q0[idx[j]] = finger_open_value(j)
 loco, loco_every, ctrl = None, 0, {"target": None, "base_vel": np.zeros(3)}
 LOCO_DEBUG, LOCO_OFF = os.environ.get("LOCO_DEBUG") == "1", os.environ.get("LOCO_OFF") == "1"
-LOCO_WARMUP_S = 0.3          # first 0.3 s of the settle phase: feet land under PD before the policy takes over
+LOCO_WARMUP_S = float(os.environ.get("LOCO_WARMUP_S", 0.3))  # first 0.3 s of the settle phase: feet land under PD before the policy takes over
 if FLOATING:
     from tools.g1 import loco as loco_mod
     gains = loco_mod.configure_gains(robot)
@@ -204,6 +209,10 @@ if FLOATING:
         if n not in init_deg:
             q0[idx[n]] = loco.default[idx[n]]
     p_start, r_start = robot.get_world_pose()
+    if args.start_pose:
+        sx, sy, syaw = (float(v) for v in args.start_pose.split(","))
+        p_start = np.array([sx, sy, 0.0])
+        r_start = np.array([math.cos(math.radians(syaw) / 2), 0.0, 0.0, math.sin(math.radians(syaw) / 2)])
     robot.set_world_pose(position=np.array([p_start[0], p_start[1], loco_mod.ROOT_Z]), orientation=r_start)
     log(f"floating base: walking policy {args.loco}, every {loco_every} physics steps; "
         f"gains hip_pitch {gains['left_hip_pitch_joint']}, ankle {gains['left_ankle_pitch_joint']}")
@@ -223,6 +232,13 @@ def loco_tick():
     """One walking-policy step: legs / waist from the policy, arms from the current control target."""
     target = ctrl["target"]
     pos, quat = robot.get_world_pose()
+    if LOCO_DEBUG and n_physics == int(3.0 * args.physics_hz):
+        kp, kd = (np.asarray(v.cpu() if hasattr(v, "cpu") else v).reshape(-1) for v in robot._articulation_view.get_gains())
+        log("[loco] runtime gains " + ", ".join(f"{n}={kp[idx[n]]:.1f}/{kd[idx[n]]:.1f}" for n in
+                                               ("left_hip_pitch_joint", "left_knee_joint", "left_ankle_pitch_joint",
+                                                "waist_yaw_joint", "left_elbow_joint")))
+    if os.environ.get("LOCO_TRACK") == "1" and n_physics % int(0.5 * args.physics_hz) == 0:
+        log(f"t={n_physics / args.physics_hz:5.2f} " + loco_mod.tracking_report(robot, loco, target))
     if LOCO_DEBUG and n_physics % (5 * loco_every) == 0:
         qn, dqn = robot.get_joint_positions(), robot.get_joint_velocities()
         g = loco_mod.quat_rotate_inverse(np.asarray(quat, dtype=float), [0, 0, -1.0])
@@ -325,7 +341,10 @@ if need_render:
             yaw = 2 * math.atan2(float(qw[3]), float(qw[0]))
             fwd = np.array([math.cos(yaw), math.sin(yaw), 0.0])
             left = np.array([-fwd[1], fwd[0], 0.0])
-            eye = np.asarray(p) - 1.3 * fwd + 0.9 * left + np.array([0, 0, 0.9])
+            if FLOATING:     # straight behind and above: a side offset puts the camera inside walls in corridors
+                eye = np.asarray(p) - 1.6 * fwd + np.array([0, 0, 1.0])
+            else:
+                eye = np.asarray(p) - 1.3 * fwd + 0.9 * left + np.array([0, 0, 0.9])
             tgt = np.asarray(p) + 0.8 * fwd + np.array([0, 0, 0.1])
             third_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0, 0, 1)).GetInverse())
 
