@@ -242,3 +242,16 @@ def conclusions(valid, invalid, summary, code_dir=None):
             pts.append(f"规划器推理强度：{efforts_txt(b)}")
         out.append({"title": "时间不够，本轮成绩只能看作下限" if r < 0.5 else "大部分回合用满了时限", "points": pts})
     return out
+
+
+def short_err(mode, end_cls=None):
+    """视频标题用的错误类型（一个短语）：有致命违规就说违规（如“掉在目标外”），否则说卡在哪一步；没做完的说被什么截断。"""
+    mode = mode or ""
+    if mode == "成功":
+        return "成功"
+    if mode.startswith("未完成"):
+        return mode.replace("未完成：", "未完成·").replace("未完成（", "未完成·").rstrip("）")
+    if " + " in mode:                      # “卡点 + 违规”：违规更直观
+        v = mode.split(" + ", 1)[1]
+        return v.replace("东西", "")
+    return mode.replace("：", "·")

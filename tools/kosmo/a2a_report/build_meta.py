@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import meta_static as MS                                   # noqa: E402
-from report_auto import five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt, END_ZH, end_class, class_counts   # noqa: E402
+from report_auto import short_err, five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt, END_ZH, end_class, class_counts   # noqa: E402
 from report_spec import check_conclusions                  # noqa: E402
 
 D = Path(sys.argv[1])
@@ -54,9 +54,10 @@ for it in (plan or {}).get("clips", []):
     p = D / "clips" / (it.get("file") or "")
     if it.get("file") and p.exists():
         a0, a1 = it["interval_sim"]
-        clips.append({"src": f"clips/{p.name}", "mode": it["mode"], "reason": it["reason"],
-                      "caption": f"【{it['mode']}】{it['spec']} {it['name']}：{it.get('end_reason')}，进度 {100 * it['progress']:.0f}%；"
-                                 f"片段为回合 {a0:.1f}–{a1:.1f} s。{it['reason']}"})
+        bmk = f"{it['spec']} {TASK_ZH.get(it['spec'], '')}"
+        err = short_err(it["mode"], it.get("end_class"))
+        clips.append({"src": f"clips/{p.name}", "bmk": bmk, "layout": it.get("layout", ""), "err": err,
+                      "caption": f"{bmk} {it.get('layout', '')} · {err}"})
     else:
         skipped.append(f"{it['name']}（{it['mode']}）：{it.get('skip_reason') or '片段文件不存在'}")
 if plan is None:          # 旧数据目录（没有 clips_plan.json）：沿用每回合最后 11 s

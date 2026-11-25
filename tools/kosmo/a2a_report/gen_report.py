@@ -273,11 +273,24 @@ w("</section>")
 w(head("videos"))
 clips = META.get("clips", [])
 if clips:
-    w("<div class='clips'>")
-    for c in clips:
-        w(f"<figure><video src='{E(c['src'])}' controls muted playsinline preload='metadata'></video><figcaption>{E(c['caption'])}</figcaption></figure>")
+    # 默认按 BMK 分组（静态页面就是这个样子）；切到“按错误类型”时脚本把同一批视频重新归组，不重复加载视频
+    w("<div class='seg' role='group' aria-label='视频分组'><button type='button' class='on' data-by='bmk'>按 BMK</button>"
+      "<button type='button' data-by='err'>按错误类型</button></div><div id='clipgroups'>")
+    for g in sorted({c.get("bmk", "") for c in clips}):
+        w(f"<div class='cg'><h3>{E(g)}</h3><div class='clips'>")
+        for c in [c for c in clips if c.get("bmk", "") == g]:
+            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='metadata'></video>"
+              f"<figcaption>{E(c['caption'])}</figcaption></figure>")
+        w("</div></div>")
     w("</div>")
-w(f"<p class='note'>{E(META.get('clips_note', ''))}</p></section>")
+    w("""<script>(()=>{const box=document.getElementById('clipgroups');const figs=[...box.querySelectorAll('figure')];
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));const k=b.dataset.by;
+const keys=[...new Set(figs.map(f=>f.dataset[k]))].sort();box.innerHTML='';
+keys.forEach(v=>{const g=document.createElement('div');g.className='cg';const h=document.createElement('h3');h.textContent=v;
+const c=document.createElement('div');c.className='clips';figs.filter(f=>f.dataset[k]===v).forEach(f=>c.appendChild(f));
+g.append(h,c);box.appendChild(g);});}));})();</script>""")
+w("</section>")
 
 # 10 安全、运营与版本
 w(head("safety") + "<div class='two'><div><div class='tbl'><table><thead><tr><th>安全与运营</th><th>数值</th></tr></thead><tbody>")
