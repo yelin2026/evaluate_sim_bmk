@@ -153,6 +153,7 @@ def rank_key(e, it):
 def make_plan(D, per_mode=2, pre=8.0, post=3.0):
     clips = D / "clips"
     eps = [json.loads(l) for l in open(D / "episodes.jsonl") if l.strip()]
+    __import__("report_auto").use_episodes(eps)   # K02 名字跟着数据里的任务走
     valid = [e for e in eps if e.get("valid")]
     groups = defaultdict(list)
     note = {}

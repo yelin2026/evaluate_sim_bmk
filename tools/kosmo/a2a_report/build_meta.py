@@ -15,6 +15,7 @@ D = Path(sys.argv[1])
 CODE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[3]
 S = json.load(open(D / "summary.json"))
 EP = [json.loads(l) for l in open(D / "episodes.jsonl") if l.strip()]
+__import__("report_auto").use_episodes(EP)   # K02 名字跟着数据里的任务走（保温壶 / 橘子）
 V = [e for e in EP if e.get("valid")]
 INV = [e for e in EP if not e.get("valid")]
 RUN = S.get("run") or {}

@@ -15,6 +15,7 @@ import meta_static as MS  # noqa: E402
 D = Path(sys.argv[1]); OUTF = Path(sys.argv[2])
 S = json.load(open(D / "summary.json"))
 EP = [json.loads(l) for l in open(D / "episodes.jsonl") if l.strip()]
+__import__("report_auto").use_episodes(EP)   # K02 名字跟着数据里的任务走（保温壶 / 橘子）
 META = json.load(open(D / "meta.json")) if (D / "meta.json").exists() else {}
 V = [e for e in EP if e.get("valid")]
 INV = [e for e in EP if not e.get("valid")]
