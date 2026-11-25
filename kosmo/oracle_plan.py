@@ -122,7 +122,7 @@ def mw_handle_at(g, th_deg):
 # grasp: palm frame fingers +X, palm normal +Y (g1_kin convention). Palm flat on the door bar from the front,
 # fingers pointing UP along the bar (Dex3 finger links reach ~12 cm past the palm origin; a hook grasp from the
 # free edge slid the fingers round the door edge, pried the door and pushed the control panel).
-MW_PALM_OUT = 0.085   # palm origin in front of the bar centre: the Dex3 thumb sticks out ~5 cm towards the door
+MW_PALM_OUT = 0.10    # palm origin in front of the bar centre: the Dex3 thumb sticks out ~5 cm towards the door
 # (0.065 still touched the bar and pushed the microwave ~3 cm on the approach; the grasp needs no contact)
 MW_PALM_DZ = -0.05    # palm origin below the bar centre (fingers run up the bar)
 MW_PRE = 0.08         # pre-grasp: palm backed off along the door normal

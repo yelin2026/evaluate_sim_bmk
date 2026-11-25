@@ -9,7 +9,7 @@ Motion (see oracle_sim.py for what is scripted vs physical):
   2. right hand: tuck -> pre-grasp (8 cm in front of the bar) -> grasp, fingers hook the bar;
   3. AttachGrasp(kind='spherical') at the bar centre (hand may roll about the bar, like a real grip);
   4. palm follows the hinge arc 0 -> target deg (IK keyframes every 3 deg, waist yaw/pitch used);
-  5. open fingers, release, retreat, tuck; let the door settle 1.5 s.
+  5. release; the hand stays put (--retreat: move off the door and tuck); let the door settle 1.5 s.
 Success: door_hinge >= 60 deg after settling, no explosive contact (microwave cabinet moved < 5 cm and never
 faster than 0.5 m/s; its displacement is reported), door within 12 deg of the commanded arc while pulling (no blocking contact).
 """
@@ -25,6 +25,7 @@ ap.add_argument("task_usda")
 ap.add_argument("--out", default="")
 ap.add_argument("--target", type=float, default=70.0)
 ap.add_argument("--plan", default="", help="plan json cache (written if missing)")
+ap.add_argument("--retreat", action="store_true", help="retreat + tuck after releasing (off by default)")
 args = ap.parse_args()
 
 import builtins  # noqa: E402
@@ -209,10 +210,15 @@ rig.move_q(rig.get_q(list(OP.VARS)), 12, fingers="open")
 grasp.release()
 cmd["deg"] = None
 rig.phase = "retreat"
-rig.follow_q(plan["retreat"], 4)         # straight out of the door, then down
-if plan.get("tuck_after", True):
+if args.retreat:
+    rig.follow_q(plan["retreat"], 4)     # off the door face and past its free edge
+else:
+    # default: the released hand stays put. Every retreat motion tried (straight out, down, sliding past the
+    # free edge) nudged the open door shut by 2-18 deg (L2: 63 -> 45) through the arm wrapped round its edge.
+    rig.frames(10)
+if args.retreat and plan.get("tuck_after", True):
     rig.move_q({**K.TUCK, "waist_yaw_joint": 0.0, "waist_pitch_joint": 0.0}, 40)
-else:  # no collision-free way back to the tuck from beside the open door: the arm stays out
+elif args.retreat:  # no collision-free way back to the tuck from beside the open door: the arm stays out
     print("   [retreat] arm stays at the retreat pose (tuck would sweep the elbow past the door)", flush=True)
 rig.phase = "settle_end"
 rig.frames(45)
