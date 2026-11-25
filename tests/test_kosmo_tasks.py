@@ -95,7 +95,8 @@ def test_layout_cart(i):
     for name, x, y, z, _yaw in L["drinks"]:
         assert point_in_polygon(x, y, g["counter_polygon"]), name
         assert z - {"Cola": 0.058}.get(name, 0.0855) == pytest.approx(top, abs=0.01)
-    assert g["counter"] == ("wall_counter" if i < 3 else "island_sink")
+    # L3/L4 moved from the island sink to booth tables T07/T08 (d79654d)
+    assert g["counter"] == ("wall_counter", "wall_counter", "wall_counter", "T07", "T08")[i]
     assert g["basket_lo"] == BASKET_LO and g["basket_hi"] == BASKET_HI
 
 
