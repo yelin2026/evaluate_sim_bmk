@@ -35,8 +35,8 @@ READY_DEG = {
 
 TASKS = {
     "open_microwave": {
-        "instruction_zh": "打开微波炉的门",
-        "instruction_en": "Open the microwave door.",
+        "instruction_zh": "把微波炉的门完全打开",
+        "instruction_en": "Open the microwave door fully.",
         # aisle in front of the wall counter, facing +X (counter / microwave)
         "robot_xy": (-4.15, -2.75), "robot_yaw_deg": 0.0,
         "target": "/World/Objects/Microwave",

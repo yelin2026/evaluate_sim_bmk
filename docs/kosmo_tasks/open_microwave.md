@@ -7,8 +7,8 @@
 
 | 语言 | 指令（`/World/Task` customData `instruction_*`） |
 |---|---|
-| 中文 | 打开微波炉的门 |
-| English | Open the microwave door. |
+| 中文 | 把微波炉的门完全打开 |
+| English | Open the microwave door fully. |
 
 语言变体（同义改写、指代方式）：**TBD（bmk3-variants）**。
 

@@ -52,7 +52,7 @@
    "to_microwave_centre_m": 0.777,
    "layout_to_microwave_centre_m": 0.876
   },
-  "instruction": "Open the microwave door.",
+  "instruction": "Open the microwave door fully.",
   "note": "水吧台原位（扫描时的位置）"
  },
  {
@@ -140,7 +140,7 @@
    "to_microwave_centre_m": 0.727,
    "layout_to_microwave_centre_m": 0.876
   },
-  "instruction": "Open the microwave door.",
+  "instruction": "Open the microwave door fully.",
   "note": "沿墙卡座右桌 T11，门朝通道"
  },
  {
@@ -216,7 +216,7 @@
    "to_microwave_centre_m": 0.727,
    "layout_to_microwave_centre_m": 0.876
   },
-  "instruction": "Open the microwave door.",
+  "instruction": "Open the microwave door fully.",
   "note": "沿墙卡座中桌 T10，门朝通道"
  },
  {
@@ -312,7 +312,7 @@
    "to_microwave_centre_m": 0.727,
    "layout_to_microwave_centre_m": 0.876
   },
-  "instruction": "Open the microwave door.",
+  "instruction": "Open the microwave door fully.",
   "note": "独立卡座桌 T08，门朝 +X"
  },
  {
@@ -404,7 +404,7 @@
    "to_microwave_centre_m": 0.727,
    "layout_to_microwave_centre_m": 0.876
   },
-  "instruction": "Open the microwave door.",
+  "instruction": "Open the microwave door fully.",
   "note": "独立卡座桌 T07，门朝 +X"
  }
 ]
