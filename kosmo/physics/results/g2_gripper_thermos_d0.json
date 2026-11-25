@@ -1,0 +1,232 @@
+{
+  "pass": true,
+  "criteria": {
+    "closes_on_box": {
+      "pass": true,
+      "q_end": -0.604,
+      "q_contact_expected": -0.631
+    },
+    "push_while_closing_lt_5mm": {
+      "pass": true,
+      "mm": 2.2
+    },
+    "lift_hold_slip_lt_1cm": {
+      "pass": true,
+      "mm": 2.8
+    },
+    "lift_hold_tilt_lt_15deg": {
+      "pass": true,
+      "deg": 3.2
+    },
+    "tug_1ms2_slip_lt_1cm": {
+      "pass": true,
+      "slip_mm": {
+        "pull_out": 0.1,
+        "push_in": 0.1,
+        "side": 0.1
+      }
+    }
+  },
+  "setup": {
+    "delta_deg": 0.0,
+    "torque_Nm": 15.0,
+    "box_mu": [
+      0.5,
+      0.3499999940395355
+    ],
+    "overrides": true,
+    "thermos_kg": 0.514,
+    "box_width_along_closing_mm": 30.0,
+    "box_depth_along_fingers_mm": 22.0,
+    "wall_behind_box_face_mm": 36.3,
+    "pad_box_overlap_mm": 22.0,
+    "fingertip_past_box_face_mm": 33.3
+  },
+  "air_close": [
+    {
+      "q": -0.0,
+      "gap_mm": 89.7,
+      "face_z_mm": [
+        35.1,
+        74.6
+      ],
+      "tip_z_mm": 74.6
+    },
+    {
+      "q": -0.0499,
+      "gap_mm": 85.9,
+      "face_z_mm": [
+        37.0,
+        76.5
+      ],
+      "tip_z_mm": 76.5
+    },
+    {
+      "q": -0.1142,
+      "gap_mm": 80.7,
+      "face_z_mm": [
+        39.4,
+        78.9
+      ],
+      "tip_z_mm": 78.9
+    },
+    {
+      "q": -0.1825,
+      "gap_mm": 74.8,
+      "face_z_mm": [
+        41.8,
+        81.3
+      ],
+      "tip_z_mm": 81.3
+    },
+    {
+      "q": -0.2521,
+      "gap_mm": 68.5,
+      "face_z_mm": [
+        44.0,
+        83.5
+      ],
+      "tip_z_mm": 83.5
+    },
+    {
+      "q": -0.3219,
+      "gap_mm": 61.9,
+      "face_z_mm": [
+        45.9,
+        85.4
+      ],
+      "tip_z_mm": 85.4
+    },
+    {
+      "q": -0.3919,
+      "gap_mm": 55.0,
+      "face_z_mm": [
+        47.6,
+        87.1
+      ],
+      "tip_z_mm": 87.1
+    },
+    {
+      "q": -0.4619,
+      "gap_mm": 47.9,
+      "face_z_mm": [
+        49.1,
+        88.6
+      ],
+      "tip_z_mm": 88.6
+    },
+    {
+      "q": -0.5319,
+      "gap_mm": 40.7,
+      "face_z_mm": [
+        50.4,
+        89.9
+      ],
+      "tip_z_mm": 89.9
+    },
+    {
+      "q": -0.6019,
+      "gap_mm": 33.2,
+      "face_z_mm": [
+        51.4,
+        90.9
+      ],
+      "tip_z_mm": 90.9
+    },
+    {
+      "q": -0.6719,
+      "gap_mm": 25.6,
+      "face_z_mm": [
+        52.1,
+        91.6
+      ],
+      "tip_z_mm": 91.6
+    },
+    {
+      "q": -0.7419,
+      "gap_mm": 18.0,
+      "face_z_mm": [
+        52.5,
+        92.0
+      ],
+      "tip_z_mm": 92.0
+    },
+    {
+      "q": -0.8119,
+      "gap_mm": 10.3,
+      "face_z_mm": [
+        52.7,
+        92.2
+      ],
+      "tip_z_mm": 92.2
+    },
+    {
+      "q": -0.8819,
+      "gap_mm": 2.6,
+      "face_z_mm": [
+        52.6,
+        92.1
+      ],
+      "tip_z_mm": 92.1
+    }
+  ],
+  "closed": {
+    "q": -0.6038,
+    "torque_Nm": -14.12,
+    "grip_N_per_pad": 130.9
+  },
+  "lift_hold": {
+    "drop_mm": 5.8,
+    "slip_mm": 2.8,
+    "rot_deg": 3.2
+  },
+  "tugs": {
+    "pull_out_1": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "push_in_1": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "side_1": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "pull_out_2": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "push_in_2": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "side_2": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "pull_out_3": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    },
+    "push_in_3": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.1,
+      "held": true
+    },
+    "side_3": {
+      "slip_mm": 0.1,
+      "rot_deg": 0.0,
+      "held": true
+    }
+  },
+  "test": "g2_gripper_thermos_d0",
+  "written": "2026-11-25 07:21:56"
+}
