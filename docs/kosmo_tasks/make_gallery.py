@@ -26,6 +26,11 @@ VIEWS = {
     "move_thermos_to_table": [("start", "起始：水吧台"), ("table", "目标桌")],
     "cart_drinks_to_cart": [("aisle", "通道（推车段）"), ("counter", "台面（放饮料段）")],
 }
+# stills rendered before a layout change (kosmo/layouts.py) and not re-rendered yet: (task, layout, view) -> label
+STALE = {
+    ("move_thermos_to_table", "L2", "start"): "旧截图：保温杯还在后排原位（c525241 已挪到台面前沿）",
+    ("move_thermos_to_table", "L3", "start"): "旧截图：保温杯还在后排原位（c525241 已挪到台面前沿）",
+}
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
     "/System/Library/Fonts/STHeiti Medium.ttc",
@@ -71,6 +76,11 @@ def contact_sheet(task, stills, out, font_path, tw=480, th=270):
             p = os.path.join(stills, f"{task}_{L['name']}_{view}.png")
             if os.path.exists(p):
                 sheet.paste(Image.open(p).convert("RGB").resize((tw, th), Image.LANCZOS), (x, y))
+                stale = STALE.get((task, L["name"], view))
+                if stale:
+                    w = d.textlength(stale, font=f_small)
+                    d.rectangle([x, y, x + w + 16, y + 28], fill=(200, 30, 30))
+                    d.text((x + 8, y + 4), stale, fill=(255, 255, 255), font=f_small)
             else:
                 d.rectangle([x, y, x + tw, y + th], fill=(220, 220, 220))
                 txt = "L0 即扫描原位，无此视角" if view == "orig_spot" else "无截图"
@@ -120,7 +130,7 @@ def topdown(task, fs, out, font_path):
 
     rows = layouts.TASKS[task]
     colors = ["#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e"]
-    figsize = {"cart_drinks_to_cart": (8, 9)}.get(task, (8, 11))
+    figsize = {"cart_drinks_to_cart": (9, 10)}.get(task, (8, 11))
     fig, ax = plt.subplots(figsize=figsize, dpi=130)
     draw_surfaces(ax, fs, np)
     for L, c in zip(rows, colors):
@@ -161,7 +171,7 @@ def topdown(task, fs, out, font_path):
     # framing per task
     lim = {"open_microwave": ((-9.5, -2.6), (-8.4, 3.8)),
            "move_thermos_to_table": ((-9.5, -2.6), (-8.4, 3.8)),
-           "cart_drinks_to_cart": ((-6.6, -3.0), (-2.2, 3.0))}[task]
+           "cart_drinks_to_cart": ((-9.5, -3.0), (-4.4, 3.4))}[task]
     ax.set_xlim(*lim[0])
     ax.set_ylim(*lim[1])
     ax.set_aspect("equal")

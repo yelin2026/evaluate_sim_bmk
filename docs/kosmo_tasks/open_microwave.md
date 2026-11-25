@@ -23,7 +23,7 @@
 | 微波炉 | `/World/Objects/Microwave` | 铰接体，根 `Model/Links/cabinet`（10.5 kg，未固定在台面上）；门铰链 `door_hinge` 竖直，0–106°，只有阻尼；把手 `silver_pull` 是门自由边上的竖杆。原点 = 包围盒中心（半高 0.131 m） |
 | 承载面 | L0 水吧台 `WallCounterSurface`（z≈0.836），L1–L4 卡座桌 T07/T08/T10/T11（z 0.72–0.76） | 见 [布局](#3-布局l0l4) |
 
-契约：`contracts/kosmo_g1.yaml`（`Microwave`：`door {joint_index: 0, open_deg: 75}`、`handle`、`door_swing`）。注意契约里 `door_swing.front` 目前只按 L0 写成 `-x`，L1–L4 门朝向不同（见下表），契约要按布局给（**TBD（bmk4-judge）**）。
+契约：`contracts/kosmo_g1.yaml`（`Microwave`：`door {joint_index: 0, open_deg: 75}`、`handle`、`door_swing`）。契约里 `door_swing.front` 只写了 L0 的 `-x`；K01 判挡门时不用它，而是按布局的 yaw 算门朝向（`mw_front`），所以 L1–L4 也能判对。
 
 ## 3. 布局（L0–L4）
 
@@ -53,16 +53,21 @@ L1–L4 把微波炉从水吧台搬到卡座桌上，原位留空（右列截图
   - 任务 USD 里引用的是 `g1-29dof-dex3-base-fix-usd`（Dex3 三指手、固定基座）；
   - G1 测评运行器 `tools/g1/run_episode.py` 在会话层换成 `g1-29dof-dex1-base-fix-usd`（Dex1 两指夹爪），默认物理 120 Hz、控制 30 Hz、回合上限 `--max-s 40`。
 - 起始位姿：骨盆 xy 与朝向见上表；手臂初始关节角来自任务文件 `init_joint_positions_deg`。已知问题：L0 初始姿态双手搭在台面边缘；`arms_down` 姿态目前并没有真正垂下（肘 0 = 前臂朝前）。
-- 观测 / 动作 / 频率接口：**TBD（bmk5-interface）**。
+- 观测 / 动作 / 频率：g1-bmk/0.1，见 [docs/g1_interface.md](../g1_interface.md)。这个任务用 base-fix 模式就够：机器人开局就站在操作位，物理 120 Hz、控制 30 Hz。
 
-## 5. 成功判定、分项指标与惩罚
+## 5. 成功判定、分项指标与惩罚（BMK 4：`specs/tasks/K01.yaml` v0.1.0）
 
-| 项 | 当前内容 | 状态 |
-|---|---|---|
-| 成功条件 | 任务文件 customData：`door_hinge ≥ 60°`（铰链限位 0–106°）；框架现成原子卡 `ART.HINGE.OPEN`（契约 `open_deg: 75`）在 L0 跑通过 | 阈值 60° 还是 75°、保持时长：**TBD（bmk4-judge）** |
-| 分项 / 进度分 | 建议检查点：接近（站到门前）→ 握住把手 → 门 ≥ 30° → 门 ≥ 阈值且保持 → 松手 | **TBD（bmk4-judge）** |
-| 失败标签 | 框架已有：`insufficient_opening`、`not_released`、`timeout`、`episode_ended` | 是否增补：**TBD（bmk4-judge）** |
-| 惩罚 / 违规 | J4 监控：`knock_over`（微波炉被拖动 / 推歪）、`collision_scene`、`fallen` | 阈值：**TBD（bmk4-judge）** |
+详见 [kosmo_task_criteria.md](../kosmo_task_criteria.md)。
+
+| 项 | 内容 |
+|---|---|
+| 成功（goal，连续保持 1 s） | 门 ≥ 60°（铰链限位 0–106°） |
+| 检查点（进度分 = 达成数 / 总数） | 碰到微波炉 → 门 ≥ 20° → ≥ 45° → ≥ 60°（保持 1 s，到结束不能再关回去） |
+| 部分得分 | touched、door_max_deg |
+| 连续指标 | door_final_deg、mw_disp_cm |
+| 致命违规 | knock_over、fallen |
+| 计数违规 | push（其他物体被推动 > 2 cm） |
+| 扣分标签 | never_touched、insufficient_opening、door_closed_again、microwave_moved（≥ 5 cm）、microwave_tipped、others_disturbed（≥ 2 cm）、robot_hit_furniture、blocked_by_robot、robot_fell |
 
 已知判定现象：L0 门自检开到 85° 时打到 G1 左手，判 `not_released`。站位因此从 0.72 m 后移到 0.87 m（`MW_STANCE`）。
 
@@ -70,17 +75,18 @@ L1–L4 把微波炉从水吧台搬到卡座桌上，原位留空（右列截图
 
 | 项 | 内容 |
 |---|---|
-| 时限 | 运行器默认 40 s 仿真时间；BMK 正式时限：**TBD（bmk4-judge / bmk7-baselines 按示范时长校准）** |
-| 初始状态随机化 | 布局之间：L0–L4 换承载面和门朝向。布局之内的扰动（位置 / 朝向抖动、初始门角、机器人站位噪声）：**TBD（bmk3-variants）** |
+| 时限 | K01 `t_max` = 60 s，按控制步数计（60 × 30 Hz = 1800 步）。这是估计值，等参考解出来后按“示范时长 × 2”校准（[kosmo_baselines.md §5](../kosmo_baselines.md)） |
+| 初始状态随机化 | 布局之间：L0–L4 换承载面和门朝向。布局之内的变体：bmk3 在做，代码还没提交：**TBD（bmk3-variants）** |
+| 可复现性 | 见 [bmk6_reproducibility.md](../bmk6_reproducibility.md) |
 | 训练 / 评测划分 | **TBD（bmk3-variants）** |
-| 参考解（证明可完成） | G2 版有 `tools/kosmo/ref_server.py`（左手拉把手开门）；G1 版 15 个布局的参考解：**TBD（bmk2-oracle）** |
+| 参考解（证明可完成） | G2 版：`tools/kosmo/ref_server.py`，左手拉把手开门。G1 版：`kosmo/oracle_open_microwave.py`（`29a4e51`），手掌贴住把手竖杆、手指在门平面内，按门弧拉开，路径离线做过碰撞检查。物理实测（各跑 1 次）：L1、L3、L4 通过；L0 手肘会顶到微波炉，L2 松手后门会关回去，都在修：**TBD（bmk2-oracle）** |
 
 ## 7. 已知局限
 
 - **现有演示视频是脚本动画，不是机器人开门**：`kosmo/render_task.py` 直接给 `door_hinge` 的角度驱动设目标（7 s 内转到 95°），机器人不碰门。视频只能说明场景和铰接正常。
 - 机器人是固定基座（base-fix），不走路；站位由布局给定。
 - Dex1 稳态夹持力还没标定，契约 `grip_nominal_n: 0`，“挤坏”判据暂按原始受力算。
-- 门的物理参数（阻尼、把手摩擦、微波炉是否会被拖动）：**TBD（bmk1-physics）**。
+- 门的物理参数：BMK1 实测过施力开门和用夹爪拉开（`kosmo/physics/results/microwave_*_L0.json`）。任务 USD 里铰链静摩擦已从 0.654 调到 1.5（`5d692b7`），因为柜体放歪时门会自己漂开 4–9°。门转到 85° 时，柜体会被反作用力带着滑 2.3 cm，所以 K01 的 `microwave_moved` 阈值取 5 cm。
 
 ## 8. 素材
 

@@ -1,7 +1,7 @@
 # kosmo BMK 测评报告模板
 
 > 维护：BMK 8（文档）。本模板说明一次 kosmo BMK 测评要产出什么，并给出一份**填了占位数字**的示例（§5）。
-> 字段对齐本仓库测评框架在 a9fc3d0 时的输出：`bmk/adapters/geniesim_hook.py`（`result.json`）、`bmk/composite.py: CompositeJudge.result()`（判定记录）、`tools/g1/run_episode.py`（`runner` 字段）、`bmk/scoring.py: task_report()`（汇总）、`bmk/capability.py`（能力雷达）、`bmk/stages.py`（失败阶段）。
+> 字段对齐本仓库测评框架的输出（2026-11-25 按 `d79654d` 复核）：`bmk/kosmo_metrics.py`（kosmo 部分得分 / 扣分 / 连续指标，BMK4）、`bmk/adapters/geniesim_hook.py`（`result.json`）、`bmk/composite.py: CompositeJudge.result()`（判定记录）、`tools/g1/run_episode.py`（`runner` 字段）、`bmk/scoring.py: task_report()`（汇总）、`bmk/capability.py`（能力雷达）、`bmk/stages.py`（失败阶段）。
 > 写着“**kosmo 新增**”的字段是框架里还没有的，需要汇总脚本补；判定卡和时限定下来后由 bmk4 / bmk7 核对（见 [STATUS.md](STATUS.md)）。
 
 ## 1. 一次测评的输出目录
@@ -32,7 +32,7 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 | `variant`、`seed`、`split` | kosmo 新增，**TBD（bmk3-variants）** | 布局内扰动编号、随机种子、`train` / `val` / `test` |
 | `instruction` | 任务文件 customData（变体时取实际下发的那句） | |
 | `valid` | `result.json.valid` + `bmk/validity.py` | 无效回合（仿真崩溃、初始化没摆好）不计分，自动重跑 |
-| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本，**TBD（bmk4-judge）** |
+| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本：`K01` / `K02` / `K03`，目前都是 `0.1.0`（`specs/tasks/`） |
 | `success` | 判定记录 | 严格成功（达成并保持够） |
 | `end_reason` | 判定记录 | `success` / `timeout` / `episode_ended` / `violation:<名>` / `fail:<名>` |
 | `progress`、`safe_progress` | 判定记录 | 进度分 = 达成的必需检查点 / 必需检查点数；有安全事件时 safe_progress = 0 |
@@ -42,8 +42,11 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 | `first_failed_step`、`first_failed_atom` | 判定记录 | 第一个没达成的检查点 |
 | `failure_tags[]`、`step_failure_tags[]` | 判定记录 | 第一个总是结束原因，之后是 `first_fail:…`、`lost:…`、卡里的失败模式 |
 | `violations[]`、`safety_event`、`push_events` | 判定记录 | J4 违规（碰倒、跌倒、撞场景……） |
+| `partial`、`penalties[]`、`metrics` | `bmk.kosmo_metrics` | 每个任务的部分得分、不论成败都记的扣分标签、连续指标；各任务的字段名见 [kosmo_task_criteria.md](../kosmo_task_criteria.md) |
 | `recoveries`、`losses` | 判定记录 | 丢失后又恢复的次数（如掉了重新捡起） |
-| `sim_s`、`wall_s`、`control_hz`、`physics_hz`、`policy` | `result.json.runner` | 仿真时长、墙钟时长、频率、被测策略地址 |
+| `sim_s`、`wall_s`、`control_hz`、`physics_hz`、`policy`、`base` | `result.json.runner` | 仿真时长、墙钟时长、频率、被测策略地址、base-fix / floating（`docs/g1_interface.md`） |
+| `interface` | 观测里的 `interface` | `g1-bmk/0.1` |
+| `manifest`、`commit` | kosmo 新增，取自 `configs/bmk_manifest.json`（BMK6） | 资产和物理设置的指纹、代码 commit；指纹不同的结果不能放在一起比 |
 | `video` | kosmo 新增 | `videos/` 下的相对路径 |
 
 单回合示例（占位数字）：
@@ -51,23 +54,33 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 ```json
 {"task": "cart_drinks_to_cart", "layout": "L1", "variant": 3, "seed": 1003, "split": "test",
  "instruction": "推购物车到水吧台前，把葡萄汁、橙汁、可乐逐个放进购物车", "valid": true,
- "id": "KOSMO_T3", "spec_version": "0.1.0",
- "success": false, "end_reason": "timeout", "progress": 0.5, "safe_progress": 0.5,
- "goal_first_t": null, "end_t": 180.0, "steps_used": 5400, "t_max_steps": 5400,
+ "id": "K03", "spec_version": "0.1.0",
+ "success": false, "end_reason": "timeout", "progress": 0.6364, "safe_progress": 0.6364,
+ "goal_first_t": null, "end_t": 300.0, "steps_used": 7500, "t_max_steps": 7500,
  "checkpoints": [
-   {"id": "cart_at_counter", "atom": "NAV.PUSH", "required": true, "achieved_t": 21.4, "ok_at_end": true, "lost": 0, "recovered": 0},
-   {"id": "grape_in_cart", "atom": "PLACE.IN", "required": true, "achieved_t": 63.2, "ok_at_end": true, "lost": 0, "recovered": 0},
-   {"id": "orange_in_cart", "atom": "PLACE.IN", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 1, "recovered": 0},
-   {"id": "cola_in_cart", "atom": "PLACE.IN", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 0, "recovered": 0}],
- "first_failed_step": "orange_in_cart", "first_failed_atom": "PLACE.IN",
- "failure_tags": ["timeout", "first_fail:orange_in_cart", "lost:orange_in_cart"],
- "step_failure_tags": ["PLACE.IN:drop_outside"],
- "violations": [], "safety_event": false, "push_events": 0, "recoveries": 0, "losses": 1,
- "sim_s": 180.0, "wall_s": 1430.5, "control_hz": 30, "physics_hz": 120, "policy": "localhost:18999",
+   {"id": "cart_held", "required": true, "achieved_t": 0.4, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "cart_at_counter", "required": true, "achieved_t": 31.2, "ok_at_end": true, "lost": 0, "recovered": 0},
+   {"id": "grasp_1", "required": true, "achieved_t": 52.0, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "lifted_1", "required": true, "achieved_t": 53.1, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "in_cart_1", "required": true, "achieved_t": 71.6, "ok_at_end": true, "lost": 0, "recovered": 0},
+   {"id": "grasp_2", "required": true, "achieved_t": 96.3, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "lifted_2", "required": true, "achieved_t": 97.0, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "in_cart_2", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "grasp_3", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "lifted_3", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 0, "recovered": 0},
+   {"id": "in_cart_3", "required": true, "achieved_t": null, "ok_at_end": false, "lost": 0, "recovered": 0}],
+ "first_failed_step": "in_cart_2", "first_failed_atom": null,
+ "failure_tags": ["timeout", "first_fail:in_cart_2"], "step_failure_tags": [],
+ "violations": [], "safety_event": false, "push_events": 0, "recoveries": 0, "losses": 0,
+ "partial": {"cart_held": true, "cart_at_counter": true, "drinks_grasped": 2, "drinks_lifted": 2, "drinks_placed": 1, "drinks_in_cart": 1},
+ "penalties": ["drink_dropped_in_transit", "drink_on_floor", "not_all_in_cart"],
+ "metrics": {"cart_counter_gap_cm": 12.4, "cart_max_tilt_deg": 2.1, "cart_max_speed_mps": 0.42},
+ "sim_s": 300.0, "wall_s": 2310.5, "control_hz": 25, "physics_hz": 200, "base": "floating",
+ "policy": "localhost:18999", "interface": "g1-bmk/0.1", "manifest": "sha256:…", "commit": "d79654d",
  "video": "videos/cart_drinks_to_cart_L1_s1003.mp4"}
 ```
 
-（检查点 id、`KOSMO_T3`、`NAV.PUSH` 都是占位名，以 bmk4 定的判定卡为准。）
+（检查点 id 取自 `specs/tasks/K03.yaml`，共 11 个检查点，示例进度分 = 7 / 11。`partial` / `penalties` / `metrics` 的字段名取自 `bmk.kosmo_metrics`。所有数字都是占位；）
 
 ## 3. 汇总（`summary.json`）
 
@@ -77,7 +90,10 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
   - `by_layout.<task>.<layout>`：同样字段按布局拆开，看哪个布局难；
   - `chain.<task>`：`chain_rates()` 的链式条件成功率（只对 cart_drinks_to_cart 有意义）；
   - `failure_tags.<task>`：失败标签计数；
-  - `pass_k.<task>`：同一 (布局, 变体) 重复 k 次全部成功的比例（`pass_k()`），k 取多少：**TBD（bmk6-repro）**；
+  - `pass_k.<task>`：同一 (布局, 变体) 重复 k 次全部成功的比例（`pass_k()`）。BMK6 的结论：
+    - 物理逐位可复现，确定性策略跑 1 次就够；随机策略每个 (task, layout, seed) 跑 3 次；
+    - 精度靠 seed 数：每个 (task, layout) 至少 10 个 seed，比较两个模型时用 20 个（`docs/bmk6_reproducibility.md`）；
+  - `penalties.<task>`：kosmo_metrics 扣分标签的计数；
   - `invalid`：无效回合数与原因。
 
 ## 4. 报告里的表
@@ -97,8 +113,8 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 ### kosmo BMK 测评报告：〈被测模型〉× kosmo v0.1（test split）
 
 - 日期：2026-MM-DD；run_id `20261201-model-test`
-- 被测：〈模型名 / 推理服务地址〉；机器人 Unitree G1 29DoF + Dex1；仿真 Isaac Sim 6.2（geniesim4）
-- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；判定卡 〈id@版本〉
+- 被测：〈模型名 / 推理服务地址〉；机器人 Unitree G1 29DoF + Dex1，接口 g1-bmk/0.1（base-fix / floating）；仿真 Isaac Sim 6.2（geniesim4 / P110）
+- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；manifest 〈指纹〉；判定卡 K01 / K02 / K03 @0.1.0
 - 回合：3 任务 × 5 布局 × 〈k〉变体 × 〈r〉次 = 〈N〉个有效回合（无效 〈m〉个，已重跑）
 
 **总表**
@@ -119,22 +135,23 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 | move_thermos_to_table | 0.3 | 0.2 | 0.1 | 0.2 | 0.1 |
 | cart_drinks_to_cart | 0.1 | 0.1 | 0.0 | 0.0 | 0.0 |
 
-**子任务表（cart_drinks_to_cart）**
+**子任务表（cart_drinks_to_cart，K03 检查点）**
 
 | 检查点 | 达成率 | 链式条件成功率 |
 |---|---|---|
-| 车到台前 | 0.80 | 0.80 |
-| 葡萄汁入车 | 0.40 | 0.50 |
-| 橙汁入车 | 0.14 | 0.35 |
-| 可乐入车 | 0.04 | 0.29 |
+| cart_held | 0.96 | 0.96 |
+| cart_at_counter | 0.80 | 0.83 |
+| grasp_1 / lifted_1 / in_cart_1 | 0.62 / 0.58 / 0.40 | 0.50 |
+| grasp_2 / lifted_2 / in_cart_2 | 0.30 / 0.28 / 0.14 | 0.35 |
+| grasp_3 / lifted_3 / in_cart_3 | 0.10 / 0.08 / 0.04 | 0.29 |
 
 **失败分析（前 3 个首个失败检查点）**
 
 | 任务 | 第 1 | 第 2 | 第 3 |
 |---|---|---|---|
-| open_microwave | 握住把手 ×10 | 门 ≥ 阈值 ×7 | 松手 ×2 |
-| move_thermos_to_table | 抓起 ×22 | 到达目标桌 ×13 | 放稳 ×6 |
-| cart_drinks_to_cart | 葡萄汁入车 ×20 | 橙汁入车 ×13 | 车到台前 ×10 |
+| open_microwave | touch ×10 | door_60 ×7 | door_45 ×2 |
+| move_thermos_to_table | grasp ×22 | carried ×13 | placed ×6 |
+| cart_drinks_to_cart | in_cart_1 ×20 | in_cart_2 ×13 | cart_at_counter ×10 |
 
 失败标签计数（示例）：`timeout` 70，`grasp_miss` 31，`slipped` 12，`drop_outside` 9，`knock_over` 5。
 
@@ -159,4 +176,5 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 ## 6. 和已有报告的关系
 
 - 单回合的人读报告可参照 `reports/agent2act_gs01_20261124.md` 的结构（流程是否通 → 评分 → 按真值复盘 → 时间和花费）。
-- 基线结果（脚本参考解、空策略、已有模型）放在同一格式下，由 bmk7-baselines 产出：**TBD**。
+- 基线结果（脚本参考解、空策略、π0.5 零样本等）由 bmk7-baselines 产出，见 [kosmo_baselines.md](../kosmo_baselines.md)。目前只有 G2 路线的结果（π0.5 开微波炉 0/2，按 K01 重判进度 0/4）；G1 路线的基线以后也按本格式出。
+- a2a 五层报告已经有生成脚本（`docs/five_layer_report.md`，`episodes.jsonl` 里带 `end_class`）。G1 kosmo 的汇总脚本应复用它的 `episodes.jsonl` / `summary` 结构，不要另起一套。
