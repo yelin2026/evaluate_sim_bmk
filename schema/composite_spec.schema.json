@@ -53,6 +53,7 @@
           "keep": {"$ref": "#/$defs/expr"},
           "optional": {"type": "boolean"},
           "scored": {"type": "boolean"},
+          "progress_only": {"type": "boolean"},
           "hold_s": {"type": "number", "minimum": 0},
           "note": {"type": "string"}
         }

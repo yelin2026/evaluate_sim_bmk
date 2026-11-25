@@ -22,7 +22,7 @@ python -m bmk.kosmo_metrics out/runs_g1/<回合> <任务 USD>     # 容器里跑
 | | K01 开微波炉 | K02 移保温壶 | K03 推车装饮料 |
 |---|---|---|---|
 | 成功（goal，连续保持） | 门 ≥ 60°，1 s | 壶在目标桌多边形内、底面离台面 ≤ 2 cm、倾斜 < 15°、已松手，2 s | 3 瓶都在车筐内腔（车的局部系）且已松手、车倾斜 < 15°，2 s |
-| 检查点（进度分 = 达成数 / 总数） | 碰到微波炉 → 门 ≥ 20° → ≥ 45° → ≥ 60°（保持 1 s，到结束不能关回） | 抓住（到放下前不能掉）→ 抬起 ≥ 5 cm → 拿着到目标桌 0.5 m 内 → 放好（1 s） | 握住车 → 车停到柜台边（外形 ≤ 30 cm、离饮料中心 ≤ 0.9 m、1 s）→ 每瓶：抓住 → 抬起 ≥ 3 cm → 进车筐并松手（1 s，到结束不能掉出） |
+| 检查点（进度分 = 达成数 / 总数） | 碰到微波炉（只计进度，不是成功条件）→ 门 ≥ 20° → ≥ 45° → ≥ 60°（保持 1 s，到结束不能关回） | 抓住（到放下前不能掉）→ 抬起 ≥ 5 cm → 拿着到目标桌 0.5 m 内 → 放好（1 s） | 握住车 → 车停到柜台边（外形 ≤ 30 cm、离饮料中心 ≤ 0.9 m、1 s）→ 每瓶：抓住 → 抬起 ≥ 3 cm → 进车筐并松手（1 s，到结束不能掉出） |
 | 部分得分（kosmo_metrics.partial） | touched、door_max_deg | grasp / lifted / carried / placed、max_lift_cm | cart_held、cart_at_counter、drinks_grasped / lifted / placed / in_cart（0–3） |
 | 连续指标（metrics） | door_final_deg、mw_disp_cm | goal_dist_m、min_goal_dist_m、final_tilt_deg、bottom_gap_cm | cart_counter_gap_cm、cart_max_tilt_deg、cart_max_speed_mps |
 | 致命违规（当帧判失败） | knock_over、fallen | knock_over、drop_outside、fallen | knock_over、drop_outside、fallen |

@@ -180,6 +180,16 @@ def test_k01_success_and_partial():
     assert r["subtasks"]["door_20"] < r["subtasks"]["door_45"] < r["subtasks"]["door_60"]
 
 
+def test_k01_touch_counts_for_progress_only():
+    """门开够了但手没碰到（用手腕 / 小臂推开）：仍算成功，只少 touch 这一份进度，也不标 never_touched。"""
+    r = score("K01", MW_BIND, k01_states(touch=False))
+    assert r["success"] and r["progress"] == 0.75 and r["penalties"] == []
+    assert not r["partial"]["touched"]
+    r2 = score("K01", MW_BIND, k01_states(touch=False, peak=50.0))
+    assert not r2["success"] and r2["progress"] == 0.5
+    assert {"never_touched", "insufficient_opening"} <= set(r2["penalties"])
+
+
 def test_k01_insufficient_opening():
     r = score("K01", MW_BIND, k01_states(peak=50.0))
     assert not r["success"] and r["progress"] == 0.75

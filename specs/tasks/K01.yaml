@@ -4,7 +4,7 @@
 #   {"mw": "Microwave", "geo": {"mw_front": [fx, fy], "support": "<台面名>", "furniture": [[[x, y], ...]]}}
 # 关节角读契约 Microwave.door（door_hinge，0–106°）。
 id: K01
-version: "0.1.0"
+version: "0.1.1"
 level: task
 kind: basic
 name_zh: 打开微波炉门（Kosmo · G1）
@@ -17,7 +17,8 @@ init: []
 # 检查点 = 部分得分（进度分 = 达成数 / 4）：碰到微波炉 → 门开过 20° → 开过 45° → 开到 60° 并保持 1 s
 steps:
   - id: touch
-    expr: {not: {released: {obj: $mw}}}          # 夹爪指面碰到微波炉（把手或门）
+    expr: {not: {released: {obj: $mw}}}          # 手部任一连杆（掌心 / 手指）碰到微波炉（把手或门）
+    progress_only: true                          # 只计进度、不是成功条件：用手腕 / 小臂推开门也算成功（用户决定 2026-11-25）
   - id: door_20
     expr: {joint_ge: {joint: $mw.door, deg: 20}}
   - id: door_45
@@ -26,7 +27,7 @@ steps:
     expr: {joint_ge: {joint: $mw.door, deg: 60}}
     hold_s: 1.0
     keep_until: end                              # 开够之后不能再关回去
-# 成功 = 门 ≥ 60° 连续保持 1 s（门只有阻尼、没有回弹弹簧，松不松手都会停在原角度，所以不要求松手）
+# 成功 = 门 ≥ 60° 连续保持 1 s，不要求碰到过（touch 只计进度）（门只有阻尼、没有回弹弹簧，松不松手都会停在原角度，所以不要求松手）
 goal: {joint_ge: {joint: $mw.door, deg: 60}}
 t_max: 60          # 机器人开局就站在操作位；脚本参考解约 10–15 s，取 4 倍左右，等 BMK2 参考解出来再按示范时长校准
 t_hold: 1.0
@@ -37,8 +38,11 @@ violations:
 # 失败归因与扣分标签（失败时写进 failure_tags；bmk/kosmo_metrics.py 不论成败都会求一遍，写进 penalties）
 failure_tags:
   never_touched:
-    desc: 夹爪从没碰到微波炉
-    when: {not: {step_done: {id: touch}}}
+    desc: 手从没碰到微波炉，门也没开到 60°（门开够了就不标：touch 只计进度）
+    when:
+      all:
+        - not: {step_done: {id: touch}}
+        - not: {ever: {joint_ge: {joint: $mw.door, deg: 60}}}
   insufficient_opening:
     desc: 门开过（≥ 5°）但没开到 60°
     when:

@@ -14,6 +14,8 @@ violations 完全一样（初始化、回合采样直接复用），另有：
                                   #       例：抓取检查点要求“抬起 ≥ 5 cm”，但要保持的只是“拿着”
       optional: true              # 规格里带方括号的“视场景才需要”：不计入进度分母，也不是成功的必要条件
       scored: false               # 只记录、不计分（如需要结构化作答的感知步骤，不同被测模型不一定作答）
+      progress_only: true         # 只计进度：计入进度分母，但不是成功的必要条件，也不挡 sequential 的后续检查点
+                                  #       （如 K01 的“夹爪碰到微波炉”：门用手腕推开也算成功，没碰到只少进度分）
       hold_s: 1.0                 # 达成要连续成立多久。缺省：有 keep_until 的中间检查点为 0（成立即达成，之后由持续检查
                                   #       管“别丢”，不要求原地停够原子操作卡的 t_hold）；其余取原子操作卡的 t_hold
     - id: put
@@ -28,7 +30,7 @@ violations 完全一样（初始化、回合采样直接复用），另有：
   keep_grace_s: 1.0      持续检查的宽限：松手后接着就开始下一步（放进去、落稳）不算丢失
 
 判定：
-- 成功 = goal 连续成立 t_hold ∧ 所有必需检查点都达成过 ∧ keep_until: end 的检查点此刻仍成立 ∧ 全程无致命违规（J4）。
+- 成功 = goal 连续成立 t_hold ∧ 所有必需检查点（progress_only 的除外）都达成过 ∧ keep_until: end 的检查点此刻仍成立 ∧ 全程无致命违规（J4）。
 - 进度分 = 达成过的必需计分检查点数 ÷ 必需计分检查点总数；每个检查点只在首次达成时给分。
 - 首个失败步骤 = 按列出顺序第一个没达成的必需检查点；同时在它的绑定下求它原子操作卡的失败标签。
 """
@@ -254,6 +256,7 @@ def expand_steps(spec: dict, bindings: Dict[str, Any]) -> List[dict]:
                     s["keep_ns"] = {k: _subst(v, with_) for k, v in s["keep_ns"].items()}
                     s["required"] = s["required"] and not st.get("optional", False) and st.get("scored", True)
                     s["scored"] = s["scored"] and st.get("scored", True)
+                    s["progress_only"] = s.get("progress_only", False) or st.get("progress_only", False)
                     s["group"] = gpre + s["group"]
                     out.append(s)
                 # 子任务自己的子目标也作为一个检查点（例如 ST07 要求“容器内原有商品未掉出”）
@@ -262,14 +265,16 @@ def expand_steps(spec: dict, bindings: Dict[str, Any]) -> List[dict]:
                             "ns": {k: _subst(f"${k}", with_) for k in sub["params"]},
                             "hold_s": float(sub["t_hold"]), "keep_until": st.get("keep_until"),
                             "required": not st.get("optional", False) and st.get("scored", True),
-                            "scored": st.get("scored", True), "group": st["id"], "local": "goal", "sub": st["sub"]})
+                            "scored": st.get("scored", True), "progress_only": st.get("progress_only", False),
+                            "group": st["id"], "local": "goal", "sub": st["sub"]})
                 continue
             # required：成功的必要条件、进度分母、首个失败步骤都只看它；optional 或 scored: false 的检查点只记录
             keep = _subst(copy.deepcopy(st["keep"]), extra) if "keep" in st else None
             base = {"id": sid, "with": with_, "keep_until": _keep(st.get("keep_until"), suffix, spec),
                     "keep": keep, "keep_ns": {k: f"${k}" for k in spec["params"]},
                     "required": not st.get("optional", False) and st.get("scored", True),
-                    "scored": st.get("scored", True), "group": st["id"], "local": st["id"]}
+                    "scored": st.get("scored", True), "progress_only": st.get("progress_only", False),
+                    "group": st["id"], "local": st["id"]}
             if "atom" in st:
                 atoms = _as_list(st["atom"])
                 # 中间结果（会被后一步用掉的）不要求原地保持够 t_hold：串起来做时机器人抓起就走，
@@ -466,7 +471,7 @@ class CompositeJudge:
         if self.order != "sequential":
             return True
         for st in self.steps[:idx]:
-            if st["required"] and self.trackers[st["id"]].first_t is None:
+            if st["required"] and not st.get("progress_only") and self.trackers[st["id"]].first_t is None:
                 return False
         return True
 
@@ -516,6 +521,8 @@ class CompositeJudge:
     def _requirements_met(self, now: bool = False) -> bool:
         """所有必需检查点都达成过。now=True（核对完成声明）时，此刻成立、只是还没保持够的也算。"""
         for st in self.steps:
+            if st.get("progress_only"):          # 只计进度，不挡成功
+                continue
             tr = self.trackers[st["id"]]
             if st["required"] and tr.first_t is None and not (now and tr.raw):
                 return False
@@ -607,7 +614,7 @@ class CompositeJudge:
             tr = self.trackers[st["id"]]
             checkpoints.append({
                 "id": st["id"], "atom": "/".join(st["atoms"]) if st["atoms"] else st.get("sub"),
-                "required": st["required"], "scored": st["scored"],
+                "required": st["required"], "scored": st["scored"], "progress_only": bool(st.get("progress_only")),
                 "achieved_t": None if tr.first_t is None else round(tr.first_t, 3),
                 "ok_at_end": tr.raw, "lost": tr.lost, "recovered": tr.recovered})
         return {
