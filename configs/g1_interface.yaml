@@ -99,5 +99,12 @@ action:                   # action message (dict); every array has one row per c
   rows: "chunk length = max rows over q/gripper/base_vel; a shorter field holds its last row"
   limits:
     base_vel: {vx: [-0.2, 0.4], vy: [-0.2, 0.2], wz: [-0.5, 0.5]}   # real G1 loco firmware (g1_follow_demo realg1)
-    base_vel_status: provisional   # sim loco policy 2026-11-24: vx 0.3 -> 0.18 m/s, wz +-0.5 in place -> ~0.01 rad/s, vy +-0.2 -> 0.007 m/s; range to be re-set from the loco session's turn-while-walking numbers
+    base_vel_status: agreed 2026-11-25 with the loco session (tools/g1/README_loco.md, commit ac5ae5f, default loco policy policy1)
+    base_vel_usable:            # inside the clip; what the sim walking policy actually tracks
+      vx: "0 or 0.2..0.4 (0.3 -> 0.29..0.4 m/s); backwards has almost no effect"
+      wz_in_place: "-0.5 (right turn, about -0.36..-0.45 rad/s) works; +0.5 in place is unreliable (12 deg in 5 s) -> turn left as an arc (vx 0.3, wz +0.5) or turn right"
+      wz_walking: "|wz| <= 0.5"
+      vy: "only while walking (in place +-0.2 -> ~0.007 m/s)"
+      forbidden: "|wz| >= 1 reverses the turn direction; the clip at 0.5 prevents it"
+    carry_pose_while_walking: "arms at the loco default (shoulder pitch 20 deg, roll +-10, elbow 50) track best; elbow 83 deg works but heading drifts"
     max_chunk: 50
