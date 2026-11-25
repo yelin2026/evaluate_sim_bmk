@@ -1,8 +1,8 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T04:20:18+00:00",
+ "created": "2026-11-25T04:35:03+00:00",
  "environment": {
-  "code_commit": "d79654d293c3132a80bbbb2597e23903dfb03f2b",
+  "code_commit": "3427b66f57fddb5ac301c4d21565d77b36f7f244",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
@@ -224,8 +224,8 @@
    "size": 13214643
   },
   "background/kosmo_appliances/physics/physics_overrides.usda": {
-   "sha256": "2481e62b7d6636c3db8262a547aef7dad368cb1502801b8e05f34d6904ab6000",
-   "size": 25222
+   "sha256": "ceac20387c86cc17de257a798c7b27b2696498bff4aa50984ed6b579aa966a92",
+   "size": 31056
   },
   "background/kosmo_appliances/scene.usda": {
    "sha256": "def5d096ee576b3b28b938dc8a2997aed26eea1e912c3191677a8cb81672bd80",
@@ -1624,5 +1624,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 659854965
+ "total_bytes": 659860799
 }
