@@ -95,13 +95,15 @@ CART_DRINKS = [
     cart_layout("L2", "水吧台水槽一侧，起点更远", WALL_Z,
                 [("OrangeJuice", -3.70, 0.58, 80), ("Cola", -3.66, 0.78, 0), ("GrapeJuice", -3.72, 0.96, -30)],
                 (-4.15, 2.05), (-4.15, 0.78), -90.0, 0.0, (-4.05, 0.78)),
-    cart_layout("L3", "岛台水槽侧（台面 1.09 m），从另一条通道推过来", ISLAND_Z,
-                [("GrapeJuice", -5.56, 0.70, 0), ("OrangeJuice", -5.56, 0.50, 20), ("Cola", -5.56, 0.30, 0)],
-                (-5.10, -1.10), (-5.10, 0.50), 90.0, 180.0, (-5.20, 0.50)),
-    cart_layout("L4", "岛台水槽侧另一段，饮料顺序打乱", ISLAND_Z,
-                # 0.24 m spacing: at 0.20 m the hand closing on the cola hit the grape juice (dry run)
-                [("Cola", -5.58, 2.16, 0), ("GrapeJuice", -5.55, 1.92, -60), ("OrangeJuice", -5.57, 1.68, 0)],
-                (-5.10, 0.25), (-5.10, 1.89), 90.0, 180.0, (-5.20, 1.89)),
+    # L3/L4 were on the 1.09 m island sink side: at shoulder height for the fixed-base G1, 6 rounds of fixes
+    # never made them reliable (reach limit, 1-3 cm tracking error bumps the drinks). Moved to the two
+    # independent booth tables (0.75 m, open +x end on the aisle at x~-7.5), user decision 2026-11-25.
+    cart_layout("L3", "独立卡座桌 T07 桌端，从卡座间通道推过来", TABLE_Z["T07"],
+                [("GrapeJuice", -8.00, -2.15, 0), ("OrangeJuice", -8.00, -2.35, 20), ("Cola", -8.00, -2.55, 0)],
+                (-7.52, -4.05), (-7.52, -2.45), 90.0, 180.0, (-7.62, -2.45)),  # stance 0.10 left of centre: cola reach
+    cart_layout("L4", "独立卡座桌 T08 桌端，饮料顺序打乱", TABLE_Z["T08"],
+                [("Cola", -8.00, 2.80, 0), ("GrapeJuice", -8.00, 2.60, -60), ("OrangeJuice", -8.00, 2.40, 0)],
+                (-7.52, 1.00), (-7.52, 2.60), 90.0, 180.0, (-7.62, 2.60)),
 ]
 
 TASKS = {"open_microwave": OPEN_MICROWAVE, "move_thermos_to_table": MOVE_THERMOS, "cart_drinks_to_cart": CART_DRINKS}

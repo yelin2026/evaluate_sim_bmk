@@ -67,7 +67,7 @@ def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
             Th = Tp.copy()
             Th[:3, 3] += [0, 0, 0.15]
             return [Tp, Tl, Th]
-        g = K.best_grasp(jp, c, G_NOM, waists=range(-10, 21, 10), yaws=range(-80, 41, 10), extra=extra)
+        g = K.best_grasp(jp, c, G_NOM, waists=range(-10, 41, 10), yaws=range(-80, 41, 10), extra=extra)  # up to 40: drinks 0.2 m to the left (sideways motion now at transit height)
         cs = np.array([sx - bx, sy - by, drop_z - PELVIS_Z])
 
         def extra_p(Tpl):
