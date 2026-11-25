@@ -102,6 +102,20 @@ with serve(handler, "0.0.0.0", 18994, max_size=None) as s:
 
 2026-11-24 在 open_microwave L0 上全部通过：观测包 3.38 MB（头部 RGB-D + 两个腕部），右肩 / 右肘误差 0.012 / 0.008 rad，夹爪观测 0.99。
 
+### 经过 runner 的端到端检查
+
+`tools/g1/interface_probe_server.py` 是一个检查用的策略服务端：逐条核对 runner 发来的观测（字段、形状、内参、夹爪范围），
+发一个固定动作块（右肘 +0.3 rad、右夹爪合拢、底盘 (0.6, 0, -1.2)），第 3 次决策时检查执行结果并发 `done`。
+
+```bash
+python3 tools/g1/interface_probe_server.py --port 18985 --out out/g1_probe/fixed &
+python3 tools/g1/run_episode.py --task open_microwave --policy localhost:18985 --cams head,right_wrist --depth --max-s 3
+```
+
+2026-11-25 base-fix（runner e6c6424）全部通过：33 个关节，头部 / 右腕图像和内参正确，深度 11% 非零（只有网格物体），
+右肘 +0.295 rad，夹爪观测 0.998，块长 10 行，渲染没有推进物理。floating 模式由行走会话冒烟验证过
+（底盘命令 (0.6, 0, -1.2) 截断成 (0.4, 0, -0.5)，实测 vx 0.4~0.5、wz 约 -0.5，没摔）。
+
 ## 6. 和真机的差距 / 待定
 
 - **渲染会偷偷推进物理（runner 需要改）**：`run_episode.py` 现在的 `render_frames()`（`sim.pause()` → `rep.orchestrator.step()` → `sim.play()`）
