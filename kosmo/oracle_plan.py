@@ -401,7 +401,8 @@ def th_geometry(stage):
         c = (np.array(r.GetMin()) + np.array(r.GetMax())) / 2
         ks[k] = dict(T=T, bottom=float(T[2, 3]), axis=np.array([c[0], c[1]]),
                      handle=(np.array(h.GetMin()) + np.array(h.GetMax())) / 2, handle_zmin=float(h.GetMin()[2]))
-    return dict(layout=L, kettles=ks, target=L["thermos"])
+    mw = cache.ComputeWorldBound(stage.GetPrimAtPath("/World/Objects/Microwave")).ComputeAlignedRange()
+    return dict(layout=L, kettles=ks, target=L["thermos"], mw_box=(np.array(mw.GetMin()), np.array(mw.GetMax())))
 
 
 def base_T(xy, yaw_deg):
@@ -470,9 +471,10 @@ def hand_points(jp, Tb, q):
     return pts
 
 
-def sweep_hits(jp, Tb, qs, obstacles, sub=4):
-    """obstacles: list of (axis_xy, radius, z_top). Checks the joint-linear interpolation between
-    consecutive keyframes (what the sim executes). Returns the first hit or None"""
+def sweep_hits(jp, Tb, qs, obstacles, sub=4, boxes=()):
+    """obstacles: list of (axis_xy, radius, z_top) vertical cylinders; boxes: list of (lo, hi) AABBs.
+    Checks the joint-linear interpolation between consecutive keyframes (what the sim executes).
+    Returns the first hit or None"""
     for qa, qb in zip(qs[:-1], qs[1:]):
         for k in range(sub + 1):
             q = {j: qa[j] + (qb[j] - qa[j]) * k / sub for j in qb}
@@ -480,6 +482,9 @@ def sweep_hits(jp, Tb, qs, obstacles, sub=4):
                 for ax, r, ztop in obstacles:
                     if p[2] < ztop + 0.02 and np.linalg.norm(p[:2] - ax) < r + 0.025:
                         return (p.round(3).tolist(), list(np.round(ax, 3)))
+                for lo, hi in boxes:
+                    if np.all(p > lo - 0.03) and np.all(p < hi + 0.03):
+                        return (p.round(3).tolist(), "box")
     return None
 
 
@@ -496,7 +501,16 @@ def th_clear(g, P_list, R):
 
 
 def th_obstacles(g):
-    return [(kk["axis"], TH_R, kk["bottom"] + 0.29) for k, kk in g["kettles"].items() if k != g["target"]]
+    """other kettles (body cylinders) + the target's own handle (it sticks out ~6 cm; the hand caught it on the
+    way down in L4 and tipped the thermos over). The microwave is a box: see th_boxes"""
+    obs = [(kk["axis"], TH_R, kk["bottom"] + 0.29) for k, kk in g["kettles"].items() if k != g["target"]]
+    t = g["kettles"][g["target"]]
+    obs.append((t["handle"][:2], 0.035, t["bottom"] + 0.29))
+    return obs
+
+
+def th_boxes(g):
+    return [g["mw_box"]]
 
 
 def th_dense_paths(jp, Tb, tg):
@@ -516,9 +530,9 @@ def th_plan_grasp(jp, g, verbose=False):
     obst = th_obstacles(g)
     cands = []
     for bx in (-4.06, -4.02, -3.98):
-        for dy in (-0.20, -0.15, -0.10, -0.05, 0.0, 0.05):
+        for dy in (-0.20, -0.15, -0.10, -0.05, 0.0, 0.05, 0.10, 0.15, 0.20, 0.25):
             Tb = base_T((bx, ax[1] + dy), 0.0)
-            for yaw in range(-100, 31, 10):
+            for yaw in range(-100, 61, 10):
                 R, tg = th_grasp_targets(ax, bottom, yaw)
                 clear = th_clear(g, [t[0] for t in tg[2:4]], R)
                 if clear < 0.035:
@@ -528,13 +542,17 @@ def th_plan_grasp(jp, g, verbose=False):
                     continue
                 cands.append((res + max(0.0, 0.06 - clear) + 0.02 * abs(bx + 4.02), (bx, ax[1] + dy), yaw, clear))
     cands.sort(key=lambda c: c[0])
-    for score, base, yaw, clear in cands[:25]:
+    for score, base, yaw, clear in cands[:40]:
         Tb = base_T(base, 0.0)
         R, tg = th_grasp_targets(ax, bottom, yaw)
         q_home, qs_in, qs_out, res = th_dense_paths(jp, Tb, tg)
         if res > 0.006:
             continue
-        hit = sweep_hits(jp, Tb, [dict(REST), q_home] + qs_in, obst) or sweep_hits(jp, Tb, qs_out, obst)
+        # the approach must miss the target's handle too; the final grasp (below the handle, on the body)
+        # is checked against the other obstacles only
+        hit = (sweep_hits(jp, Tb, [dict(REST), q_home] + qs_in[:-3], obst, boxes=th_boxes(g))
+               or sweep_hits(jp, Tb, qs_in[-4:], obst[:-1], boxes=th_boxes(g))
+               or sweep_hits(jp, Tb, qs_out, obst[:-1], boxes=th_boxes(g)))
         if verbose:
             print(f"   cand base {np.round(base, 2)} yaw {yaw} res {res:.4f} hit {hit}")
         if hit is None:

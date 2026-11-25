@@ -1,0 +1,675 @@
+{
+ "d": 0.55,
+ "s": 0.25,
+ "tilt": 70.0,
+ "base": [
+  -7.373365500211716,
+  -2.168,
+  0.793
+ ],
+ "yaw": 180.0,
+ "Wi": [
+  [
+   -1.0,
+   1.2246467991473532e-16,
+   -0.0,
+   -7.373365500211716
+  ],
+  [
+   -1.2246467991473532e-16,
+   -1.0,
+   -0.0,
+   -2.168000000000001
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   -0.793
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "q_far": {
+  "right_shoulder_pitch_joint": -0.2230425552778328,
+  "right_shoulder_roll_joint": -0.5572760981793277,
+  "right_shoulder_yaw_joint": 1.0771257998842638,
+  "right_elbow_joint": 0.37192307784532846,
+  "right_wrist_roll_joint": -1.9722219215955379,
+  "right_wrist_pitch_joint": 0.7223133001143568,
+  "right_wrist_yaw_joint": -1.0614678374337798,
+  "waist_yaw_joint": 0.166712780276085,
+  "waist_pitch_joint": 0.0
+ },
+ "approach": [
+  {
+   "right_shoulder_pitch_joint": -0.2611435481490197,
+   "right_shoulder_roll_joint": -0.5739050087589805,
+   "right_shoulder_yaw_joint": 1.0418356039737278,
+   "right_elbow_joint": 0.3857152631450769,
+   "right_wrist_roll_joint": -1.9445661875747173,
+   "right_wrist_pitch_joint": 0.721224055180566,
+   "right_wrist_yaw_joint": -1.0811261465728799,
+   "waist_yaw_joint": 0.1946413540062638,
+   "waist_pitch_joint": 0.04197892355218538
+  },
+  {
+   "right_shoulder_pitch_joint": -0.29987473101038603,
+   "right_shoulder_roll_joint": -0.5936104168941526,
+   "right_shoulder_yaw_joint": 1.0060914711738875,
+   "right_elbow_joint": 0.39754708264178873,
+   "right_wrist_roll_joint": -1.9147856591218146,
+   "right_wrist_pitch_joint": 0.7173082413993236,
+   "right_wrist_yaw_joint": -1.1030102185743822,
+   "waist_yaw_joint": 0.22013218270152232,
+   "waist_pitch_joint": 0.08585546758953572
+  },
+  {
+   "right_shoulder_pitch_joint": -0.3395110536079125,
+   "right_shoulder_roll_joint": -0.6158914130611897,
+   "right_shoulder_yaw_joint": 0.9704537101225492,
+   "right_elbow_joint": 0.40780751895229433,
+   "right_wrist_roll_joint": -1.8840481812799974,
+   "right_wrist_pitch_joint": 0.710200972903086,
+   "right_wrist_yaw_joint": -1.1261373101818974,
+   "waist_yaw_joint": 0.24310105902111287,
+   "waist_pitch_joint": 0.1300974626495502
+  },
+  {
+   "right_shoulder_pitch_joint": -0.3801563540849764,
+   "right_shoulder_roll_joint": -0.6403607057676007,
+   "right_shoulder_yaw_joint": 0.9349470682629702,
+   "right_elbow_joint": 0.4171128889734018,
+   "right_wrist_roll_joint": -1.8526219430150166,
+   "right_wrist_pitch_joint": 0.6998790791451197,
+   "right_wrist_yaw_joint": -1.1501929238755042,
+   "waist_yaw_joint": 0.26371386754589576,
+   "waist_pitch_joint": 0.17464679318625162
+  },
+  {
+   "right_shoulder_pitch_joint": -0.42191150189318705,
+   "right_shoulder_roll_joint": -0.6667331662875243,
+   "right_shoulder_yaw_joint": 0.899593127874936,
+   "right_elbow_joint": 0.4260038229227867,
+   "right_wrist_roll_joint": -1.8207679971709056,
+   "right_wrist_pitch_joint": 0.6863876547545203,
+   "right_wrist_yaw_joint": -1.174880743247378,
+   "waist_yaw_joint": 0.2821827390466414,
+   "waist_pitch_joint": 0.21949572418243277
+  },
+  {
+   "right_shoulder_pitch_joint": -0.4648688903203897,
+   "right_shoulder_roll_joint": -0.6948170761366016,
+   "right_shoulder_yaw_joint": 0.8644130402460803,
+   "right_elbow_joint": 0.4349429164157753,
+   "right_wrist_roll_joint": -1.788724142760021,
+   "right_wrist_pitch_joint": 0.6698144606773949,
+   "right_wrist_yaw_joint": -1.1999338610482104,
+   "waist_yaw_joint": 0.2987489569557339,
+   "waist_pitch_joint": 0.2646725611445639
+  },
+  {
+   "right_shoulder_pitch_joint": -0.5091144073559822,
+   "right_shoulder_roll_joint": -0.7245051620052619,
+   "right_shoulder_yaw_joint": 0.8294254364192303,
+   "right_elbow_joint": 0.44431957435717123,
+   "right_wrist_roll_joint": -1.7566933722484999,
+   "right_wrist_pitch_joint": 0.6502670812395409,
+   "right_wrist_yaw_joint": -1.2251291342379513,
+   "waist_yaw_joint": 0.31366638032128114,
+   "waist_pitch_joint": 0.3102381305680168
+  },
+  {
+   "right_shoulder_pitch_joint": -0.5547341489992734,
+   "right_shoulder_roll_joint": -0.755763947642017,
+   "right_shoulder_yaw_joint": 0.7946444144331084,
+   "right_elbow_joint": 0.45445983195638734,
+   "right_wrist_roll_joint": -1.7248402994514118,
+   "right_wrist_pitch_joint": 0.6278522221732312,
+   "right_wrist_yaw_joint": -1.2502938401277692,
+   "waist_yaw_joint": 0.32718763722889155,
+   "waist_pitch_joint": 0.35628442339154204
+  },
+  {
+   "right_shoulder_pitch_joint": -0.6018240744660054,
+   "right_shoulder_roll_joint": -0.7886239783349344,
+   "right_shoulder_yaw_joint": 0.7600779938690274,
+   "right_elbow_joint": 0.465639013930304,
+   "right_wrist_roll_joint": -1.6932931638257067,
+   "right_wrist_pitch_joint": 0.6026579363352136,
+   "right_wrist_yaw_joint": -1.2753059975539947,
+   "waist_yaw_joint": 0.33955440325759095,
+   "waist_pitch_joint": 0.4029345932649886
+  },
+  {
+   "right_shoulder_pitch_joint": -0.650501438935764,
+   "right_shoulder_roll_joint": -0.8231727374516511,
+   "right_shoulder_yaw_joint": 0.7257270153262722,
+   "right_elbow_joint": 0.4780957544183073,
+   "right_wrist_roll_joint": -1.6621490580480611,
+   "right_wrist_pitch_joint": 0.574738792948626,
+   "right_wrist_yaw_joint": -1.3000907260729122,
+   "waist_yaw_joint": 0.3509920439321014,
+   "waist_pitch_joint": 0.45
+  },
+  {
+   "right_shoulder_pitch_joint": -0.6835405234315437,
+   "right_shoulder_roll_joint": -0.8230433091611548,
+   "right_shoulder_yaw_joint": 0.6850977012291841,
+   "right_elbow_joint": 0.6044896066751335,
+   "right_wrist_roll_joint": -1.6003454951801366,
+   "right_wrist_pitch_joint": 0.5395823913015235,
+   "right_wrist_yaw_joint": -1.3918082905665377,
+   "waist_yaw_joint": 0.3954027526057954,
+   "waist_pitch_joint": 0.45
+  },
+  {
+   "right_shoulder_pitch_joint": -0.7187285906651542,
+   "right_shoulder_roll_joint": -0.8216899539212038,
+   "right_shoulder_yaw_joint": 0.6404694796613901,
+   "right_elbow_joint": 0.7599701427093167,
+   "right_wrist_roll_joint": -1.5392617277328002,
+   "right_wrist_pitch_joint": 0.4992769388699819,
+   "right_wrist_yaw_joint": -1.5000535176427843,
+   "waist_yaw_joint": 0.44882902781097095,
+   "waist_pitch_joint": 0.45
+  },
+  {
+   "right_shoulder_pitch_joint": -0.7890659322007547,
+   "right_shoulder_roll_joint": -0.8054506605030408,
+   "right_shoulder_yaw_joint": 0.5969752993941992,
+   "right_elbow_joint": 0.9511591612027868,
+   "right_wrist_roll_joint": -1.505147541002895,
+   "right_wrist_pitch_joint": 0.44466695149780644,
+   "right_wrist_yaw_joint": -1.6144295580947547,
+   "waist_yaw_joint": 0.4887010969624054,
+   "waist_pitch_joint": 0.45
+  }
+ ],
+ "arc": [
+  [
+   0.0,
+   {
+    "right_shoulder_pitch_joint": -0.806672880203453,
+    "right_shoulder_roll_joint": -0.7908384462556306,
+    "right_shoulder_yaw_joint": 0.5991898833574085,
+    "right_elbow_joint": 0.9635121496069955,
+    "right_wrist_roll_joint": -1.5204676405481963,
+    "right_wrist_pitch_joint": 0.4394055763685413,
+    "right_wrist_yaw_joint": -1.6144295580947547,
+    "waist_yaw_joint": 0.4764846158931649,
+    "waist_pitch_joint": 0.45
+   }
+  ],
+  [
+   3.0,
+   {
+    "right_shoulder_pitch_joint": -0.7495814449195707,
+    "right_shoulder_roll_joint": -0.7273577481015253,
+    "right_shoulder_yaw_joint": 0.6180842963816857,
+    "right_elbow_joint": 0.9753666582813937,
+    "right_wrist_roll_joint": -1.5327121355935902,
+    "right_wrist_pitch_joint": 0.4949961553481096,
+    "right_wrist_yaw_joint": -1.552607769352601,
+    "waist_yaw_joint": 0.48351018857991523,
+    "waist_pitch_joint": 0.388784872572245
+   }
+  ],
+  [
+   6.0,
+   {
+    "right_shoulder_pitch_joint": -0.6962530383595668,
+    "right_shoulder_roll_joint": -0.6644412244658673,
+    "right_shoulder_yaw_joint": 0.6381550666505211,
+    "right_elbow_joint": 0.9896136085698295,
+    "right_wrist_roll_joint": -1.5468276099488698,
+    "right_wrist_pitch_joint": 0.5495999495410941,
+    "right_wrist_yaw_joint": -1.4837042174513688,
+    "waist_yaw_joint": 0.49178684260027705,
+    "waist_pitch_joint": 0.3205556741690502
+   }
+  ],
+  [
+   9.0,
+   {
+    "right_shoulder_pitch_joint": -0.6478476498718735,
+    "right_shoulder_roll_joint": -0.6019650499238499,
+    "right_shoulder_yaw_joint": 0.6593122828106316,
+    "right_elbow_joint": 1.0065204486718717,
+    "right_wrist_roll_joint": -1.562962371190486,
+    "right_wrist_pitch_joint": 0.6030878383566565,
+    "right_wrist_yaw_joint": -1.4110143334057337,
+    "waist_yaw_joint": 0.5005263450054767,
+    "waist_pitch_joint": 0.25404696589364467
+   }
+  ],
+  [
+   12.0,
+   {
+    "right_shoulder_pitch_joint": -0.604681404154583,
+    "right_shoulder_roll_joint": -0.5395208868270177,
+    "right_shoulder_yaw_joint": 0.6815460171407257,
+    "right_elbow_joint": 1.0264574158384796,
+    "right_wrist_roll_joint": -1.5811536538687254,
+    "right_wrist_pitch_joint": 0.6556589231404895,
+    "right_wrist_yaw_joint": -1.3345079534157207,
+    "waist_yaw_joint": 0.5093450490473803,
+    "waist_pitch_joint": 0.18985570773050264
+   }
+  ],
+  [
+   15.0,
+   {
+    "right_shoulder_pitch_joint": -0.5670743796663021,
+    "right_shoulder_roll_joint": -0.4767186189992698,
+    "right_shoulder_yaw_joint": 0.7047191362765193,
+    "right_elbow_joint": 1.0498628935095469,
+    "right_wrist_roll_joint": -1.601336575202753,
+    "right_wrist_pitch_joint": 0.707532049635081,
+    "right_wrist_yaw_joint": -1.2543417976717541,
+    "waist_yaw_joint": 0.5179304441982049,
+    "waist_pitch_joint": 0.12876953597238622
+   }
+  ],
+  [
+   18.0,
+   {
+    "right_shoulder_pitch_joint": -0.5353077299825337,
+    "right_shoulder_roll_joint": -0.4132416785360284,
+    "right_shoulder_yaw_joint": 0.7285009581935641,
+    "right_elbow_joint": 1.0772059832630398,
+    "right_wrist_roll_joint": -1.6232852055364986,
+    "right_wrist_pitch_joint": 0.7590159354702427,
+    "right_wrist_yaw_joint": -1.1709248772263499,
+    "waist_yaw_joint": 0.526133096754303,
+    "waist_pitch_joint": 0.07180240342374006
+   }
+  ],
+  [
+   21.0,
+   {
+    "right_shoulder_pitch_joint": -0.5095590750077783,
+    "right_shoulder_roll_joint": -0.34889493268535965,
+    "right_shoulder_yaw_joint": 0.7523613110083469,
+    "right_elbow_joint": 1.1089506783942018,
+    "right_wrist_roll_joint": -1.646592135123741,
+    "right_wrist_pitch_joint": 0.8105697918695899,
+    "right_wrist_yaw_joint": -1.0848696042936832,
+    "waist_yaw_joint": 0.5340906432045075,
+    "waist_pitch_joint": 0.020106844479219597
+   }
+  ],
+  [
+   24.0,
+   {
+    "right_shoulder_pitch_joint": -0.5141837259339026,
+    "right_shoulder_roll_joint": -0.2740519142490272,
+    "right_shoulder_yaw_joint": 0.7943138130562831,
+    "right_elbow_joint": 1.1247810989771914,
+    "right_wrist_roll_joint": -1.6906723041544727,
+    "right_wrist_pitch_joint": 0.8610554527155359,
+    "right_wrist_yaw_joint": -0.9820994729714057,
+    "waist_yaw_joint": 0.5029918699679103,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   27.0,
+   {
+    "right_shoulder_pitch_joint": -0.533047491122913,
+    "right_shoulder_roll_joint": -0.19350662111387737,
+    "right_shoulder_yaw_joint": 0.8426620106216643,
+    "right_elbow_joint": 1.1389693323685315,
+    "right_wrist_roll_joint": -1.744003506766248,
+    "right_wrist_pitch_joint": 0.9120675458568225,
+    "right_wrist_yaw_joint": -0.8747782466404964,
+    "waist_yaw_joint": 0.4547820809288489,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   30.0,
+   {
+    "right_shoulder_pitch_joint": -0.5467293392153089,
+    "right_shoulder_roll_joint": -0.11480398010159665,
+    "right_shoulder_yaw_joint": 0.883271036476519,
+    "right_elbow_joint": 1.1675945355926685,
+    "right_wrist_roll_joint": -1.7918530051309747,
+    "right_wrist_pitch_joint": 0.9656442325410303,
+    "right_wrist_yaw_joint": -0.7716355747342205,
+    "waist_yaw_joint": 0.42142983113819515,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   33.0,
+   {
+    "right_shoulder_pitch_joint": -0.556586425118757,
+    "right_shoulder_roll_joint": -0.03880263136930259,
+    "right_shoulder_yaw_joint": 0.9155584296081241,
+    "right_elbow_joint": 1.2103695322592458,
+    "right_wrist_roll_joint": -1.8334350263478885,
+    "right_wrist_pitch_joint": 1.0229518438595568,
+    "right_wrist_yaw_joint": -0.6716050829575897,
+    "waist_yaw_joint": 0.4047736754353946,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   36.0,
+   {
+    "right_shoulder_pitch_joint": -0.5640489285557286,
+    "right_shoulder_roll_joint": 0.03301954831623957,
+    "right_shoulder_yaw_joint": 0.938726129173844,
+    "right_elbow_joint": 1.2666098172137,
+    "right_wrist_roll_joint": -1.867483394835515,
+    "right_wrist_pitch_joint": 1.0851211134990384,
+    "right_wrist_yaw_joint": -0.5733380569006415,
+    "waist_yaw_joint": 0.40748506863434597,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   39.0,
+   {
+    "right_shoulder_pitch_joint": -0.5705153459318986,
+    "right_shoulder_roll_joint": 0.09824922962511239,
+    "right_shoulder_yaw_joint": 0.9519142957347135,
+    "right_elbow_joint": 1.3348705033074844,
+    "right_wrist_roll_joint": -1.8922119335576117,
+    "right_wrist_pitch_joint": 1.1529501885506648,
+    "right_wrist_yaw_joint": -0.4749659272478998,
+    "waist_yaw_joint": 0.4332171887305448,
+    "waist_pitch_joint": 0.0
+   }
+  ],
+  [
+   42.0,
+   {
+    "right_shoulder_pitch_joint": -0.5816975471759224,
+    "right_shoulder_roll_joint": 0.15798832457421477,
+    "right_shoulder_yaw_joint": 0.9584759870993483,
+    "right_elbow_joint": 1.4123457783269164,
+    "right_wrist_roll_joint": -1.9092927468120582,
+    "right_wrist_pitch_joint": 1.225499677657703,
+    "right_wrist_yaw_joint": -0.3736265464419993,
+    "waist_yaw_joint": 0.47631427830427064,
+    "waist_pitch_joint": 0.004011009801121453
+   }
+  ],
+  [
+   45.0,
+   {
+    "right_shoulder_pitch_joint": -0.6031762688623641,
+    "right_shoulder_roll_joint": 0.21474278026742702,
+    "right_shoulder_yaw_joint": 0.9621135772116528,
+    "right_elbow_joint": 1.4979342077581521,
+    "right_wrist_roll_joint": -1.9200964103001583,
+    "right_wrist_pitch_joint": 1.3017885573848438,
+    "right_wrist_yaw_joint": -0.2679545062110571,
+    "waist_yaw_joint": 0.5296210275989522,
+    "waist_pitch_joint": 0.01883470844488417
+   }
+  ],
+  [
+   48.0,
+   {
+    "right_shoulder_pitch_joint": -0.6355902346223714,
+    "right_shoulder_roll_joint": 0.2672418731819048,
+    "right_shoulder_yaw_joint": 0.963096812330177,
+    "right_elbow_joint": 1.59044384009672,
+    "right_wrist_roll_joint": -1.921994718251346,
+    "right_wrist_pitch_joint": 1.37942407567834,
+    "right_wrist_yaw_joint": -0.15885012540087018,
+    "waist_yaw_joint": 0.5931574332275262,
+    "waist_pitch_joint": 0.043471902899091565
+   }
+  ],
+  [
+   51.0,
+   {
+    "right_shoulder_pitch_joint": -0.678319487301379,
+    "right_shoulder_roll_joint": 0.31358896166359085,
+    "right_shoulder_yaw_joint": 0.9611563514995933,
+    "right_elbow_joint": 1.6873479323833218,
+    "right_wrist_roll_joint": -1.912046148998882,
+    "right_wrist_pitch_joint": 1.4546364061967691,
+    "right_wrist_yaw_joint": -0.04867214841114409,
+    "waist_yaw_joint": 0.6668559351947234,
+    "waist_pitch_joint": 0.07627986043076154
+   }
+  ],
+  [
+   54.0,
+   {
+    "right_shoulder_pitch_joint": -0.7297832080635355,
+    "right_shoulder_roll_joint": 0.3517356081776989,
+    "right_shoulder_yaw_joint": 0.9557265000850892,
+    "right_elbow_joint": 1.7844233145705923,
+    "right_wrist_roll_joint": -1.8885893856759148,
+    "right_wrist_pitch_joint": 1.5225493405099468,
+    "right_wrist_yaw_joint": 0.05883936332416861,
+    "waist_yaw_joint": 0.7490579396345672,
+    "waist_pitch_joint": 0.11485995204026542
+   }
+  ],
+  [
+   57.0,
+   {
+    "right_shoulder_pitch_joint": -0.7878476914207919,
+    "right_shoulder_roll_joint": 0.37990418045666297,
+    "right_shoulder_yaw_joint": 0.9462820716435524,
+    "right_elbow_joint": 1.8766542860795619,
+    "right_wrist_roll_joint": -1.8526639031473067,
+    "right_wrist_pitch_joint": 1.5784153256748665,
+    "right_wrist_yaw_joint": 0.15982870863265297,
+    "waist_yaw_joint": 0.8363120554539323,
+    "waist_pitch_joint": 0.15655660304315838
+   }
+  ],
+  [
+   60.0,
+   {
+    "right_shoulder_pitch_joint": -0.8479421130660453,
+    "right_shoulder_roll_joint": 0.3953749767166767,
+    "right_shoulder_yaw_joint": 0.9387109421712531,
+    "right_elbow_joint": 1.9583296978353923,
+    "right_wrist_roll_joint": -1.8059487011699717,
+    "right_wrist_pitch_joint": 1.6144295580947547,
+    "right_wrist_yaw_joint": 0.25571755780550587,
+    "waist_yaw_joint": 0.9259358953681687,
+    "waist_pitch_joint": 0.19757128562497095
+   }
+  ],
+  [
+   63.0,
+   {
+    "right_shoulder_pitch_joint": -0.8840220629671268,
+    "right_shoulder_roll_joint": 0.3855564572366734,
+    "right_shoulder_yaw_joint": 0.9885046561135074,
+    "right_elbow_joint": 2.0130097255154165,
+    "right_wrist_roll_joint": -1.7348061628259337,
+    "right_wrist_pitch_joint": 1.6144295580947547,
+    "right_wrist_yaw_joint": 0.37756142638408313,
+    "waist_yaw_joint": 1.0254933308559504,
+    "waist_pitch_joint": 0.22405650112869083
+   }
+  ],
+  [
+   66.0,
+   {
+    "right_shoulder_pitch_joint": -0.9401377499255446,
+    "right_shoulder_roll_joint": 0.3791049197249083,
+    "right_shoulder_yaw_joint": 0.9929291023459801,
+    "right_elbow_joint": 2.0726563109972305,
+    "right_wrist_roll_joint": -1.6824310979596964,
+    "right_wrist_pitch_joint": 1.6144295580947547,
+    "right_wrist_yaw_joint": 0.4648269921565695,
+    "waist_yaw_joint": 1.1073581187732437,
+    "waist_pitch_joint": 0.2611256441230366
+   }
+  ],
+  [
+   69.0,
+   {
+    "right_shoulder_pitch_joint": -0.9651745701104654,
+    "right_shoulder_roll_joint": 0.33443957877785613,
+    "right_shoulder_yaw_joint": 1.0159396741748978,
+    "right_elbow_joint": 2.094399762925103,
+    "right_wrist_roll_joint": -1.6721958896691826,
+    "right_wrist_pitch_joint": 1.5888881277462223,
+    "right_wrist_yaw_joint": 0.6038622093723921,
+    "waist_yaw_joint": 1.2,
+    "waist_pitch_joint": 0.2765040610255924
+   }
+  ]
+ ],
+ "offs": [
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15,
+  15
+ ],
+ "retreat": [
+  {
+   "right_shoulder_pitch_joint": -0.9760409363234919,
+   "right_shoulder_roll_joint": 0.3379389422470676,
+   "right_shoulder_yaw_joint": 1.1028771378402769,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.7273818803957683,
+   "right_wrist_pitch_joint": 1.5528057038333982,
+   "right_wrist_yaw_joint": 0.7372564915668741,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.29347690327615045
+  },
+  {
+   "right_shoulder_pitch_joint": -0.9956145835517951,
+   "right_shoulder_roll_joint": 0.3427937161226995,
+   "right_shoulder_yaw_joint": 1.1683873767910584,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.7659696145410064,
+   "right_wrist_pitch_joint": 1.5217794551304016,
+   "right_wrist_yaw_joint": 0.8371783891009085,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.31323151775912256
+  },
+  {
+   "right_shoulder_pitch_joint": -1.0203537342903286,
+   "right_shoulder_roll_joint": 0.3484725474807815,
+   "right_shoulder_yaw_joint": 1.2209176107897266,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.7959770654821758,
+   "right_wrist_pitch_joint": 1.4932638529403535,
+   "right_wrist_yaw_joint": 0.9181380547131445,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.3345665898571128
+  },
+  {
+   "right_shoulder_pitch_joint": -0.9641234104264866,
+   "right_shoulder_roll_joint": 0.38103437583352584,
+   "right_shoulder_yaw_joint": 1.330157358772179,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.8626696578841482,
+   "right_wrist_pitch_joint": 1.472355577273698,
+   "right_wrist_yaw_joint": 1.0758545036602463,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.31038971565071255
+  },
+  {
+   "right_shoulder_pitch_joint": -0.9127872592101165,
+   "right_shoulder_roll_joint": 0.4131806759224041,
+   "right_shoulder_yaw_joint": 1.4330790929513404,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.9231810569402106,
+   "right_wrist_pitch_joint": 1.4481131781506118,
+   "right_wrist_yaw_joint": 1.2206187289726635,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.2887562804738581
+  },
+  {
+   "right_shoulder_pitch_joint": -0.8643817556686579,
+   "right_shoulder_roll_joint": 0.44565897961018996,
+   "right_shoulder_yaw_joint": 1.5365095425722282,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.9722219215955379,
+   "right_wrist_pitch_joint": 1.4189265861692177,
+   "right_wrist_yaw_joint": 1.3528509197943137,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.27006431633684563
+  },
+  {
+   "right_shoulder_pitch_joint": -0.8103646979887319,
+   "right_shoulder_roll_joint": 0.47997350386392856,
+   "right_shoulder_yaw_joint": 1.6717681245873668,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.9722219215955379,
+   "right_wrist_pitch_joint": 1.378600986080459,
+   "right_wrist_yaw_joint": 1.4595414481386462,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.25569423213103143
+  },
+  {
+   "right_shoulder_pitch_joint": -0.7588991829246095,
+   "right_shoulder_roll_joint": 0.5132768528046225,
+   "right_shoulder_yaw_joint": 1.8010590983953425,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.9722219215955379,
+   "right_wrist_pitch_joint": 1.3368864647430951,
+   "right_wrist_yaw_joint": 1.5586786892565048,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.2449513332894986
+  },
+  {
+   "right_shoulder_pitch_joint": -0.6775954562861589,
+   "right_shoulder_roll_joint": 0.5404411372423626,
+   "right_shoulder_yaw_joint": 2.063345272241244,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.833538972461155,
+   "right_wrist_pitch_joint": 1.2598009069636775,
+   "right_wrist_yaw_joint": 1.6144295580947547,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.24204803392987337
+  },
+  {
+   "right_shoulder_pitch_joint": -0.5762609355412736,
+   "right_shoulder_roll_joint": 0.5510229288950436,
+   "right_shoulder_yaw_joint": 2.4210724731197852,
+   "right_elbow_joint": 2.094399762925103,
+   "right_wrist_roll_joint": -1.6047310036184055,
+   "right_wrist_pitch_joint": 1.1549135941846476,
+   "right_wrist_yaw_joint": 1.6144295580947547,
+   "waist_yaw_joint": 1.2,
+   "waist_pitch_joint": 0.24776773541936195
+  }
+ ],
+ "tuck_after": true,
+ "retreat_bd": [
+  0.03,
+  0.12
+ ],
+ "max_res": 0.003052787976754047
+}
