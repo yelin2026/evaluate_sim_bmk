@@ -271,7 +271,8 @@ while True:
             ok, txt = probe()
             log(f"暂停中，试探 claude -p：{'通' if ok else '不通'}（{txt[:120]}）")
             if ok:
-                todo = [(t, rs) for t, rs in st["interrupted"].items()] + [(t, None) for t in not_started()]
+                # 移动版 G2（g2m_）从存档恢复会立刻摔倒（底盘状态恢复不对，11-26 实测 3/3 fallen），被打断的从头重跑
+                todo = [(t, None if t.startswith("g2m_") else rs) for t, rs in st["interrupted"].items()] + [(t, None) for t in not_started()]
                 st["interrupted"] = {}
                 st["paused"] = False
                 par = a.par_after if now >= RESET else a.par_before
