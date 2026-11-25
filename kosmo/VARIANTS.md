@@ -63,10 +63,10 @@ Final (seeds 0–29, K01 + K03, P110):
 | task | L0 | L1 | L2 | L3 | L4 | total |
 |---|---|---|---|---|---|---|
 | open_microwave (K01) | 30/30 | 30/30 | 30/30 | 30/30 | 30/30 | 150/150 |
-| cart_drinks_to_cart (K03) | 30/30 | 30/30 | 30/30 | 28/30 | 29/30 | 147/150 |
-| **all** | | | | | | **297/300, reject 1.0 %** |
+| cart_drinks_to_cart (K03) | 29/30 | 30/30 | 30/30 | 28/30 | 29/30 | 146/150 |
+| **all** | | | | | | **296/300, reject 1.3 %** |
 
-The 3 cart rejects (L3 s4, s11, L4 s27): robot start jittered toward −X brings the left hand into the booth (8–28 mm);
+The cart rejects: L0 s10 (left foot 5 mm into the floor mesh, L0–L2 starts moved back in 0236acc) and L3 s4, s11, L4 s27: robot start jittered toward −X brings the left hand into the booth (8–28 mm);
 s11 also tips the cart. Kept in the ranges (rejected seeds are simply not used).
 
 How it got there (each round = all layouts × 20–30 seeds):
