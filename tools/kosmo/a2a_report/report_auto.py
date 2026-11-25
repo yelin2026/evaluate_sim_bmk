@@ -29,6 +29,37 @@ SKIP_CP = ("cart_held", "cart_at_counter")      # G2 版装饮料不推车：车
 VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
            "collision_scene": "撞到场景", "collision_human": "碰到人", "damage": "损坏物体"}
 T_MAX_FALLBACK = {"K01": 60, "K02": 180, "K03": 300}
+# 结束类别（a2a_report_data.end_class 判）：做完 / 失败（做错结束）/ 未完成（没做完就被截断）/ 无效
+END_ZH = {"success": "做完", "failed": "失败", "unfinished_wall": "未完成：到墙钟预算", "unfinished_quota": "未完成：额度用完被停",
+          "unfinished_planner": "未完成：规划器耗尽", "unfinished_segment": "未完成：平台分段步数上限",
+          "unfinished_other": "未完成：其他", "invalid": "无效"}
+UNF_ZH = {"unfinished_wall": "到墙钟预算", "unfinished_segment": "平台分段步数上限", "unfinished_quota": "额度用完被停",
+          "unfinished_planner": "规划器耗尽", "unfinished_other": "其他"}
+END_DEF = ("做完 = 判定卡判成功；失败 = 做错结束（致命违规，或到判定卡时限 t_max 还没完成）；"
+           "未完成 = 没做完就被截断（墙钟预算到、额度用完被停、规划器耗尽、Genie Sim 分段步数上限到），不代表做错。")
+
+
+def end_class(e):
+    """回合的结束类别；老数据没有 end_class 时按成败退回 success / failed。"""
+    if not e.get("valid", True):
+        return "invalid"
+    return e.get("end_class") or ("success" if e.get("success") else "failed")
+
+
+def is_unfinished(e):
+    return end_class(e).startswith("unfinished")
+
+
+def class_counts(es):
+    """(做完, 失败, 未完成) 个数。"""
+    c = Counter(end_class(e) for e in es)
+    return c["success"], c["failed"], sum(v for k, v in c.items() if k.startswith("unfinished"))
+
+
+def unfinished_txt(es):
+    """未完成按原因列，如 “到墙钟预算 3，额度用完被停 2”。"""
+    c = Counter(end_class(e) for e in es if is_unfinished(e))
+    return "，".join(f"{UNF_ZH.get(k, k)} {v}" for k, v in sorted(c.items(), key=lambda kv: -kv[1]))
 
 
 def t_max(spec, code_dir=None):
@@ -112,16 +143,17 @@ def five_cards(valid, summary):
     fails = [e for e in valid if not e["success"]]
     att = Counter(STAGE.get(first_failed(e), first_failed(e) or "未知") for e in fails)
     top = att.most_common(1)[0] if att else ("—", 0)
+    d, f, u = class_counts(valid)
     return [
-        ["task", "task", "Task", f"{succ}/{n} 成功", "严格成功率（全部任务合计）",
-         "没有一个回合完整做完，看进度分" if succ == 0 else f"{succ} 个回合完整做完"],
+        ["task", "task", "Task", f"{succ}/{n} 成功", "严格成功率（全部有效回合）",
+         f"做完 {d} · 失败 {f} · 未完成 {u}；只算判完的 {d}/{d + f}" if d + f else f"做完 {d} · 失败 {f} · 未完成 {u}"],
         ["subtask", "sub", "Subtask", f"{100 * mean_p:.0f}%", "平均进度分（达成检查点占比）",
          f"最远做到第 {max((sum(v is not None for k, v in (e.get('subtasks') or {}).items() if k not in SKIP_CP) for e in valid), default=0)} 个检查点"],
         ["instruction", "ins", "Instruction", f"{100 * best[1] / best[2]:.0f}%" if best else "—",
          f"做得最好的单步：{best[0]}" if best else "单步达成率", f"{best[1]}/{best[2]} 个回合做到" if best else "样本不足"],
         ["capability", "cap", "Capability", f"{len(measured)} 项有分", "能力雷达（其余能力本轮覆盖不到）",
          f"{len(graded)} 项评级" if graded else "基线不足 30%，都不评级"],
-        ["diagnosis", "dia", "Diagnosis", f"{top[1]}/{len(fails)}", "失败回合里最多的归因", f"「{top[0]}」"],
+        ["diagnosis", "dia", "Diagnosis", f"{top[1]}/{len(fails)}", "没成功的回合（含未完成）最多卡在", f"「{top[0]}」"],
     ]
 
 
@@ -131,13 +163,23 @@ def conclusions(valid, invalid, summary, code_dir=None):
     by = defaultdict(list)
     for e in valid:
         by[e["spec"]].append(e)
-    # 1. 总体
-    pts = [f"{n + len(invalid)} 个回合有效 {n} 个" + (f"；无效：{'、'.join(i['task'].replace('g2op_manip_kosmo_', '') for i in invalid)}" if invalid else "")]
+    # 1. 总体：做完 / 失败 / 未完成分开说，没成功的里有多少其实是没做完
+    d, f, u = class_counts(valid)
+    inv = "（无效：" + "、".join(i["task"].replace("g2op_manip_kosmo_", "") for i in invalid) + "）" if invalid else ""
+    pts = [f"{n + len(invalid)} 个回合有效 {n} 个{inv}；做完 {d}，失败 {f}，未完成 {u}"]
+    if u:
+        pts.append(f"未完成 = 没做完就被停，不算做错：{unfinished_txt(valid)}")
+    pts.append(f"成功率：全部有效回合 {succ}/{n}；只算判完的回合（成功、致命违规或到时限）{d}/{d + f}")
     his = [wilson_hi(sum(x['success'] for x in es), len(es)) for es in by.values()]
-    pts.append("各任务成功率：" + "，".join(f"{TASK_ZH[k]} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items())))
+    rates = "各任务：" + "，".join(f"{TASK_ZH[k]} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items()))
     if max((len(es) for es in by.values()), default=0) < 10 and his:
-        pts.append(f"每任务回合少，成功率 95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%，只能看大致水平")
-    out.append({"title": (f"{len(by)} 个任务都没有完成，严格成功 0/{n}" if succ == 0 else f"严格成功 {succ}/{n}"), "points": pts})
+        rates += f"；95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%"
+    pts.append(rates)
+    if succ == 0:
+        title = f"严格成功 0/{n}，没成功的 {n} 个里 {u} 个没做完" if u else f"{len(by)} 个任务都没有完成，严格成功 0/{n}"
+    else:
+        title = f"严格成功 {succ}/{n}" + (f"，另有 {u} 个没做完" if u else "")
+    out.append({"title": title, "points": pts})
     # 2. 做得最好的单步
     rates = step_rates(valid)
     cand = [(c, k, m, es) for c, (k, m, es) in rates.items() if m >= 3]
@@ -150,7 +192,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         if far and progress(far[0]) > 0:
             pts.append(f"做得最远：{join_names(far)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in far)}）")
         out.append({"title": f"{c}做得最好", "points": pts})
-    # 3. 失败集中在哪
+    # 3. 没成功的回合卡在哪（含未完成：卡在被停时做到的位置）
     fails = [e for e in valid if not e["success"]]
     att = defaultdict(list)
     for e in fails:
@@ -161,10 +203,10 @@ def conclusions(valid, invalid, summary, code_dir=None):
             viol[v.get("type") if isinstance(v, dict) else str(v)].append(e)
     if att:
         top = sorted(att.items(), key=lambda kv: -len(kv[1]))
-        pts = [f"「{a}」{len(es)} 个：{join_names(es)}" for a, es in top[:2]]
+        pts = [f"「{a}」{len(es)} 个（未完成 {sum(map(is_unfinished, es))}）：{join_names(es)}" for a, es in top[:2]]
         for t, es in sorted(viol.items(), key=lambda kv: -len(kv[1]))[:2]:
             pts.append(f"{VIOL_ZH.get(t, t)}（{t}）{len(es)} 次：{join_names(es)}")
-        out.append({"title": f"失败最多的是「{top[0][0]}」", "points": pts[:4]})
+        out.append({"title": f"没成功的回合最多卡在「{top[0][0]}」", "points": pts[:4]})
     # 4. 最弱的任务
     if len(by) > 1:
         k, es = min(by.items(), key=lambda kv: sum(progress(e) for e in kv[1]) / len(kv[1]))

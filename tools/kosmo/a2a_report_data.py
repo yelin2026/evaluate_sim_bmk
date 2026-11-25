@@ -2,7 +2,7 @@
 
 每个回合按 K01–K03 卡离线重判（bmk.kosmo_metrics.score_episode，用 states.jsonl；到截止时间被 timeout 截断的回合
 没有 result.json，也照样判），再摘 Agent2Act / 本机桥 / genie_sim 自带检查的记录，汇总成：
-  episodes.jsonl   每回合一行（字段对齐 docs/kosmo_tasks/eval_report_template.md §2）
+  episodes.jsonl   每回合一行（字段对齐 docs/kosmo_tasks/eval_report_template.md §2）；end_class = 结束类别（见 end_class()）
   summary.json     Task 层（scoring.task_report）、Subtask 层（检查点达成率、链式条件成功率）、Capability 层
                    （capability.capability_report）、Diagnosis 层（首个失败检查点、失败标签、Agent2Act 行为统计）、时间消耗
   python3 a2a_report_data.py <输出目录> <run 输出目录>...
@@ -65,6 +65,53 @@ def a2a_stats(ep):
     return s
 
 
+END_CLASSES = ("success", "failed", "unfinished_wall", "unfinished_quota", "unfinished_planner",
+               "unfinished_segment", "unfinished_other", "invalid")
+
+
+def spec_t_max(spec_path):
+    m = re.search(r"^t_max:\s*([\d.]+)", (CODE / spec_path).read_text(encoding="utf-8"), re.M) if (CODE / spec_path).exists() else None
+    return float(m.group(1)) if m else None
+
+
+def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
+    """回合的结束类别（只看最后一段，前面的段被续跑接上了）：
+    success            判定卡判成功
+    failed             做错结束：致命违规（violation:* / fail:*），或到了判定卡时限 t_max 还没完成
+                       （在线判定 end_reason=timeout / 控制步 ≥ t_max_steps；没有在线判定时用仿真秒 ≥ t_max）
+    unfinished_quota   额度暂停时被看门狗强行停掉：最后一段没有 end_epoch，或看门狗事件里记了杀掉这一段的容器
+    unfinished_planner Agent2Act 规划耗尽，自己结束回合（最后一段 server.log 里有 planning_exhausted）
+    unfinished_wall    到墙钟预算被停（sim.log 里有 “[bmk] 墙钟到 BMK_WALL_DEADLINE”）
+    unfinished_segment Genie Sim 自带的分段步数上限（StepOut）到期截断：没开 BMK_CARD_END（sim.log 里没有
+                       “回合长度交给判定卡”），判定卡没判完、也不是上面几种
+    unfinished_other   其余没判完就结束的
+    返回 (类别, 依据)。"""
+    er = rep.get("end_reason") or ""
+    on = online if isinstance(online, dict) else {}
+    if rep.get("success"):
+        return "success", f"判定 {er}"
+    for r in (er, on.get("end_reason") or ""):
+        if r.startswith(("violation:", "fail:")):
+            return "failed", f"致命违规 {r}"
+    su, tm = on.get("steps_used"), on.get("t_max_steps")
+    if on.get("end_reason") == "timeout" or er == "timeout" or (su and tm and su >= tm):
+        return "failed", (f"到判定卡时限（控制步 {su}/{tm}）" if su and tm else "到判定卡时限")
+    if not on and t_max_s and sim_s >= t_max_s:
+        return "failed", f"到判定卡时限（仿真 {sim_s:.1f}/{t_max_s:.0f} s）"
+    killed = any(f"杀掉还在跑的 a2a_{run}_{task}" in ev for ev in wd_events)
+    if killed or not (ep / "end_epoch").exists():
+        return "unfinished_quota", "额度暂停时被看门狗强行停掉" + ("" if killed else "（最后一段没有 end_epoch）")
+    srv = (ep / "server.log").read_text(encoding="utf-8", errors="ignore") if (ep / "server.log").exists() else ""
+    if re.search(r"\bplanning_exhausted\b", srv):
+        return "unfinished_planner", "Agent2Act planning_exhausted"
+    sl = (ep / "sim.log").read_text(encoding="utf-8", errors="ignore") if (ep / "sim.log").exists() else ""
+    if "[bmk] 墙钟到 BMK_WALL_DEADLINE" in sl:
+        return "unfinished_wall", "墙钟到 BMK_WALL_DEADLINE"
+    if "回合长度交给判定卡" not in sl:
+        return "unfinished_segment", "Genie Sim 分段 StepOut 到期（没开 BMK_CARD_END）" + (f"，控制步 {su}/{tm}" if su and tm else "")
+    return "unfinished_other", f"判定 {er or '—'}，没找到截断原因"
+
+
 def geniesim_checks(ep):
     out = []
     for f in sorted((ep / "geniesim").rglob("evaluate_ret*.json")):
@@ -88,6 +135,8 @@ def states_raw(path):
 
 # 同一个任务可能分在几个 run 里：额度用完被打断后，看门狗从存档续跑（第二段目录里有 restore_from）。
 # 按开始时间排好，后一段从 restore_from 的秒数接上：前一段只取到该秒，后一段的 t / step 加上偏移
+wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
+WD_EVENTS = (json.load(open(wd)).get("events") or []) if wd and wd.exists() else []
 parts = defaultdict(list)
 for run in RUNS:
     for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith("g2op_manip_kosmo_")):
@@ -124,7 +173,8 @@ for task, plist in sorted(parts.items()):
     if True:
         hooks = sorted((ep / "hook").glob("*/states.jsonl"))
         if not merged or not hooks:
-            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": "没有 states.jsonl（仿真没起来）"})
+            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": "没有 states.jsonl（仿真没起来）",
+                         "end_class": "invalid", "end_class_why": "没有 states.jsonl"})
             continue
         hd = hooks[-1].parent
         states = []
@@ -134,7 +184,8 @@ for task, plist in sorted(parts.items()):
             except Exception:
                 break
         if len(states) < 20:
-            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": f"只有 {len(states)} 帧"})
+            rows.append({"task": task, "run": run.name, "valid": False, "invalid_reason": f"只有 {len(states)} 帧",
+                         "end_class": "invalid", "end_class_why": f"只有 {len(states)} 帧"})
             continue
         kid = Path(m["spec"]).stem
         rep = score_episode(kid, m["bindings"], states, CONTRACT)
@@ -162,10 +213,13 @@ for task, plist in sorted(parts.items()):
             b2 = a2a_stats(e2)
             for kk in ("inference_ok", "inference_s", "inference_err", "issued", "issued_steps", "complete_claims", "replans", "planning_exhausted"):
                 a2a[kk] = round(a2a[kk] + b2[kk], 1)
+        tmx = spec_t_max(m["spec"])
+        ecls, ewhy = end_class(ep, run.name, task, rep, online, states[-1].t, tmx, WD_EVENTS)
         row = {
             "task": task, "kosmo_task": m["kosmo_task"], "layout": m["layout"], "spec": kid, "run": run.name,
             "instruction": m.get("instruction") or ("Open the microwave door." if kid == "K01" else None),
             "valid": True, "success": bool(rep.get("success")), "end_reason": rep.get("end_reason"),
+            "end_class": ecls, "end_class_why": ewhy, "t_max_s": tmx,
             "progress": rep.get("progress"), "subtasks": rep.get("subtasks"), "partial": rep.get("partial"),
             "penalties": rep.get("penalties"), "metrics": rep.get("metrics"), "push_events": rep.get("push_events"),
             "first_failed_step": judge.get("first_failed_step"), "failure_tags": judge.get("failure_tags"),
@@ -189,6 +243,14 @@ with open(OUT / "episodes.jsonl", "w", encoding="utf-8") as f:
 valid = [r for r in rows if r.get("valid")]
 summary = {"n_episodes": len(rows), "n_valid": len(valid),
            "invalid": [{k: r.get(k) for k in ("task", "invalid_reason")} for r in rows if not r.get("valid")]}
+# 结束类别：做完（success）/ 失败（failed）/ 未完成（unfinished_*，被时间、额度、规划器或平台截断）/ 无效
+_ec = Counter(r["end_class"] for r in rows)
+summary["end_class"] = {
+    "counts": {c: _ec.get(c, 0) for c in END_CLASSES},
+    "unfinished": sum(v for c, v in _ec.items() if c.startswith("unfinished")),
+    "by_spec": {k: dict(Counter(r["end_class"] for r in valid if r["spec"] == k)) for k in sorted({r["spec"] for r in valid})},
+    "episodes": {r["task"]: r["end_class"] for r in rows},
+}
 # Task 层
 try:
     summary["task_layer"] = scoring.task_report(records, KIND)
@@ -198,6 +260,7 @@ by_task = defaultdict(list)
 for r in valid:
     by_task[r["spec"]].append(r)
 summary["by_layout"] = {k: {r["layout"]: {"success": r["success"], "progress": r["progress"], "end_reason": r["end_reason"],
+                                          "end_class": r["end_class"],
                                           "sim_s": r["sim_s"], "first_failed_step": r["first_failed_step"]}
                             for r in rs} for k, rs in by_task.items()}
 # Subtask 层：检查点达成率；链式条件成功率 = 达成该检查点 / 达成前一个检查点
@@ -265,15 +328,14 @@ for run in RUNS:
     f = run / "run_config.json"
     if f.exists():
         cfgs[run.name] = json.load(open(f))
-wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
 cv = CODE / "CODE_VERSION"
 summary["run"] = {
     "start_epoch": T_START, "end_epoch": T_END, "runs": [r.name for r in RUNS], "configs": cfgs,
     "code_version": cv.read_text().strip() if cv.exists() else None,
-    "watchdog_events": (json.load(open(wd)).get("events") or []) if wd and wd.exists() else [],
+    "watchdog_events": WD_EVENTS,
 }
 json.dump(summary["run"], open(OUT / "run_meta.json", "w"), ensure_ascii=False, indent=1)
 json.dump(summary, open(OUT / "summary.json", "w"), ensure_ascii=False, indent=1, default=str)
-print(json.dumps({"episodes": len(rows), "valid": len(valid),
-                  "tasks": {k: [(r["layout"], r["success"], r["progress"], r["end_reason"], r["sim_s"]) for r in rs] for k, rs in by_task.items()}},
+print(json.dumps({"episodes": len(rows), "valid": len(valid), "end_class": summary["end_class"]["counts"],
+                  "tasks": {k: [(r["layout"], r["end_class"], r["progress"], r["end_reason"], r["sim_s"]) for r in rs] for k, rs in by_task.items()}},
                  ensure_ascii=False, default=str))

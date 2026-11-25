@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS  # noqa: E402
-from report_auto import TASK_ZH, efforts_txt  # noqa: E402
+from report_auto import TASK_ZH, END_ZH, END_DEF, efforts_txt, end_class, class_counts, unfinished_txt  # noqa: E402
 import meta_static as MS  # noqa: E402
 
 D = Path(sys.argv[1]); OUTF = Path(sys.argv[2])
@@ -86,6 +86,10 @@ def open_issues():
         out.append((f"规划额度用完 {len(quota)} 次", "批跑暂停、部分回合被硬停或没跑", "正式评测走 API 计费，或按额度预估并行度"))
     if hard:
         out.append((f"{len(hard)} 个回合有被硬停的段", "这些段没有录像 / 判定记录不全", "暂停前先发墙钟截止信号，让回合正常收尾再停"))
+    seg = [e for e in V if end_class(e) == "unfinished_segment"]
+    if seg:
+        out.append((f"{len(seg)} 个回合被 Genie Sim 分段步数上限截断", "、".join(short(e["task"]) for e in seg) + "：判定卡没判完回合就结束，算未完成",
+                    "评测时开 BMK_CARD_END=1，回合长度交给判定卡"))
     if INV:
         out.append((f"{len(INV)} 个回合无效", "；".join(f"{short(e['task'])}：{e.get('invalid_reason')}" for e in INV), "查仿真日志后重跑"))
     for e in short_eps:
@@ -156,22 +160,31 @@ def _key(e):
     return e.get("spec") or ORDER.get(t.rsplit("_", 1)[0], "K9"), e.get("layout") or t.rsplit("_", 1)[1].upper()
 
 
-w("<section id='runs'><h2><span class='sec-n'>04</span>逐回合运行记录</h2><div class='tbl'><table><thead><tr><th>回合</th><th>批次</th><th>开始</th><th>返回码</th><th>仿真 s</th><th>墙钟 h</th><th>决策次数</th><th>每次决策 s</th><th>仿真 / 墙钟</th><th>录像</th></tr></thead><tbody>")
+def ecell(e):
+    c = end_class(e)
+    cls = "ok" if c == "success" else ("warn" if c.startswith("unfinished") else ("na" if c == "invalid" else "bad"))
+    why = e.get("end_class_why")
+    return f"<span class='pill {cls}'>{E(END_ZH.get(c, c))}</span>" + (f"<br><span class='note'>{E(why)}</span>" if why else "")
+
+
+_cd, _cf, _cu = class_counts(V)
+w("<section id='runs'><h2><span class='sec-n'>04</span>逐回合运行记录</h2><div class='tbl'><table><thead><tr><th>回合</th><th>结束类别</th><th>批次</th><th>开始</th><th>返回码</th><th>仿真 s</th><th>墙钟 h</th><th>决策次数</th><th>每次决策 s</th><th>仿真 / 墙钟</th><th>录像</th></tr></thead><tbody>")
 for e in sorted(EP, key=_key):
     sp, lay = _key(e)
     nm = f"{sp} {TASK_ZH.get(sp, '')} {lay}"
     if not e.get("valid"):
-        w(f"<tr><td>{E(nm)}</td><td colspan='9' class='note'>无效：{E(str(e.get('invalid_reason') or ''))}</td></tr>")
+        w(f"<tr><td>{E(nm)}</td><td>{ecell(e)}</td><td colspan='9' class='note'>无效：{E(str(e.get('invalid_reason') or ''))}</td></tr>")
         continue
     a = e["agent2act"]; ws = e.get("wall_s") or 0
     segtxt = " → ".join(s["run"].replace("a2a_", "") + (f"（从 {s['restore_at_s']:.0f} s 续）" if s.get("restore_at_s") else "") for s in e.get("segments") or [])
     rc = "硬停" if e.get("hard_stops") and str(e.get("sim_rc")) != "0" else E(str(e.get("sim_rc")))
     vid = "有" if e["task"] in clips else "<span class='muted'>无</span>"
     st = ts((e.get("windows") or [[None]])[0][0])
-    w(f"<tr><td>{E(nm)}</td><td class='note'>{E(segtxt)}</td><td class='num'>{st}</td><td class='num'>{rc}</td><td class='num'>{e['sim_s']:.1f}</td>"
+    w(f"<tr><td>{E(nm)}</td><td>{ecell(e)}</td><td class='note'>{E(segtxt)}</td><td class='num'>{st}</td><td class='num'>{rc}</td><td class='num'>{e['sim_s']:.1f}</td>"
       f"<td class='num'>{ws / 3600:.2f}</td><td class='num'>{a['inference_ok']}</td><td class='num'>{a['inference_s'] / max(a['inference_ok'], 1):.1f}</td>"
       f"<td class='num'>{(100 * e['sim_s'] / ws) if ws else 0:.1f}%</td><td>{vid}</td></tr>")
-w("</tbody></table></div><p class='note'>墙钟是各段运行时间之和，不含额度暂停。</p></section>")
+w(f"</tbody></table></div><p class='note'>墙钟是各段运行时间之和，不含额度暂停。结束类别：{E(END_DEF)}"
+  f"本轮做完 {_cd}，失败 {_cf}，未完成 {_cu}" + (f"（{E(unfinished_txt(V))}）" if _cu else "") + f"，无效 {len(INV)}。</p></section>")
 
 # 05 时间线：各批次开始 + 看门狗事件
 tl = []

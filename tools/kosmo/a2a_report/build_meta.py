@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import meta_static as MS                                   # noqa: E402
-from report_auto import five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt   # noqa: E402
+from report_auto import five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt, END_ZH, end_class, class_counts   # noqa: E402
 from report_spec import check_conclusions                  # noqa: E402
 
 D = Path(sys.argv[1])
@@ -51,11 +51,13 @@ for e in V:
     p = D / "clips" / f"{e['task']}_last11s.mp4"
     if p.exists():
         clips.append({"src": f"clips/{p.name}",
-                      "caption": f"{e['spec']} {TASK_ZH.get(e['spec'], '')} {e['layout']}：{e.get('end_reason')}，进度 {100 * progress(e):.0f}%（回合最后 11 s）"})
+                      "caption": f"{e['spec']} {TASK_ZH.get(e['spec'], '')} {e['layout']}：{END_ZH.get(end_class(e), end_class(e))}（{e.get('end_reason')}），进度 {100 * progress(e):.0f}%（回合最后 11 s）"})
 
+_d, _f, _u = class_counts(V)
 meta = {
+    "end_class_counts": {"done": _d, "failed": _f, "unfinished": _u, "invalid": len(INV)},
     "dut_short": MS.DUT_SHORT, "robot_short": MS.ROBOT_SHORT,
-    "subtitle": f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，有效 {len(V)} 个；"
+    "subtitle": f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，有效 {len(V)} 个（做完 {_d}、失败 {_f}、未完成 {_u}）；"
                 f"{RUN.get('runs') and len(RUN['runs']) or 1} 个批次，{ts(RUN.get('start_epoch'))} 至 {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}。",
     "deadline": "、".join(deadlines) or "—",
     "t_max": {k: t_max(k, CODE) for k in specs},

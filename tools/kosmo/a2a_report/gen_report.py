@@ -12,7 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS  # noqa: E402
 from report_spec import SECTION, check_conclusions  # noqa: E402
-from report_auto import TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, progress as prog, first_failed  # noqa: E402
+from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
+                         end_class, is_unfinished, class_counts, unfinished_txt)
 
 D = Path(sys.argv[1]); OUTF = Path(sys.argv[2])
 S = json.load(open(D / "summary.json"))
@@ -66,8 +67,11 @@ for k in ("K01", "K02", "K03"):
     n = len(rs); s = sum(e["success"] for e in rs)
     prog = [e["progress"] or 0 for e in rs]
     safe = [0.0 if e.get("safety_event") else (e["progress"] or 0) for e in rs]
+    d, f, u = class_counts(rs)
     task_rows[k] = {"n": n, "k": s, "sr": s / n if n else None, "ci": wilson(s, n), "progress": sum(prog) / n if n else None,
-                    "prog_ci": boot_mean(prog), "safe": sum(safe) / n if n else None}
+                    "prog_ci": boot_mean(prog), "safe": sum(safe) / n if n else None,
+                    "done": d, "failed": f, "unfinished": u, "unf_txt": unfinished_txt(rs),
+                    "sr_judged": d / (d + f) if d + f else None, "ci_judged": wilson(d, d + f)}
 basic_sr = [task_rows[k]["sr"] for k in ("K01", "K02") if task_rows[k]["n"]]
 official_basic = sum(basic_sr) / len(basic_sr) if basic_sr else None
 basic_eps = [float(e["success"]) for k in ("K01", "K02") for e in by.get(k, [])]
@@ -98,19 +102,27 @@ for cat, r in sorted(inst.items(), key=lambda kv: -kv[1]["n"]):
 # ---------- Capability ----------
 cap = S.get("capability_layer") or {}
 # ---------- Diagnosis：失败归因 ----------
-attr = Counter()
+attr = Counter(); attr_unf = Counter()
 for e in VALID:
     if not e["success"]:
         ff = first_failed(e)
         attr[STAGE.get(ff, ff or "未知")] += 1
+        attr_unf[STAGE.get(ff, ff or "未知")] += is_unfinished(e)
 nfail = sum(attr.values())
-trunc = sum(1 for e in VALID if e.get("truncated_by_deadline"))
+ALL_D, ALL_F, ALL_U = class_counts(VALID)
 
 # ---------- 时间 ----------
 T = S.get("time", {})
 bridge = S.get("bridge", {})
 wall_total = sum(e.get("wall_s") or 0 for e in VALID)
 inf_total = sum(e["agent2act"]["inference_s"] for e in VALID)
+
+def pill(e):
+    """结束类别标签：做完绿、失败红、未完成黄。"""
+    c = end_class(e)
+    cls = "ok" if c == "success" else ("warn" if c.startswith("unfinished") else ("na" if c == "invalid" else "bad"))
+    return f"<span class='pill {cls}'>{E(END_ZH.get(c, c))}</span>"
+
 
 def head(sid):
     """章节标题统一来自 report_spec.SECTIONS（模版只在那里定义）。"""
@@ -157,13 +169,19 @@ w("</div></section>")
 
 # 03 Task
 w(head("task"))
-w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>严格成功率（细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
+w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>做完 / 失败 / 未完成</th><th>只算判完的回合：成功 / 样本</th><th>严格成功率（全部有效回合，细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
 for k in ("K01", "K02", "K03"):
     r = task_rows[k]
     w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>{r['n']}</td>"
+      f"<td class='num'>{r['done']} / {r['failed']} / {r['unfinished']}" + (f"<br><span class='note'>未完成：{E(r['unf_txt'])}</span>" if r['unfinished'] else "") + "</td>"
+      f"<td class='num'>{r['done']}/{r['done'] + r['failed']}" + (f" = {pct(r['sr_judged'])}" if r['sr_judged'] is not None else "（没有判完的回合）") + "</td>"
       f"<td>{bar(r['sr'], *r['ci'], color='var(--l-task)')}<span class='note'>{r['k']}/{r['n']} = {pct(r['sr'])}，区间 {pct(r['ci'][0])}–{pct(r['ci'][1])}</span></td>"
       f"<td>{bar(r['progress'], color='var(--l-task)', outline=True)}<span class='note'>{pct(r['progress'])}</span></td><td class='num'>{pct(r['safe'])}</td></tr>")
 w("</tbody></table></div>")
+_jd = ALL_D + ALL_F
+w(f"<p class='note'>{E(END_DEF)}合计 {len(VALID)} 个有效回合：做完 {ALL_D}，失败 {ALL_F}，未完成 {ALL_U}。"
+  f"严格成功率按全部有效回合算（未完成也算没成功）；只算判完的回合（做完 + 失败，共 {_jd} 个）的成功率 {ALL_D}/{_jd}"
+  + (f" = {pct(ALL_D / _jd)}，Wilson 95% 区间 {pct(wilson(ALL_D, _jd)[0])}–{pct(wilson(ALL_D, _jd)[1])}" if _jd else "") + "。</p>")
 w("<h3>按布局</h3><div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>L{i}</th>" for i in range(5)) + "</tr></thead><tbody>")
 for k in ("K01", "K02", "K03"):
     cells = {e["layout"]: e for e in by.get(k, [])}
@@ -172,10 +190,9 @@ for k in ("K01", "K02", "K03"):
         e = cells.get(f"L{i}")
         if not e:
             w("<td><span class='pill na'>无效 / 缺</span></td>"); continue
-        tag = "<span class='pill ok'>成功</span>" if e["success"] else "<span class='pill bad'>失败</span>"
-        w(f"<td>{tag}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s</span></td>")
+        w(f"<td>{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s</span></td>")
     w("</tr>")
-w("</tbody></table></div><p class='note'>每任务 5 回合 = 5 个布局 × 1 个种子。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数（K03 的两个推车检查点在 G2 版里不考，见下方说明）。</p></section>")
+w("</tbody></table></div><p class='note'>每任务 5 回合 = 5 个布局 × 1 个种子。格子里是结束类别（做完 / 失败 / 未完成：被什么截断）。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数（K03 的两个推车检查点在 G2 版里不考，见下方说明）。</p></section>")
 
 # 04 Subtask
 w(head("subtask"))
@@ -220,10 +237,11 @@ w("</div></div></section>")
 
 # 07 Diagnosis
 w(head("diagnosis"))
-w("<h3>失败归因分布（全部失败回合，按首个没达成的检查点）</h3><div class='tbl'><table><thead><tr><th>归因</th><th>回合</th><th>占失败</th></tr></thead><tbody>")
+w("<h3>没成功回合的归因分布（按首个没达成的检查点；未完成的回合按被停时做到的位置）</h3><div class='tbl'><table><thead><tr><th>归因</th><th>回合</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
 for a, n in attr.most_common():
-    w(f"<tr><td>{E(a)}</td><td class='num'>{n}</td><td>{bar(n / nfail if nfail else 0, color='var(--l-dia)')}<span class='note'>{pct(n / nfail if nfail else None)}</span></td></tr>")
-w(f"</tbody></table></div><p class='note'>{trunc} 个回合跑到截止时间（{E(META.get('deadline', '—'))}）被截断；其余是判定卡时限到或 genie_sim 结束回合。</p>")
+    w(f"<tr><td>{E(a)}</td><td class='num'>{n}</td><td class='num'>{n - attr_unf[a]} / {attr_unf[a]}</td><td>{bar(n / nfail if nfail else 0, color='var(--l-dia)')}<span class='note'>{pct(n / nfail if nfail else None)}</span></td></tr>")
+w(f"</tbody></table></div><p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
+  + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
 w("<div class='na-box'>能力上限增益（打开感知 / 抓取等真值开关后救回的回合比例）与能力边界（成功率跌到 50% 的难度位置）本轮未测：需要额外的真值开关回合和难度扫描回合。</div>")
 w("<div class='callout concl'><b>本次结论</b><ol>" + "".join(
     f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
@@ -276,10 +294,10 @@ w(f"<tr><td>无效回合</td><td>{len(inval)} 个" + (": " + E("; ".join(f"{e['t
 w("</tbody></table></div></div></div></section>")
 
 # 附录
-w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>结果</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
-OKP, BADP = "<span class='pill ok'>成功</span>", "<span class='pill bad'>失败</span>"
+w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
 for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
-    w(f"<tr><td>{e['spec']} {e['layout']}</td><td>{OKP if e['success'] else BADP}</td>"
+    why = e.get("end_class_why")
+    w(f"<tr><td>{e['spec']} {e['layout']}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
       f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(CP_ZH.get(e.get('first_failed_step') or '', e.get('first_failed_step') or '—'))}</td>"
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E(', '.join(e.get('penalties') or []) or '—')}</td></tr>")
