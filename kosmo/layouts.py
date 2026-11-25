@@ -98,12 +98,15 @@ CART_DRINKS = [
     # L3/L4 were on the 1.09 m island sink side: at shoulder height for the fixed-base G1, 6 rounds of fixes
     # never made them reliable (reach limit, 1-3 cm tracking error bumps the drinks). Moved to the two
     # independent booth tables (0.75 m, open +x end on the aisle at x~-7.5), user decision 2026-11-25.
+    # Start x -7.38 (not -7.52): the booth backrest beside the start reaches x=-7.65; at -7.52 the READY left arm and the
+    # cart started 8-37 mm inside it (BMK3 base check); L4 -7.30: a ledge at y~1.30 reaches x=-7.55. The push runs slightly
+    # diagonal to the goal at x=-7.52.
     cart_layout("L3", "独立卡座桌 T07 桌端，从卡座间通道推过来", TABLE_Z["T07"],
                 [("GrapeJuice", -8.00, -2.15, 0), ("OrangeJuice", -8.00, -2.35, 20), ("Cola", -8.00, -2.55, 0)],
-                (-7.52, -4.05), (-7.52, -2.45), 90.0, 180.0, (-7.62, -2.45)),  # stance 0.10 left of centre: cola reach
+                (-7.38, -4.05), (-7.52, -2.45), 90.0, 180.0, (-7.62, -2.45)),  # stance 0.10 left of centre: cola reach
     cart_layout("L4", "独立卡座桌 T08 桌端，饮料顺序打乱", TABLE_Z["T08"],
                 [("Cola", -8.00, 2.80, 0), ("GrapeJuice", -8.00, 2.60, -60), ("OrangeJuice", -8.00, 2.40, 0)],
-                (-7.52, 1.00), (-7.52, 2.60), 90.0, 180.0, (-7.62, 2.60)),
+                (-7.30, 1.00), (-7.52, 2.60), 90.0, 180.0, (-7.62, 2.60)),
 ]
 
 TASKS = {"open_microwave": OPEN_MICROWAVE, "move_thermos_to_table": MOVE_THERMOS, "cart_drinks_to_cart": CART_DRINKS}
