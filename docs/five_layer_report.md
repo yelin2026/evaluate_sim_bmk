@@ -15,7 +15,8 @@ p110_a2a_launch.sh（Mac）
   ├─ p110_a2a_batch.sh：跑回合，写 out/<run>/run_config.json（Agent2Act 配置、并行、截止）
   └─ p110_a2a_watchdog.py：额度暂停 / 存档续跑；所有回合结束或到截止后自动收尾 ↓
         a2a_report_data.py   按判定卡重判、判结束类别 → episodes.jsonl、summary.json、run_meta.json、capability.svg
-        tools/eval_video.py  每回合评测视频，剪最后 11 s → clips/
+        tools/eval_video.py  每个有录像的回合出全长评测视频（带判定面板）→ clips/<task>_full.mp4
+        a2a_report/pick_clips.py  按模版选片剪片 → clips/clips_plan.json、clips/<task>_fail.mp4
         a2a_report/make_reports.sh → report/five_layer/index.html、report/pipeline/index.html
 ```
 
@@ -35,7 +36,8 @@ bash tools/kosmo/a2a_report/make_reports.sh <数据目录>        # 已有汇总
 | `report_spec.py` | 模版：11 个章节（锚点、编号、标题、必须有的内容）；写作规则；结论格式检查 | 改模版、改写作规则 |
 | `report_auto.py` | 按数据写文字的规则：五层卡片、“本次结论”（总体（做完 / 失败 / 未完成）→ 做得最好的单步 → 没成功的卡在哪 → 最弱任务 → 时间是否够用）；词表（任务、检查点、单步大类、失败归因、结束类别） | 改结论怎么写、加新任务的词表 |
 | `meta_static.py` | 不随每轮变的固定说明：被测方 / 本体描述、平台和资产版本、链路组成、运行环境 | 换被测方、本体、机器 |
-| `build_meta.py` | 汇总成 meta.json：封面（评测时间、推理强度从数据算）、版本（代码版本从 CODE_VERSION）、卡片、结论、视频清单 | 一般不改 |
+| `build_meta.py` | 汇总成 meta.json：封面（评测时间、推理强度从数据算）、版本（代码版本从 CODE_VERSION）、卡片、结论、视频清单（读 clips_plan.json） | 一般不改 |
+| `pick_clips.py` | 第 09 节“出错视频”：按失败模式选代表回合、算剪辑区间、从全长视频剪片（见下“评测视频怎么选、怎么剪”） | 改选片规则 |
 | `gen_report.py` | 五层测评报告 HTML | 改版式 |
 | `gen_pipeline_report.py` | 仿真链路测试报告 HTML；测试项通过与否、遗留问题按规则判定 | 改链路测试项 |
 | `report_style.py` | 两份报告共用样式 | 改样式 |
@@ -91,8 +93,25 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 
 再跑一次 `make_reports.sh`。没有 links.json 时两份报告按相对路径互链（`../pipeline/index.html`）。
 
+## 评测视频怎么选、怎么剪
+
+`tools/kosmo/a2a_report/pick_clips.py <数据目录>`（看门狗收尾时在 geniesim4 rootfs 容器里跑，要 ffmpeg；`--plan-only` 只出计划）：
+
+1. **分组**：失败模式 = 首个失败检查点的归因（`report_auto.STAGE`）+ 致命违规类型，如“没放稳 / 放错 + 东西掉在目标外”。
+   episodes.jsonl 有 `end_class` 时，`unfinished_*` 的回合不进失败组，按截断原因另成组（“未完成：额度用完被停”等）；没有这个字段也能跑。
+2. **每组挑 2 个**：先挑能剪出片段的（有全长视频、区间在录像那一段里），再按进度从高到低、有致命违规优先；有成功回合再挑 1 个（`<task>_success.mp4`）。
+3. **区间**（仿真秒）：判失败时刻 T = 首个致命违规的 t；没有就取首个失败检查点前一个检查点的达成时刻；再没有取回合末。区间 [T − 8, T + 3]，截在 [0, sim_s]。截到回合末的片段带视频结尾 2 s 定格的最终判定。
+4. **换成视频时间**：`<task>_full.json`（eval_video.py 写）的 `frames[i].t` 是视频第 i 帧（30 fps）的钩子仿真时间。
+   存档续跑拼起来的回合，全长视频只录了最后一段，钩子时间从 0 起：回合时间 = 钩子时间 + 最后一段的 `restore_at_s`；
+   区间全在前一段的不剪（写原因），跨过续跑点的只剪续跑点之后。视频末时间 + 偏移和 sim_s 对不上（不是同一批录像）也不剪。
+5. **输出**：`clips/<task>_fail.mp4`（原分辨率 1280 宽，crf 20，和原来的 _last11s 一样）；`clips/clips_plan.json` 记每个入选回合的失败模式、区间（仿真秒和视频秒）、理由、没剪成的原因。
+   报告第 09 节的标题写失败模式、区间和理由，说明里列出没剪成的回合。make_reports.sh 只把片段拷进报告，不拷全长视频。
+
+注意：第 3 条的判失败时刻是按检查点算的。没有致命违规、首个失败检查点前一个检查点很早就达成的回合（如开微波炉 touch 在 0.5 s），
+片段只有回合开头几秒，看不到后面一直拉不开门的过程；要看全过程用 `clips/<task>_full.mp4`。
+
 ## 已知限制
 
-- 视频统一剪回合最后 11 s；模版要求的“按失败模式挑代表回合、剪首个失败检查点前 8 s 到判失败后 3 s”还没实现。
+- 只有回合最后一段有录像（存档续跑前的段没录），选片时这类回合可能剪不出片段，报告里写明原因。
 - 子任务隔离模式、稳定 / 瞬时拆分、语言变体、真值开关、难度扫描需要额外回合，本流程不跑，报告里写“本轮未测”。
 - 早于 2026-11-25 的批次没有 run_config.json 和 CODE_VERSION，链路报告时间线只有看门狗事件。

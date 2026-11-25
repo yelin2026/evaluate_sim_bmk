@@ -10,7 +10,8 @@
 2. 暂停期间每 10 分钟试一次 claude -p；恢复后起新的调度：被打断的回合从存档续跑（BMK_RESTORE），再跑还没起的回合。
 3. 到 --reset 时刻（Claude Code 额度重置）还没暂停过：把并行数加到 --par-after（新起一个调度跑还没起的回合，正在跑的不动）。
 4. 所有回合都结束（或过了 --deadline 10 分钟）就收尾：在容器里跑 tools/kosmo/a2a_report_data.py 汇总所有 run
-   → /mnt/data/yelin/sim/report/<初始 run_id>，给每个回合剪最后 11 s 的评测视频 → clips/，
+   → /mnt/data/yelin/sim/report/<初始 run_id>，给每个有录像的回合出全长评测视频 clips/<task>_full.mp4，
+   再按报告模版选片剪片（a2a_report/pick_clips.py：每种失败模式 2 个代表回合，判失败前 8 s 到后 3 s → clips/<task>_fail.mp4、clips_plan.json），
    再跑 tools/kosmo/a2a_report/make_reports.sh 出五层测评报告和仿真链路测试报告 → report/<初始 run_id>/report/。
    只重出报告：--finalize-only [--no-video]。
 日志：/mnt/data/yelin/sim/out/watchdog_<初始 run_id>.log，状态 watchdog_<初始 run_id>.json。
@@ -32,7 +33,7 @@ ap.add_argument("--reset", default="", help="Claude Code 额度重置时刻；�
 ap.add_argument("--par-before", type=int, default=3)
 ap.add_argument("--par-after", type=int, default=6)
 ap.add_argument("--finalize-only", action="store_true", help="不监控，直接汇总、剪视频、出报告（重出报告用）")
-ap.add_argument("--no-video", action="store_true", help="收尾时不剪视频（沿用报告目录里已有的 clips/）")
+ap.add_argument("--no-video", action="store_true", help="收尾时不出视频、不剪片（沿用报告目录里已有的 clips/ 和 clips_plan.json）")
 ap.add_argument("--code", default="", help="看门狗起调度、汇总用的代码目录（缺省 runs/<初始 run>/code）；初始批跑之后脚本有更新时指向新同步的一份")
 a = ap.parse_args()
 
@@ -183,7 +184,7 @@ def finalize():
             f"--mount type=bind,src={SIM}/fonts,dst=/fonts,options=rbind:ro {ROOTFS}")
     r = sh(f"{base} wd_agg_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report_data.py {rr} {runs} < /dev/null", timeout=3600)
     log("汇总：" + (r.stdout.strip().splitlines() or [""])[-1][:600] + (" 错误：" + r.stderr[-300:] if r.returncode else ""))
-    # 每个回合（取最后一段）剪最后 11 s 的评测视频
+    # 每个有录像的回合（取最后一段）出全长评测视频（带判定面板）
     for task in ([] if a.no_video else ALL):
         eps = sorted(ep_dirs(task), key=lambda p: p.stat().st_mtime)
         if not eps:
@@ -207,9 +208,11 @@ def finalize():
         if not src.exists():
             log(f"{task}：评测视频没生成：{r.stderr[-200:]}")
             continue
-        sh(f"{base} wd_ff_{int(time.time())} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i {rr}/clips/{task}_full.mp4 "
-           f"-c:v libx264 -crf 20 -preset slow -pix_fmt yuv420p -movflags +faststart -an {rr}/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
-        log(f"{task}：剪好 clips/{task}_last11s.mp4")
+        log(f"{task}：全长评测视频 clips/{task}_full.mp4")
+    # 按报告模版选片、剪片：每种失败模式挑 2 个代表回合，剪判失败时刻前 8 s 到后 3 s → clips/<task>_fail.mp4 + clips_plan.json
+    if not a.no_video:
+        r = sh(f"{base} wd_pick_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report/pick_clips.py {rr} < /dev/null", timeout=1800)
+        log("选片剪片：" + ("；".join(r.stdout.strip().splitlines())[:1200] if r.returncode == 0 else "失败：" + r.stderr[-400:]))
     # 出报告：五层测评报告 + 仿真链路测试报告（纯标准库，宿主机 python 跑）
     r = sh(f"PATH=/usr/bin:$PATH bash {CODE}/tools/kosmo/a2a_report/make_reports.sh {rep} {rep}/report", timeout=600)
     log("出报告：" + (r.stdout.strip().replace(chr(10), "；") if r.returncode == 0 else "失败：" + r.stderr[-400:]))

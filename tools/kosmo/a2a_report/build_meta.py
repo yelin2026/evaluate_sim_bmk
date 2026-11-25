@@ -46,12 +46,38 @@ versions = dict(MS.VERSIONS)
 versions["评测代码"] = f"maxinsights_sim_self {RUN.get('code_version') or '（未记录版本）'}"
 versions["批次"] = "、".join(RUN.get("runs") or []) or "—"
 
-clips = []
-for e in V:
-    p = D / "clips" / f"{e['task']}_last11s.mp4"
-    if p.exists():
-        clips.append({"src": f"clips/{p.name}",
-                      "caption": f"{e['spec']} {TASK_ZH.get(e['spec'], '')} {e['layout']}：{END_ZH.get(end_class(e), end_class(e))}（{e.get('end_reason')}），进度 {100 * progress(e):.0f}%（回合最后 11 s）"})
+# 视频清单：读 pick_clips.py 出的 clips/clips_plan.json（按失败模式挑代表回合，剪判失败前 8 s 到后 3 s）
+clips, skipped = [], []
+PLAN = D / "clips" / "clips_plan.json"
+plan = json.load(open(PLAN)) if PLAN.exists() else None
+for it in (plan or {}).get("clips", []):
+    p = D / "clips" / (it.get("file") or "")
+    if it.get("file") and p.exists():
+        a0, a1 = it["interval_sim"]
+        clips.append({"src": f"clips/{p.name}", "mode": it["mode"], "reason": it["reason"],
+                      "caption": f"【{it['mode']}】{it['spec']} {it['name']}：{it.get('end_reason')}，进度 {100 * it['progress']:.0f}%；"
+                                 f"片段为回合 {a0:.1f}–{a1:.1f} s。{it['reason']}"})
+    else:
+        skipped.append(f"{it['name']}（{it['mode']}）：{it.get('skip_reason') or '片段文件不存在'}")
+if plan is None:          # 旧数据目录（没有 clips_plan.json）：沿用每回合最后 11 s
+    for e in V:
+        p = D / "clips" / f"{e['task']}_last11s.mp4"
+        if p.exists():
+            clips.append({"src": f"clips/{p.name}",
+                          "caption": f"{e['spec']} {TASK_ZH.get(e['spec'], '')} {e['layout']}：{END_ZH.get(end_class(e), end_class(e))}（{e.get('end_reason')}），进度 {100 * progress(e):.0f}%（回合最后 11 s）"})
+    clips_note = ("本数据目录没有 clips_plan.json（旧数据），每个有录像的回合剪最后 11 s。"
+                  "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。被硬停的回合段没有录像。")
+else:
+    groups = plan.get("groups") or []
+    clips_note = (f"按模版选片：失败回合按失败模式（首个失败检查点的归因 + 致命违规类型）分成 {len([g for g in groups if g['mode'] != '成功' and not g['mode'].startswith('未完成')])} 组，"
+                  "每组挑 2 个代表回合（先挑有录像的，再按进度从高到低），有成功回合再挑 1 个；"
+                  + (f"没做完就被截断的回合（结束类别 unfinished_*）不进失败组，按截断原因另分 {len([g for g in groups if g['mode'].startswith('未完成')])} 组，同样每组 2 个；"
+                     if plan.get("end_class_used") else "")
+                  + "每段剪“判失败时刻前 8 s 到后 3 s”（截在回合时长内）。判失败时刻：有致命违规取违规时刻，"
+                  "否则取首个失败检查点前一个检查点的达成时刻，再不行取回合末；截到回合末的片段带结尾 2 s 定格的最终判定。"
+                  "被额度暂停打断、从存档续跑的回合只有最后一段有录像。"
+                  "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。"
+                  + (f"没剪成的：{'；'.join(skipped)}。" if skipped else ""))
 
 _d, _f, _u = class_counts(V)
 meta = {
@@ -63,8 +89,7 @@ meta = {
     "t_max": {k: t_max(k, CODE) for k in specs},
     "cover": cover, "versions": versions, "five": five_cards(V, S), "conclusions": concl,
     "clips": clips, "gpu_hours": sum(e.get("wall_s") or 0 for e in V) / 3600,
-    "clips_note": "每个有录像的回合剪最后 11 s（模版要求按失败模式挑代表回合、剪首个失败检查点前 8 s 到判失败后 3 s，待实现）。"
-                  "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。被硬停的回合段没有录像。",
+    "clips_note": clips_note,
 }
 # 报告发布到别处（如 claude.ai 页面）后互链用的地址：数据目录里放 links.json {"pipeline_report_url": …, "five_layer_report_url": …}
 if (D / "links.json").exists():
