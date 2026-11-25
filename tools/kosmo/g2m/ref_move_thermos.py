@@ -47,7 +47,7 @@ ap.add_argument("--drive-yaw", type=float, default=45.0, help="走路段每段�
 ap.add_argument("--settle-n", type=int, default=3, help="搬运前 / 放下前原地停几次推理（每次 --hold-chunk 步 + 观测前等落稳），让壶不晃")
 ap.add_argument("--hold-base", type=int, default=1, help="非走路阶段按真值把底盘拉回计划站位")
 ap.add_argument("--upto", type=int, default=0, help="子测试用：只执行前 N 个路点（0 = 全部）")
-ap.add_argument("--soft-close", type=int, default=1, help="力控合爪：每次推理合 --soft-step，夹爪指面一碰到壶就停在当时指令再多合 --soft-extra"
+ap.add_argument("--soft-close", type=int, default=0, help="力控合爪：每次推理合 --soft-step，夹爪指面一碰到壶就停在当时指令再多合 --soft-extra"
                 "（全合 -0.91 时角度式 90d 指尖走圆弧，先碰把手盒外棱把它楔出去，2026-11-25 本地实测）")
 ap.add_argument("--soft-step", type=float, default=0.05)
 ap.add_argument("--soft-extra", type=float, default=0.08, help="碰到后多合多少（指令 - 实际 ≈ 挤压量；驱动刚度 100 → 约 8 的力，上限 15）")
@@ -138,6 +138,7 @@ def plan():
     down = np.array([gx, gy, gz + 0.008 + up]) + o2
     # 放下前两段按真值闭环（ref_server 的经验：壶捏着把手会在手里转，按壶身实际位置修正手的目标，按真实壶底高度下放）
     steps += [grip("closed", a.settle_n, chunk=a.hold_chunk),
+              mv(world(P["stand"], [carry[0], carry[1], carry[2] - 0.24]), Rp, step=a.carry_step, steps=20, flip_ok=False, chunk=a.hold_chunk),   # 先把手从搬运高度降下来
               mv(above, Rp, tol=0.012, step=0.03, steps=20, flip_ok=False, chunk=a.hold_chunk, place=(k, (gx, gy), gz + 0.04)),
               mv(down, Rp, tol=0.01, step=0.015, steps=20, flip_ok=False, chunk=a.hold_chunk, place=(k, (gx, gy), gz + 0.008)),
               grip("open", 3, chunk=a.hold_chunk),

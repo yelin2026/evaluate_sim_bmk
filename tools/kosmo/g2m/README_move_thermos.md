@@ -83,3 +83,9 @@
 
 工作站上（不提交的临时脚本在 /tmp/g2m_local_ref.sh、/tmp/g2m_subtest.sh，逻辑同 tools/kosmo/ref_bench.sh）：
 参考解加 `--upto N` 只执行前 N 个路点，`--carry-rel dx,dz` 改搬运位姿。输出在 out/g2m_thermos_local/<时间>_l<i>/。
+
+## 停在这里（2026-11-25 傍晚，用户决定 K02 改成搬橘子，见 docs/kosmo_tasks/K02_orange.md）
+
+最后状态：正夹（δ=19.1°，盒子中心在 gripper_r_center_link 前 3 cm）在 L4 上能捏住、抬起，带壶走 2.6 m 倾斜 4–7°、不滑；
+走到微波炉前被撞掉（壶在台面上方 6 cm、离微波炉前沿 3 mm）。下一步本来是竖直抬高 0.30 m 从微波炉 / 其余壶上方过去，
+放置段的离线核对还没改完（放置段需要接在抓取段的路点后面解，不能从收手姿态直接解到高处）。

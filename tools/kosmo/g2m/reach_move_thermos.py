@@ -38,6 +38,7 @@ TUCK_R = [-2.328, -1.447, 1.601, -2.299, 0.222, -0.801, -0.001]
 TUCK_L = [2.328, -1.647, -2.401, -2.299, -0.222, -0.801, 0.001]   # 左臂收到身体左外侧，给右手让出身前空间
 INIT = TUCK_L + TUCK_R
 Tab = wc.transform(dict(zip(names, BODY)))
+CARRY_DROP = 0.24       # 桌前先把手从搬运高度降多少（搬运位姿比抓取点高 0.30）
 GRASP_Z = 1.03          # 捏把手的高度（世界 z；把手直杆平面盒 0.992–1.064）
 HANDLE_LOCAL = (-0.073, -0.028)   # 把手直杆露出壶身那一段的中心（壶本体系 xy）
 GRIP_DELTA = 25.0                 # 手指方向相对本体 +x 的转角（度，正 = 从壶的右前方夹）
@@ -161,7 +162,8 @@ def check_place(stand, place_xy, top_z, off_w, Rg_b, carry_b):
     above = to_base(stand, [place_xy[0] + ow[0], place_xy[1] + ow[1], top_z + 0.05 + UP])
     down = to_base(stand, [place_xy[0] + ow[0], place_xy[1] + ow[1], top_z + 0.008 + UP])
     back = down - Rg_b.apply([0, 0, 0.10]) + [0, 0, 0.03]
-    return path_ok([np.asarray(carry_b, float), above, down, back], Rg_b)
+    low = np.asarray(carry_b, float) - [0, 0, CARRY_DROP]           # 先在桌前把手降下来（同参考解）
+    return path_ok([np.asarray(carry_b, float), low, above, down, back], Rg_b)
 
 
 def table_frame(table_poly, approach_yaw):
