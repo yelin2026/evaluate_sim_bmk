@@ -136,11 +136,21 @@ def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldSta
         contract = copy.copy(contract)          # 不改调用方的契约对象
         contract.control_hz = float(control_hz)
     j = CompositeJudge(spec, bindings, contract)
+    seen: List[WorldState] = []
     for s in states:
+        seen.append(s)
         if j.step(s):
             break
     rec = j.result()
     ctx = j.ctx
+    # 下面的扣分标签（ever …）和连续指标是回合结束后回看历史算的。判定器的 ctx.history 有长度上限
+    # （deque maxlen 4000 = 20 Hz 下 200 s），K03 的 300 s 回合前面一段会被挤掉：车早早被推动 / 撞柜台，
+    # 回看时就看不到了（BMK7 运行 20261125_163841：车 0.64 m/s，cart_max_speed_mps 却是 0）。
+    # 所以这里换成整段录像再回看，并清掉 ever / always 的增量缓存（判定器在 result() 里可能已经按截断的历史求过）。
+    if ctx.history and len(seen) > len(ctx.history):
+        from collections import deque
+        ctx.history = deque(seen)
+        ctx._scan_cache.clear()
     penalties: List[str] = []
     if ctx.history and ctx.settled:
         for name, tag in (spec.get("failure_tags") or {}).items():

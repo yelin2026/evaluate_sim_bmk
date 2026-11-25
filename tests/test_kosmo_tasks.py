@@ -523,6 +523,14 @@ def test_k03_cart_rammed_into_counter():
     assert "cart_hit_counter" not in r["penalties"] and r["partial"]["cart_at_counter"]
 
 
+def test_k03_long_episode_keeps_early_events():
+    """回合比判定器的历史上限（4000 帧 = 20 Hz 下 200 s）长时，开头撞柜台、车的速度仍要算进扣分和指标
+    （BMK7 运行 20261125_163841：300 s 回合，车在前 22 s 被推动，cart_max_speed_mps 曾是 0）。"""
+    r = score("K03", CART_BIND, k03_states(ram=True, n_in=0, duration=260.0))        # 20 Hz：5200 帧
+    assert len(r["judge"]["checkpoints"]) == 11 and r["end_t"] == pytest.approx(260.0, abs=0.1)
+    assert "cart_hit_counter" in r["penalties"] and r["metrics"]["cart_max_speed_mps"] > 0.3
+
+
 def test_k03_not_at_counter():
     r = score("K03", CART_BIND, k03_states(n_in=0, cart_end=(-4.15, 2.0, 0.413), duration=12.0))
     assert "cart_not_at_counter" in r["penalties"] and not r["partial"]["cart_at_counter"]
