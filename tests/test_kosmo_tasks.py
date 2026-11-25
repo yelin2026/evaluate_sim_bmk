@@ -2,7 +2,7 @@
 （bmk/kosmo_layout.py）、成绩汇总（bmk/kosmo_metrics.py）的测试。不需要 GPU。
 
 - layout：kosmo/layouts.py 的 15 个 layout（与任务 USD 里的 layout_json 同源）逐个生成绑定，核对目标点在目标台面上等。
-- 合成轨迹：按 L0 的真实坐标造状态（保温壶、购物车 entity 的朝向与资产一致），每张卡一条成功、若干条失败 / 扣分。
+- 合成轨迹：按 L0 的真实坐标造状态（橘子、购物车 entity 的朝向与资产一致），每张卡一条成功、若干条失败 / 扣分。
 - 录像：tests/data/kosmo/ 两段 G1 运行器录的真实回合（2026-11-24，ART.HINGE.OPEN 绑定 Microwave，旧站位 0.70 m）：
   空跑（门 0.3°）、自检（直接把门转到 85°）。只保留了用得到的字段和 6 个物体。
 """
@@ -71,18 +71,28 @@ def test_layout_microwave(i):
 
 
 @pytest.mark.parametrize("i", range(5))
-def test_layout_thermos(i):
-    L = layout("move_thermos_to_table", i)
+def test_layout_orange(i):
+    L = layout("move_orange_to_table", i)
     b = bindings_for(L)
     g = b["geo"]
-    assert b["thermos"] == L["thermos"] and b["goal_table"] == L["table"] == g["goal_table"]
+    assert b["orange"] == "Orange" and b["goal_table"] == L["table"] == g["goal_table"]
     assert point_in_polygon(*L["goal_xy"], g["goal_polygon"])               # layout 的目标点在目标台面多边形内
     assert polygon_dist(*L["goal_xy"], g["goal_polygon"]) == 0
     assert g["goal_top_z"] == pytest.approx(surfaces()[L["table"]]["top_z"], abs=0.005)
-    # 出发台面（水吧台）也在家具里；起点不在目标桌上
+    # 出发台面（水吧台）也在家具里；起点在水吧台上、不在目标桌上
     assert len(g["furniture"]) == 2
-    tx, ty = L["thermos_xy"] or __import__("kosmo.layouts", fromlist=["KETTLES"]).KETTLES[L["thermos"]]
-    assert not point_in_polygon(tx, ty, g["goal_polygon"]) and point_in_polygon(tx, ty, g["furniture"][1])
+    ox, oy = L["orange_xy"]
+    assert surface_at(ox, oy) == "wall_counter"
+    assert not point_in_polygon(ox, oy, g["goal_polygon"]) and point_in_polygon(ox, oy, g["furniture"][1])
+
+
+def test_orange_in_contracts():
+    """两个契约都有 orange 类别、实例 Orange（资产根就是刚体，prim 指根），K02 能编译绑定。"""
+    from bmk.composite import CompositeJudge
+    for c in ("kosmo_g1", "placeholder_geniesim"):
+        ct = AssetContract.load(ROOT / f"contracts/{c}.yaml")
+        assert ct.instances["Orange"].prim.endswith("/Objects/Orange")
+        CompositeJudge(spec("K02"), OR_BIND, ct)
 
 
 @pytest.mark.parametrize("i", range(5))
@@ -101,7 +111,7 @@ def test_layout_cart(i):
 
 
 def test_read_layout_from_usda(tmp_path):
-    L = layout("move_thermos_to_table", 2)
+    L = layout("move_orange_to_table", 2)
     L["note"] = "it's 后排"                          # 单引号要按 USD 字符串转义
     text = json.dumps(L, ensure_ascii=False).replace("'", "\\'")
     p = tmp_path / "L2_s7.usda"
@@ -114,12 +124,12 @@ def test_read_layout_from_usda(tmp_path):
 
 
 def test_randomized_variant_layout():
-    """BMK3 的随机变体：目标点、壶的位置换成采样值，卡不用改。"""
-    L = layout("move_thermos_to_table", 0)
-    L.update({"table": "T09", "goal_xy": [-8.30, -7.40], "goal_z": 0.7385, "thermos_xy": [-3.70, -1.00]})
+    """BMK3 的随机变体：目标点、橘子的位置换成采样值，卡不用改。"""
+    L = layout("move_orange_to_table", 0)
+    L.update({"table": "T09", "goal_xy": [-8.30, -7.40], "goal_z": 0.7385, "orange_xy": [-3.70, -1.00]})
     g = bindings_for(L)["geo"]
     assert g["goal_table"] == "T09" and point_in_polygon(-8.30, -7.40, g["goal_polygon"])
-    assert surface_at(-3.70, -1.00) == "wall_counter"
+    assert surface_at(-3.70, -1.00) == "wall_counter" and point_in_polygon(-3.70, -1.00, g["furniture"][1])
     M = layout("open_microwave", 3)
     M["microwave"].update({"xy": [-8.30, 2.60], "yaw": 70.0})
     gm = bindings_for(M)["geo"]
@@ -241,30 +251,32 @@ def test_k01_recorded_selftest():
     assert r["penalties"] == [] and 1.5 < r["metrics"]["mw_disp_cm"] < 5.0
 
 
-# ---------------- K02 移保温壶 ----------------
-TH_L0 = layout("move_thermos_to_table", 0)
-TH_BIND = bindings_for(TH_L0)
-TH_HALF = (0.095, 0.086, 0.146)
+# ---------------- K02 把橘子拿到卡座桌（0.2.0） ----------------
+OR_L0 = layout("move_orange_to_table", 0)
+OR_BIND = bindings_for(OR_L0)
+OR_HALF = (0.037, 0.037, 0.032)
 COUNTER_TOP = 0.836
 
 
-def k02_states(goal_xy=tuple(TH_L0["goal_xy"]), top=TH_L0["goal_z"], drop_at=None, release=True, tip=False,
-               never_grab=False, bump_neighbor=False, base_into_counter=False, duration=30.0,
-               thermos="KettleFrontLeft", start=None):
+def k02_states(goal_xy=tuple(OR_L0["goal_xy"]), top=OR_L0["goal_z"], drop_at=None, release=True, roll=False,
+               roll_off=None, never_grab=False, bump_neighbor=False, base_into_counter=False, duration=30.0,
+               start=tuple(OR_L0["orange_xy"])):
+    """抓起（3 s）→ 抬 12 cm → 搬到目标桌上方 → 放下（22 s）→ 22.5 s 松手。
+    roll：放下后原地滚了 90°（橘子没有朝向，仍算放好）；roll_off=(t, xyz)：t 时刻滚出台面到 xyz。"""
     from kosmo.layouts import KETTLES
-    sx, sy = start or KETTLES[thermos]
-    th_start = (sx, sy, COUNTER_TOP + TH_HALF[2])
-    neighbor = next(k for k in ("KettleFrontRight", "KettleRearLeft") if k != thermos)
-    above = (goal_xy[0], goal_xy[1], top + TH_HALF[2] + 0.15)
-    rest = (goal_xy[0], goal_xy[1], top + TH_HALF[2])
+    sx, sy = start
+    o_start = (sx, sy, COUNTER_TOP + OR_HALF[2])
+    neighbor = "KettleFrontLeft"                                    # 橘子身后那只壶（L0）
+    above = (goal_xy[0], goal_xy[1], top + OR_HALF[2] + 0.15)
+    rest = (goal_xy[0], goal_xy[1], top + OR_HALF[2])
 
     def pose(t):
         if never_grab or t < 3.0:
-            return th_start, False
+            return o_start, False
         if t < 4.0:
-            return lerp(th_start, (th_start[0], th_start[1], th_start[2] + 0.12), t - 3.0), True
+            return lerp(o_start, (o_start[0], o_start[1], o_start[2] + 0.12), t - 3.0), True
         if t < 20.0:
-            return lerp((th_start[0], th_start[1], th_start[2] + 0.12), above, (t - 4.0) / 16.0), True
+            return lerp((o_start[0], o_start[1], o_start[2] + 0.12), above, (t - 4.0) / 16.0), True
         if t < 22.0:
             return lerp(above, rest, (t - 20.0) / 2.0), True
         return rest, not release or t < 22.5
@@ -272,19 +284,18 @@ def k02_states(goal_xy=tuple(TH_L0["goal_xy"]), top=TH_L0["goal_z"], drop_at=Non
     def f(t):
         p, held = pose(t)
         q = (1.0, 0.0, 0.0, 0.0)
-        half = TH_HALF
         if drop_at is not None and t >= drop_at:
             p0, _ = pose(drop_at)
-            p, held = (p0[0], p0[1], TH_HALF[0]), False             # 掉到地上、躺倒
-            q, half = (S2, S2, 0.0, 0.0), (0.095, 0.146, 0.086)
-        if tip and t >= 22.5:
-            q, half = (S2, S2, 0.0, 0.0), (0.095, 0.146, 0.086)
-            p = (p[0], p[1], top + 0.086)
-        nb = (*KETTLES[neighbor], COUNTER_TOP + TH_HALF[2])
+            p, held = (p0[0], p0[1], OR_HALF[2]), False             # 掉到地上
+        if roll and t >= 22.5:
+            q = (S2, S2, 0.0, 0.0)                                   # 原地滚了 90°
+        if roll_off is not None and t >= roll_off[0]:
+            p = roll_off[1]
+        nb = (*KETTLES[neighbor], COUNTER_TOP + 0.146)
         if bump_neighbor and t >= 3.5:
             nb = (nb[0], nb[1] - 0.04, nb[2])
-        objs = {thermos: box_obj(p, half, q), neighbor: box_obj(nb, TH_HALF)}
-        g = {"left": GripperState(False), "right": GripperState(held, {thermos} if held else set())}
+        objs = {"Orange": box_obj(p, OR_HALF, q), neighbor: box_obj(nb, (0.095, 0.086, 0.146))}
+        g = {"left": GripperState(False), "right": GripperState(held, {"Orange"} if held else set())}
         u = max(0.0, min(1.0, (t - 4.0) / 16.0))
         bx, by = lerp((-4.15, sy), (goal_xy[0], goal_xy[1] + 0.75), u)
         if base_into_counter and 2.0 <= t < 3.0:
@@ -294,59 +305,79 @@ def k02_states(goal_xy=tuple(TH_L0["goal_xy"]), top=TH_L0["goal_z"], drop_at=Non
 
 
 def test_k02_success():
-    r = score("K02", TH_BIND, k02_states())
+    r = score("K02", OR_BIND, k02_states())
     assert r["success"] and r["progress"] == 1.0 and r["penalties"] == []
     p = r["partial"]
     assert p["grasp"] and p["lifted"] and p["carried"] and p["placed"] and p["max_lift_cm"] >= 10
     m = r["metrics"]
-    assert m["goal_dist_m"] == 0 and m["final_tilt_deg"] < 1 and abs(m["bottom_gap_cm"]) < 0.5
+    assert m["goal_dist_m"] == 0 and abs(m["bottom_gap_cm"]) < 0.5 and m["carry_cm"] > 300
+    assert m["final_tilt_deg"] is None                                # 橘子没有朝向，不出倾斜指标
+
+
+def test_k02_no_tilt_condition():
+    """橘子放下后原地滚了 90°：没有朝向，照样成功（0.1.0 的保温壶这里会判 thermos_tipped）。"""
+    r = score("K02", OR_BIND, k02_states(roll=True))
+    assert r["success"] and r["penalties"] == []
 
 
 def test_k02_still_holding():
-    r = score("K02", TH_BIND, k02_states(release=False))
+    r = score("K02", OR_BIND, k02_states(release=False))
     assert not r["success"] and r["progress"] == 0.75 and "still_holding" in r["penalties"]
-
-
-def test_k02_tipped_on_table():
-    r = score("K02", TH_BIND, k02_states(tip=True))
-    assert not r["success"] and "thermos_tipped" in r["penalties"]
-    assert r["metrics"]["final_tilt_deg"] == pytest.approx(90, abs=1)
 
 
 def test_k02_wrong_table():
     """放到了 T10（另一张卡座桌）上：不是目标桌 T11。"""
-    r = score("K02", TH_BIND, k02_states(goal_xy=(-6.40, -7.10), top=0.733))
-    assert not r["success"] and "wrong_place" in r["penalties"]
+    r = score("K02", OR_BIND, k02_states(goal_xy=(-6.40, -7.10), top=0.733))
+    assert not r["success"] and "wrong_place" in r["penalties"] and "orange_rolled_off" not in r["penalties"]
     assert r["partial"]["lifted"] and not r["partial"]["placed"]
 
 
 def test_k02_dropped_on_floor():
-    r = score("K02", TH_BIND, k02_states(drop_at=10.0))
+    r = score("K02", OR_BIND, k02_states(drop_at=10.0))
     assert not r["success"] and r["end_reason"] == "violation:drop_outside"
-    assert {"thermos_on_floor", "violation:drop_outside"} <= set(r["penalties"])
+    assert {"orange_on_floor", "violation:drop_outside"} <= set(r["penalties"])
+    assert "orange_rolled_off" not in r["penalties"]
     assert r["partial"]["lifted"] and not r["partial"]["carried"]
 
 
+def test_k02_rolled_off_to_floor():
+    """placed 已达成（23.5 s）、成功前（24.5 s）滚下桌落地：drop_outside 当帧结束回合，仍记 orange_rolled_off。
+    这时 placed 的持续检查还在 1 s 宽限内，step_lost 不成立——所以卡里用 step_done。"""
+    gx, gy = OR_L0["goal_xy"]
+    r = score("K02", OR_BIND, k02_states(roll_off=(24.0, (gx + 1.0, gy, OR_HALF[2]))))
+    assert not r["success"] and r["end_reason"] == "violation:drop_outside"
+    assert {"orange_rolled_off", "orange_on_floor"} <= set(r["penalties"])
+    assert r["partial"]["placed"] and r["judge"]["checkpoints"][-1]["lost"] == 0
+
+
+def test_k02_rolled_off_onto_seat():
+    """滚出台面落到卡座座椅（离地 0.45 m）上：没落地、不致命，到时限失败，记 orange_rolled_off。"""
+    gx, gy = OR_L0["goal_xy"]
+    r = score("K02", OR_BIND, k02_states(roll_off=(24.0, (gx, gy + 0.9, 0.45 + OR_HALF[2])), duration=40.0))
+    assert not r["success"] and "orange_rolled_off" in r["penalties"] and "orange_on_floor" not in r["penalties"]
+    assert r["partial"]["placed"] and r["progress"] == 1.0
+
+
 def test_k02_never_grasped():
-    r = score("K02", TH_BIND, k02_states(never_grab=True, duration=8.0))
+    r = score("K02", OR_BIND, k02_states(never_grab=True, duration=8.0))
     assert r["progress"] == 0.0 and "never_grasped" in r["penalties"]
 
 
 def test_k02_penalties_on_success():
-    """成功了也要记扣分：碰动旁边的壶 4 cm、骨盆撞进水吧台投影。"""
-    r = score("K02", TH_BIND, k02_states(bump_neighbor=True, base_into_counter=True))
+    """成功了也要记扣分：碰动橘子身后的壶 4 cm、骨盆撞进水吧台投影。"""
+    r = score("K02", OR_BIND, k02_states(bump_neighbor=True, base_into_counter=True))
     assert r["success"]
     assert {"others_disturbed", "robot_hit_furniture"} <= set(r["penalties"]) and r["push_events"] == 1
 
 
 def test_k02_all_layouts_success():
-    """同一张卡，5 个 layout 各造一条把壶放到各自目标桌的轨迹，都判成功；放到 L0 的目标桌上则都失败（L0 自己除外）。"""
+    """同一张卡，5 个 layout 各造一条把橘子放到各自目标桌的轨迹，都判成功；放到 L0 的目标桌上则都失败（L0 自己除外）。"""
     for i in range(5):
-        L = layout("move_thermos_to_table", i)
+        L = layout("move_orange_to_table", i)
         b = bindings_for(L)
-        kw = dict(thermos=L["thermos"], start=L["thermos_xy"])
+        kw = dict(start=tuple(L["orange_xy"]))
         assert score("K02", b, k02_states(goal_xy=tuple(L["goal_xy"]), top=L["goal_z"], **kw))["success"], L["name"]
-        wrong = score("K02", b, k02_states(goal_xy=tuple(TH_L0["goal_xy"]), top=TH_L0["goal_z"], **kw))
+        wrong = score("K02", b, k02_states(goal_xy=tuple(OR_L0["goal_xy"]), top=OR_L0["goal_z"], **kw))
         assert wrong["success"] == (L["table"] == "T11"), L["name"]
 
 

@@ -43,6 +43,13 @@ categories:
       - {id: KettleFrontRight, name_zh: 保温壶（前右）, prim: /World/Objects/KettleFrontRight, parts: {up: {normal: [0, 0, 1]}}}
       - {id: KettleRearLeft, name_zh: 保温壶（后左）, prim: /World/Objects/KettleRearLeft, parts: {up: {normal: [0, 0, 1]}}}
       - {id: KettleRearRight, name_zh: 保温壶（后右）, prim: /World/Objects/KettleRearRight, parts: {up: {normal: [0, 0, 1]}}}
+  # ---- K02 0.2.0 move_orange_to_table（BMK4 追加，2026-11-25；保温壶类别留给旧场景）----
+  # 橘子 assets/fruit/orange/orange.usd（fruit_261124.zip）挂在 /World/Objects/Orange，资产根 /orange 就是刚体，
+  # 所以 prim 直接指根（不像饮料 / 购物车要指 entity）。7.4 × 7.4 × 6.4 cm，0.174 kg，原点在中心。没有朝向，不标 up。
+  orange:
+    force_source: "待数据：没找到橘子耐压的公开数值；未设上限时不判挤坏"
+    instances:
+      - {id: Orange, name_zh: 橘子, prim: /World/Objects/Orange}
   counter:
     instances:
       # Wall counter / water bar (background collider WallCounterSurface, top 0.829-0.846 m).

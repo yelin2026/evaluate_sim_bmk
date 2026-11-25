@@ -1,7 +1,7 @@
 """Kosmo 任务卡 K01–K03 的一回合成绩：成功、部分得分（子任务）、扣分标签、连续指标。
 
 CompositeJudge 的判定记录只在失败时写 failure_tags，也没有连续指标；BMK 报告要的是“不论成败都扣分”和
-“门开到几度、壶离目标桌多远、车里几瓶”。这里在同一个判定器跑完之后补上，判定本身不改：
+“门开到几度、橘子离目标桌多远、车里几瓶”。这里在同一个判定器跑完之后补上，判定本身不改：
 
   report = score_episode("K03", bindings, states, contract)
   report = {"task", "layout", "success", "progress", "end_reason", "end_t",
@@ -76,20 +76,23 @@ def _k01(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
 
 
 def _k02(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
+    """K02 0.2.0（e96b569）起物体是橘子（参数 orange，没有朝向，final_tilt_deg 为 None）；0.1.0 的旧回合是保温壶
+    （参数 thermos）。bottom_gap_cm = 物体底面 − 目标桌台面（放好时约 0）。"""
     tr = j.trackers
-    # K02 0.2.0（e96b569）起物体是橘子（参数 orange，没有朝向）；0.1.0 的旧回合是保温壶（参数 thermos）
-    th = "$orange" if "orange" in (ctx.bindings or {}) else "$thermos"
+    ob = "$orange" if "orange" in (ctx.bindings or {}) else "$thermos"
     t0 = ctx.initial.t if ctx.initial else None
     partial = {k: tr[k].first_t is not None for k in ("grasp", "lifted", "carried", "placed")}
-    partial["max_lift_cm"] = _over_history(ctx, {"lift_cm": {"obj": th}}, max, t0)
-    o = ctx.now.objects.get(ctx.obj(th))
+    partial["max_lift_cm"] = _over_history(ctx, {"lift_cm": {"obj": ob}}, max, t0)
+    o = ctx.now.objects.get(ctx.obj(ob))
     gap = None
     top = ctx.bindings.get("geo", {}).get("goal_top_z") if isinstance(ctx.bindings.get("geo"), dict) else None
     if o is not None and top is not None:
         gap = (o.aabb.lo[2] - float(top)) * 100
-    metrics = {"goal_dist_m": _r(_val(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}), 3),
-               "min_goal_dist_m": _over_history(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}, min, t0),
-               "final_tilt_deg": _r(_val(ctx, {"up_tilt_deg": {"obj": th}}), 1) if th == "$thermos" else None,
+    poly = {"polygon_dist_m": {"obj": ob, "polygon": "$geo.goal_polygon"}}
+    metrics = {"goal_dist_m": _r(_val(ctx, poly), 3),
+               "min_goal_dist_m": _over_history(ctx, poly, min, t0),
+               "carry_cm": _r(_val(ctx, {"start_disp_cm": {"obj": ob}}), 1),
+               "final_tilt_deg": _r(_val(ctx, {"up_tilt_deg": {"obj": ob}}), 1) if ob == "$thermos" else None,
                "bottom_gap_cm": _r(gap, 2)}
     return {"partial": partial, "metrics": metrics}
 

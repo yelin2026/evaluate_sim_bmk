@@ -217,6 +217,13 @@ categories:
       - {id: KettleFrontRight, name_zh: 保温壶（前右）, prim: /World/Objects/KettleFrontRight, parts: {up: {normal: [0, 0, 1]}}}
       - {id: KettleRearLeft, name_zh: 保温壶（后左）, prim: /World/Objects/KettleRearLeft, parts: {up: {normal: [0, 0, 1]}}}
       - {id: KettleRearRight, name_zh: 保温壶（后右）, prim: /World/Objects/KettleRearRight, parts: {up: {normal: [0, 0, 1]}}}
+  orange:
+    force_source: "待数据：没找到橘子耐压的公开数值；未设上限时不判挤坏"
+    instances:
+      # K02 0.2.0（2026-11-25）：kosmo 水吧台上的橘子（assets/fruit/orange/orange.usd，资产根就是刚体，7.4 × 7.4 × 6.4 cm，
+      # 0.174 kg）。G2 移动版把橘子作为前景物体放进场景，挂在 /Workspace/Objects/Orange（与上面的饮料一样；
+      # 钩子按名字跟踪）。没有朝向，不标 up。
+      - {id: Orange, name_zh: 橘子, prim: /Workspace/Objects/Orange, attrs: {name: 橘子}}
   counter:
     instances:
       # kosmo 家电店岛台侧翼（背景碰撞体 /World/Aligned/Collision/IslandWingSurface，顶面 1.092 m），

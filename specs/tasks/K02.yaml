@@ -13,7 +13,8 @@ capabilities: [DEX, MOB, SPA, PLN]
 ops: {items: 1, kind: 搬运}
 params:
   orange: {type: object_ref, category: [orange]}
-  goal_table: {type: text}    # 目标桌编号 T07–T11（指令里的 {goal_table}）
+  goal_table: {type: enum, values: [T07, T08, T09, T10, T11]}   # 目标桌编号（指令里的 {goal_table}）；用枚举不用 text：
+                                # bmk.cli compile 只给 object_ref / enum 参数填指令模板，text 会 KeyError
   geo: {type: text}           # layout 几何（dict），见 bmk/kosmo_layout.py
 related: [$orange]
 init: []
@@ -69,9 +70,11 @@ failure_tags:
         - not: {near_polygon: {obj: $orange, polygon: $geo.goal_polygon, dist_m: 0.0}}
   orange_rolled_off:
     desc: 放上目标桌后（placed 已达成）又滚出了台面
+    # 用 step_done 不用 step_lost：step_lost 要等持续检查的宽限（keep_grace_s 1 s）过完才记丢失，而橘子从桌边
+    # 滚下落地时 drop_outside 当帧就判失败结束回合，step_lost 来不及成立（tests/test_kosmo_tasks.py 有用例）
     when:
       all:
-        - step_lost: {id: placed}
+        - step_done: {id: placed}
         - released: {obj: $orange}
         - not: {on_polygon: {obj: $orange, polygon: $geo.goal_polygon, top_z: $geo.goal_top_z, gap_cm: 2.0}}
   still_holding:
