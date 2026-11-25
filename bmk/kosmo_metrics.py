@@ -77,7 +77,8 @@ def _k01(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
 
 def _k02(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
     tr = j.trackers
-    th = "$thermos"
+    # K02 0.2.0（e96b569）起物体是橘子（参数 orange，没有朝向）；0.1.0 的旧回合是保温壶（参数 thermos）
+    th = "$orange" if "orange" in (ctx.bindings or {}) else "$thermos"
     t0 = ctx.initial.t if ctx.initial else None
     partial = {k: tr[k].first_t is not None for k in ("grasp", "lifted", "carried", "placed")}
     partial["max_lift_cm"] = _over_history(ctx, {"lift_cm": {"obj": th}}, max, t0)
@@ -88,7 +89,7 @@ def _k02(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
         gap = (o.aabb.lo[2] - float(top)) * 100
     metrics = {"goal_dist_m": _r(_val(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}), 3),
                "min_goal_dist_m": _over_history(ctx, {"polygon_dist_m": {"obj": th, "polygon": "$geo.goal_polygon"}}, min, t0),
-               "final_tilt_deg": _r(_val(ctx, {"up_tilt_deg": {"obj": th}}), 1),
+               "final_tilt_deg": _r(_val(ctx, {"up_tilt_deg": {"obj": th}}), 1) if th == "$thermos" else None,
                "bottom_gap_cm": _r(gap, 2)}
     return {"partial": partial, "metrics": metrics}
 

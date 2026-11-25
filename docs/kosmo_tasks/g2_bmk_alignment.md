@@ -22,6 +22,8 @@ G2 流程：`tools/kosmo/build_g2_layouts.py`（固定底盘，`685ed05`），�
 | 起点 | 水吧台台面，原来被抓的那只壶的前方，离台边约 0.25 m（壶不动），按各平台的可达性定 | G2 按自己的可达性定，写进 g2m 布局 | 原 g2m-thermos 会话 |
 | 目标桌 | 沿用原 K02 各布局的目标桌（G1：L0 T11 … L4 T08；G2 移动版沿用 g2m 已定的目标桌） | 沿用 | — |
 | 检查点 | grasp → lifted（≥ 5 cm）→ carried（抓着、离起点 ≥ 25 cm、到目标桌 0.5 m 内）→ placed（在台面多边形内，底面在台面 ±2 cm，已松手，连续 1 s）；进度分 = 达成数 / 4 | 钩子：等新卡提交后核对谓词。原 K02 用到的谓词钩子都支持；新卡只要不引入新谓词就不用改钩子 | 本会话（新卡提交后核对） |
+| 新卡核对（`e96b569`，K02 0.2.0） | 新卡比旧卡只多了两个失败标签名（orange_on_floor、orange_rolled_off），没有新谓词 | **钩子不用改**。**`bmk/kosmo_metrics.py` 已改**：K02 的分项进度和指标原来写死参数 `$thermos`，新卡的参数是 `orange`，这样会算不出来；现在按绑定选参数，橘子不算倾斜。用开微波炉回合的 states 把 KettleFrontLeft 改名成 Orange，按新卡重判：4 个检查点、目标距离、底面间隙、never_grasped 都正常算出 | 本会话（已改） |
+| 契约里的橘子 | 卡里写 `orange: {category: [orange]}`，场景路径 `/World/Objects/Orange` | **两份契约（`kosmo_g1.yaml`、`placeholder_geniesim.yaml`）都还没有 `orange` 类别和 `Orange` 条目**，绑定会失败，在线和离线判定都跑不了 | **另一窗口**：在契约里加 orange 类别（Orange，prim `/World/Objects/Orange`；资产根就是刚体，不用加 `/entity`）。G2 如果把橘子放前景，prim 要写 `/Workspace/Objects/Orange` |
 | 成功 | placed 连续 2 s（t_hold）；去掉倾斜条件（橘子没有朝向） | — | 另一窗口 |
 | t_max | 仍是 180 s（未校准） | — | 另一窗口 |
 | 违规 | knock_over（壶等其他物体倒了 / 掉了，致命）、push > 2 cm（只计数）、drop_outside（橘子掉地上，致命）、fallen | — | 另一窗口 |
