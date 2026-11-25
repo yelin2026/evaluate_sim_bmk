@@ -215,6 +215,26 @@ def test_k01_touch_counts_for_progress_only():
     assert {"never_touched", "insufficient_opening"} <= set(r2["penalties"])
 
 
+def test_k01_early_event_in_long_episode():
+    """回合比 history 上限（4000 帧 = 200 s）长：开局 1.5 s 内骨盆压进台面投影，之后 260 s 门一直没开。
+    判定器自己写的 failure_tags（钩子的 result.json）也要有 robot_hit_furniture：ever 每帧增量求值，不从被截断的
+    history 开头回看（BMK4 报告：G1 K03 前 22 s 撞柜台，在线结果漏判）。"""
+    import copy
+    from bmk.composite import make_judge
+    sp = copy.deepcopy(spec("K01"))
+    sp["t_max"] = 400
+    inside = (-3.5, -1.0)                                         # 水吧台面投影里
+    states = k01_states(peak=0.0, touch=False, base=inside, walk_to=tuple(MW_L0["robot_xy"]), duration=260.0)
+    assert len(states) > 4000
+    j = make_judge(sp, {**MW_BIND, "difficulty": {}}, CONTRACT)
+    for st in states:
+        if j.step(st):
+            break
+    r = j.result()
+    assert not r["success"] and len(j.ctx.history) == 4000 and j.ctx.history[0].t > 1.5
+    assert "robot_hit_furniture" in r["failure_tags"] and "never_touched" in r["failure_tags"]
+
+
 def test_k01_insufficient_opening():
     r = score("K01", MW_BIND, k01_states(peak=50.0))
     assert not r["success"] and r["progress"] == 0.75

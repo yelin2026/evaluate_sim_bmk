@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Optional
 from .contract import AssetContract
 from .judge import AtomJudge
 from .monitors import build_monitors
-from .predicates import EvalContext, ExprError, check_expr, eval_expr
+from .predicates import EvalContext, ExprError, check_expr, eval_expr, warm_scans
 from .spec import ROOT, SpecError, load_spec, load_yaml
 
 SAFETY_EVENTS = {"fallen", "collision_human", "human_contact_force", "finger_contact", "damage"}
@@ -428,6 +428,7 @@ class CompositeJudge:
                     return self._finish(False, f"violation:{ev['type']}")
 
         self._update_steps(t)
+        self._warm_tags()
 
         # 目标谓词：J1 + 去抖 + J2 + J3
         self.ctx.hold_anchor_t = self.goal_seg
@@ -456,6 +457,19 @@ class CompositeJudge:
         if el > self.t_max + self.t_hold + 1e-9:
             return self._finish(False, "timeout")
         return False
+
+    def _warm_tags(self) -> None:
+        """失败标签（本卡的，以及原子检查点的原子卡的）里的 ever / always 每帧增量求值，结束时不依赖被截断的 history。"""
+        for tag in (self.spec.get("failure_tags") or {}).values():
+            warm_scans(tag["when"], self.ctx)
+        for st in self.steps:
+            if st["kind"] != "atom":
+                continue
+            tr = self.trackers[st["id"]]
+            for aid in st["atoms"]:
+                for tag in atom_spec(aid)["failure_tags"].values():
+                    if "when" in tag:
+                        warm_scans(tag["when"], tr.ctx)
 
     def elapsed(self, s) -> float:
         if self.control_hz and getattr(s, "step", None) is not None:

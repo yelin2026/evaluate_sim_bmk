@@ -29,7 +29,8 @@ SETTLE_MAX_S = 1.5      # 最多等这么久；2026-11-23 stock_and_straighten_s
 class EvalContext:
     bindings: Dict[str, Any]             # {"obj": "bottle_id", "hand": "right", "difficulty": {...}}
     contract: AssetContract
-    history: Deque[WorldState] = field(default_factory=lambda: deque(maxlen=4000))  # 20 Hz 下 200 s
+    # 20 Hz 下 200 s。比这长的回合里，失败标签的 ever / always 靠判定器每帧 warm_scans 增量求值，不受截断影响
+    history: Deque[WorldState] = field(default_factory=lambda: deque(maxlen=4000))
     initial: Optional[WorldState] = None
     events: List[dict] = field(default_factory=list)   # 监控产生的事件（判定器写入）
     hold_anchor_t: Optional[float] = None              # 当前保持段起点（判定器写入），stable 以此为基准
@@ -769,6 +770,30 @@ def _scan(kind: str, v: Any, ctx: EvalContext) -> bool:
     finally:
         ctx._now = saved
     return c[2]
+
+
+SCAN_KINDS = ("ever", "always", "ever_for")
+
+
+def warm_scans(expr: Any, ctx: EvalContext) -> None:
+    """把表达式里所有 ever / always / ever_for 的增量缓存推进到当前帧（不管外层 all / any / not 会不会短路）。
+
+    失败标签只在回合结束时求值，那时 ctx.history（有长度上限）开头的帧可能已经被挤掉，懒求值会漏掉早期的事件
+    （如 K03 前 22 s 的撞柜台，回合 300 s）。判定器每帧对失败标签调用一次，结束时求值就直接用缓存里的结论。"""
+    if isinstance(expr, list):
+        for e in expr:
+            warm_scans(e, ctx)
+        return
+    if not isinstance(expr, dict) or len(expr) != 1:
+        return
+    (k, v), = expr.items()
+    if k in SCAN_KINDS:
+        try:
+            _scan(k, v, ctx)
+        except (ExprError, KeyError):
+            pass
+    elif k in ("all", "any", "not"):
+        warm_scans(v, ctx)
 
 
 # 补充谓词（原“先人工标注”的失败模式）在单独模块里定义，导入时注册进 PREDICATES

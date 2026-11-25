@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from .contract import AssetContract
 from .monitors import build_monitors
-from .predicates import EvalContext, eval_expr
+from .predicates import EvalContext, eval_expr, warm_scans
 from .state import WorldState
 
 _LOGIC = {"all", "any", "not"}
@@ -68,6 +68,11 @@ class AtomJudge:
         el = self.elapsed(s)          # 时限时钟：控制步 / control_hz，或仿真时间
         if not self.ctx.settled and not self.info_only:   # 场景还在落稳：物体的移动不是被测模型造成的，先不判
             return False
+
+        # 失败标签里的 ever / always 每帧增量求值（回合比 history 上限长时，结束时回看会漏掉开头）
+        for tag in (self.spec.get("failure_tags") or {}).values():
+            if "when" in tag:
+                warm_scans(tag["when"], self.ctx)
 
         # J4：违规事件
         for m in self.monitors:
