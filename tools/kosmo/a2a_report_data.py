@@ -231,7 +231,7 @@ for task, plist in sorted(parts.items()):
         ecls, ewhy = end_class(ep, run.name, task, rep, online, states[-1].t, tmx, WD_EVENTS)
         row = {
             "task": task, "kosmo_task": m["kosmo_task"], "layout": m["layout"], "spec": kid, "run": run.name,
-            "instruction": m.get("instruction") or ("Open the microwave door." if kid == "K01" else None),
+            "instruction": m.get("instruction") or ("Open the microwave door fully." if kid == "K01" else None),
             "valid": True, "success": bool(rep.get("success")), "end_reason": rep.get("end_reason"),
             "end_class": ecls, "end_class_why": ewhy, "t_max_s": tmx,
             "progress": rep.get("progress"), "subtasks": rep.get("subtasks"), "partial": rep.get("partial"),

@@ -43,7 +43,7 @@ MW = "/World/Objects/Microwave"
 CAB = MW + "/Model/Links/cabinet"
 SCAN_COLLIDERS = ["/World/Aligned/Collision/Mesh", "/World/Aligned/Collision/WallCounterSurface",
                   "/World/Aligned/Collision/ExposedCountertop", "/World/Aligned/Collision/KettleCountertopSupport"]
-INSTR = "Go to the microwave on the counter and open its door."
+INSTR = "Go to the microwave on the counter and open its door fully."   # 0.1.3：写明 fully（判定要 60°，只说 open 时 Opus 开到四五十度就停）
 
 
 def surface_z(xy):
