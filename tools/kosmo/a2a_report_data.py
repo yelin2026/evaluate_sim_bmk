@@ -146,13 +146,15 @@ for task, plist in sorted(parts.items()):
                 online = json.load(open(hd / "result.json")).get("result")
             except Exception:
                 online = None
-        wall = 0
+        wall, windows, hard_stops = 0, [], 0
         for _, _, e2 in plist:
             a0 = int((e2 / "start_epoch").read_text()) if (e2 / "start_epoch").exists() else None
             a1 = int((e2 / "end_epoch").read_text()) if (e2 / "end_epoch").exists() else None
+            if a1 is None and a0:          # 被看门狗硬停的段没有 end_epoch：用目录里最后写入的时间
+                a1 = int(max((f.stat().st_mtime for f in e2.rglob("*") if f.is_file()), default=a0))
+                hard_stops += 1
             if a0 and a1:
-                wall += a1 - a0
-        t0, t1 = (0, wall) if wall else (None, None)
+                wall += a1 - a0; windows.append([a0, a1])
         rc = (ep / "sim_rc").read_text().strip() if (ep / "sim_rc").exists() else None
         ik = sum(1 for _ in open(ep / "ik_events.jsonl")) if (ep / "ik_events.jsonl").exists() else 0
         a2a = a2a_stats(ep)
@@ -170,10 +172,11 @@ for task, plist in sorted(parts.items()):
             "violations": judge.get("violations"), "safety_event": judge.get("safety_event"),
             "steps_used": judge.get("steps_used"), "t_max_steps": judge.get("t_max_steps"),
             "sim_s": round(states[-1].t, 2), "frames": len(states), "control_hz": meta.get("control_hz"),
-            "wall_s": (t1 or None) and t0 and (t1 - t0), "sim_rc": rc,
+            "wall_s": wall or None, "windows": windows, "hard_stops": hard_stops, "sim_rc": rc,
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),
             "robot": m["robot"], "note": m.get("note"), "segments": segs,
+            "has_video": bool(list(ep.glob("video/*/head.webm"))) and (hd / "frames.json").exists(),
         }
         rows.append(row)
         if judge:
@@ -213,7 +216,7 @@ summary["subtask_layer"] = sub
 try:
     cap = capability.capability_report(records)
     summary["capability_layer"] = cap
-    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title="Opus 5.5 + Agent2Act · kosmo G2"))
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title="kosmo G2 能力雷达"))
 except Exception as e:
     summary["capability_layer_error"] = repr(e)
 # Diagnosis 层
@@ -238,14 +241,38 @@ summary["time"] = {
     "per_episode": {r["task"]: {"sim_s": r["sim_s"], "wall_s": r["wall_s"], "decisions": r["agent2act"]["inference_ok"],
                                 "inference_s": r["agent2act"]["inference_s"]} for r in valid},
 }
+# 本机桥是整台机器共用的，日志在先起桥的那个 run 目录里：扫同级所有 bridge_calls.jsonl，只取本轮回合时间窗内的调用
+WIN = [w for r in valid for w in r.get("windows") or []]
+T_START = min((w[0] for w in WIN), default=None); T_END = max((w[1] for w in WIN), default=None)
 bridge = []
-for run in RUNS:
-    f = run / "bridge_calls.jsonl"
-    if f.exists():
-        bridge += [json.loads(l) for l in open(f) if l.strip()]
+for f in sorted({p for run in RUNS for p in run.parent.glob("*/bridge_calls.jsonl")}):
+    for l in open(f):
+        try:
+            b = json.loads(l)
+        except Exception:
+            continue
+        if any(w0 - 60 <= (b.get("wall") or 0) <= w1 + 60 for w0, w1 in WIN):
+            bridge.append(b)
 summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
                      "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
-                     "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2)}
+                     "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2),
+                     "out_tokens_avg": round(sum(b.get("out_tokens") or 0 for b in bridge) / len(bridge)) if bridge else 0,
+                     "models": sorted({b.get("model") for b in bridge if b.get("model")}),
+                     "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
+# 运行信息（报告封面、链路报告用）：时间范围、各批次、批跑配置、代码版本、看门狗事件
+cfgs = {}
+for run in RUNS:
+    f = run / "run_config.json"
+    if f.exists():
+        cfgs[run.name] = json.load(open(f))
+wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
+cv = CODE / "CODE_VERSION"
+summary["run"] = {
+    "start_epoch": T_START, "end_epoch": T_END, "runs": [r.name for r in RUNS], "configs": cfgs,
+    "code_version": cv.read_text().strip() if cv.exists() else None,
+    "watchdog_events": (json.load(open(wd)).get("events") or []) if wd and wd.exists() else [],
+}
+json.dump(summary["run"], open(OUT / "run_meta.json", "w"), ensure_ascii=False, indent=1)
 json.dump(summary, open(OUT / "summary.json", "w"), ensure_ascii=False, indent=1, default=str)
 print(json.dumps({"episodes": len(rows), "valid": len(valid),
                   "tasks": {k: [(r["layout"], r["success"], r["progress"], r["end_reason"], r["sim_s"]) for r in rs] for k, rs in by_task.items()}},

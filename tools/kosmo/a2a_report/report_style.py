@@ -33,5 +33,6 @@ td.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:n
 figure{margin:0;display:grid;gap:6px;min-width:0}video,figure img{width:100%;max-width:100%;border-radius:6px;border:1px solid var(--line);background:#000}figcaption{font-size:12.5px;color:var(--muted)}
 .clips{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:76ch}code{font-family:var(--f-mono);font-size:.88em;background:var(--sunk);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.concl ol{margin:0;padding-left:1.4em;display:grid;gap:10px;max-width:none}.concl ol>li>b{display:block}.concl ul{margin-top:4px;gap:2px;font-size:14px}
 @media (max-width:720px){.cover{grid-template-columns:1fr 1fr}.cover>div:first-child{grid-column:1/-1}}
 """

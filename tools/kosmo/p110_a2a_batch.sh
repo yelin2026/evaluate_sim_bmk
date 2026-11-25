@@ -20,6 +20,11 @@ DEADLINE=$(date -d "$DEADLINE_STR" +%s)
 mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
 chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
 echo "[batch] run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽"
+# 批跑配置写进 run 目录：汇总 / 报告从这里读被测配置，不靠人记
+cat > "$OUTB/run_config.json" <<JSON
+{"run_id": "$RUN_ID", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
+ "max_parallel": "${MAX_PARALLEL:-}", "started": $(date +%s)}
+JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）
 if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then

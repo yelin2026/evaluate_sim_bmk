@@ -1,0 +1,202 @@
+"""按回合数据自动写报告里的文字：五层总览卡片、“本次结论”。规则固定，每轮评测出的句式都一样，不靠人或 Claude 手写。
+规则和措辞在这里改；格式约束在 report_spec.py（check_conclusions 会再检查一遍）。"""
+import math
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+TASK_ZH = {"K01": "开微波炉", "K02": "移保温壶", "K03": "饮料放进购物车"}
+KIND_ZH = {"K01": "基础", "K02": "基础", "K03": "长程"}
+CP_ZH = {"touch": "碰到门或把手", "door_20": "门开到 20°", "door_45": "门开到 45°", "door_60": "门开到 60°（目标）",
+         "grasp": "抓住保温壶", "lifted": "抬起 ≥ 5 cm", "carried": "拿到目标台面 0.5 m 内", "placed": "放稳在目标台面上",
+         "cart_held": "握住购物车", "cart_at_counter": "购物车到台前",
+         "grasp_1": "抓住第 1 瓶", "lifted_1": "抬起第 1 瓶", "in_cart_1": "第 1 瓶进车",
+         "grasp_2": "抓住第 2 瓶", "lifted_2": "抬起第 2 瓶", "in_cart_2": "第 2 瓶进车",
+         "grasp_3": "抓住第 3 瓶", "lifted_3": "抬起第 3 瓶", "in_cart_3": "第 3 瓶进车"}
+# 检查点 → 单步大类（Instruction 层按大类统计）
+CP_CAT = {"touch": "接触 / 靠近", "door_20": "铰接开合", "door_45": "铰接开合", "door_60": "铰接开合",
+          "grasp": "抓取", "grasp_1": "抓取", "grasp_2": "抓取", "grasp_3": "抓取",
+          "lifted": "抬起", "lifted_1": "抬起", "lifted_2": "抬起", "lifted_3": "抬起",
+          "carried": "搬运", "placed": "放置", "in_cart_1": "放入容器", "in_cart_2": "放入容器", "in_cart_3": "放入容器",
+          "cart_held": "推车（G2 版不考）", "cart_at_counter": "推车（G2 版不考）"}
+# 首个失败检查点 → 失败归因
+STAGE = {"touch": "没碰到目标", "door_20": "碰到了但拉不开门", "door_45": "门开度不够", "door_60": "门开度不够",
+         "grasp": "抓取失败", "grasp_1": "抓取失败", "grasp_2": "抓取失败", "grasp_3": "抓取失败",
+         "lifted": "抓住后没抬起 / 滑脱", "lifted_1": "抓住后没抬起 / 滑脱", "lifted_2": "抓住后没抬起 / 滑脱", "lifted_3": "抓住后没抬起 / 滑脱",
+         "carried": "没拿到目标处", "placed": "没放稳 / 放错", "in_cart_1": "没放进车", "in_cart_2": "没放进车",
+         "in_cart_3": "没放进车", "cart_held": "推车（不考）", "cart_at_counter": "推车（不考）"}
+SKIP_CP = ("cart_held", "cart_at_counter")      # G2 版装饮料不推车：车一开始就停在台边
+VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
+           "collision_scene": "撞到场景", "collision_human": "碰到人", "damage": "损坏物体"}
+T_MAX_FALLBACK = {"K01": 60, "K02": 180, "K03": 300}
+
+
+def t_max(spec, code_dir=None):
+    """判定卡时限（秒），从 specs/tasks/<spec>.yaml 的 t_max 读；读不到用默认值。"""
+    if code_dir:
+        f = Path(code_dir) / "specs" / "tasks" / f"{spec}.yaml"
+        if f.exists():
+            m = re.search(r"^t_max:\s*([\d.]+)", f.read_text(encoding="utf-8"), re.M)
+            if m:
+                return float(m.group(1))
+    return T_MAX_FALLBACK.get(spec)
+
+
+def wilson_hi(k, n, z=1.96):
+    if not n:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    return min(1.0, (p + z * z / (2 * n) + z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d)
+
+
+def progress(e):
+    """进度分：达成的检查点 ÷ 检查点数（G2 版 K03 去掉两个推车检查点）。"""
+    st = {k: v for k, v in (e.get("subtasks") or {}).items() if not (e["spec"] == "K03" and k in SKIP_CP)}
+    if not st:
+        return e.get("progress") or 0
+    return sum(v is not None for v in st.values()) / len(st)
+
+
+def first_failed(e):
+    ff = e.get("first_failed_step")
+    if e["spec"] == "K03" and ff in SKIP_CP:
+        st = e.get("subtasks") or {}
+        ff = next((c for c in st if c not in SKIP_CP and st.get(c) is None), ff)
+    return ff
+
+
+def efforts_txt(b):
+    """推理强度按调用次数列，如 “low（1,140 次）、high（8 次）”。"""
+    ef = b.get("efforts") or {}
+    if isinstance(ef, list):
+        return "、".join(ef)
+    return "、".join(f"{k}（{v:,} 次）" for k, v in ef.items())
+
+
+def name(e):
+    return f"{TASK_ZH.get(e['spec'], e['spec'])} {e['layout']}"
+
+
+def join_names(es, limit=4):
+    es = sorted(es, key=lambda e: (e["spec"], e["layout"]))
+    s = "、".join(name(e) for e in es[:limit])
+    return s + (f" 等 {len(es)} 个" if len(es) > limit else "")
+
+
+def step_rates(valid):
+    """每个单步大类：达成过的回合 / 涉及的回合（一回合多个同类检查点，任一达成就算）。"""
+    per = defaultdict(lambda: [0, 0, []])
+    for e in valid:
+        cats = defaultdict(bool)
+        for k, t in (e.get("subtasks") or {}).items():
+            c = CP_CAT.get(k, k)
+            if c.startswith("推车"):
+                continue
+            cats[c] |= t is not None
+        for c, ok in cats.items():
+            per[c][1] += 1
+            if ok:
+                per[c][0] += 1; per[c][2].append(e)
+    return per
+
+
+def five_cards(valid, summary):
+    n = len(valid); succ = sum(e["success"] for e in valid)
+    mean_p = sum(progress(e) for e in valid) / n if n else 0
+    rates = step_rates(valid)
+    best = max(((c, k, m) for c, (k, m, _) in rates.items() if m >= 3), key=lambda x: x[1] / x[2], default=None)
+    cap = (summary.get("capability_layer") or {}).get("capabilities") or {}
+    measured = {k: c for k, c in cap.items() if c.get("score") is not None}
+    graded = [c for c in measured.values() if c.get("grade")]
+    fails = [e for e in valid if not e["success"]]
+    att = Counter(STAGE.get(first_failed(e), first_failed(e) or "未知") for e in fails)
+    top = att.most_common(1)[0] if att else ("—", 0)
+    return [
+        ["task", "task", "Task", f"{succ}/{n} 成功", "严格成功率（全部任务合计）",
+         "没有一个回合完整做完，看进度分" if succ == 0 else f"{succ} 个回合完整做完"],
+        ["subtask", "sub", "Subtask", f"{100 * mean_p:.0f}%", "平均进度分（达成检查点占比）",
+         f"最远做到第 {max((sum(v is not None for k, v in (e.get('subtasks') or {}).items() if k not in SKIP_CP) for e in valid), default=0)} 个检查点"],
+        ["instruction", "ins", "Instruction", f"{100 * best[1] / best[2]:.0f}%" if best else "—",
+         f"做得最好的单步：{best[0]}" if best else "单步达成率", f"{best[1]}/{best[2]} 个回合做到" if best else "样本不足"],
+        ["capability", "cap", "Capability", f"{len(measured)} 项有分", "能力雷达（其余能力本轮覆盖不到）",
+         f"{len(graded)} 项评级" if graded else "基线不足 30%，都不评级"],
+        ["diagnosis", "dia", "Diagnosis", f"{top[1]}/{len(fails)}", "失败回合里最多的归因", f"「{top[0]}」"],
+    ]
+
+
+def conclusions(valid, invalid, summary, code_dir=None):
+    out = []
+    n = len(valid); succ = sum(e["success"] for e in valid)
+    by = defaultdict(list)
+    for e in valid:
+        by[e["spec"]].append(e)
+    # 1. 总体
+    pts = [f"{n + len(invalid)} 个回合有效 {n} 个" + (f"；无效：{'、'.join(i['task'].replace('g2op_manip_kosmo_', '') for i in invalid)}" if invalid else "")]
+    his = [wilson_hi(sum(x['success'] for x in es), len(es)) for es in by.values()]
+    pts.append("各任务成功率：" + "，".join(f"{TASK_ZH[k]} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items())))
+    if max((len(es) for es in by.values()), default=0) < 10 and his:
+        pts.append(f"每任务回合少，成功率 95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%，只能看大致水平")
+    out.append({"title": (f"{len(by)} 个任务都没有完成，严格成功 0/{n}" if succ == 0 else f"严格成功 {succ}/{n}"), "points": pts})
+    # 2. 做得最好的单步
+    rates = step_rates(valid)
+    cand = [(c, k, m, es) for c, (k, m, es) in rates.items() if m >= 3]
+    if cand:
+        c, k, m, es = max(cand, key=lambda x: (x[1] / x[2], x[2]))
+        pts = [f"涉及{c}的 {m} 个回合里，{k} 个做到"]
+        tk = Counter(e["spec"] for e in es); tm = Counter(e["spec"] for e in valid if c in {CP_CAT.get(x) for x in (e.get("subtasks") or {})})
+        pts.append("按任务：" + "，".join(f"{TASK_ZH[t]} {tk[t]}/{tm[t]}" for t in sorted(tm)))
+        far = sorted(valid, key=lambda e: -progress(e))[:2]
+        if far and progress(far[0]) > 0:
+            pts.append(f"做得最远：{join_names(far)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in far)}）")
+        out.append({"title": f"{c}做得最好", "points": pts})
+    # 3. 失败集中在哪
+    fails = [e for e in valid if not e["success"]]
+    att = defaultdict(list)
+    for e in fails:
+        att[STAGE.get(first_failed(e), first_failed(e) or "未知")].append(e)
+    viol = defaultdict(list)
+    for e in valid:
+        for v in e.get("violations") or []:
+            viol[v.get("type") if isinstance(v, dict) else str(v)].append(e)
+    if att:
+        top = sorted(att.items(), key=lambda kv: -len(kv[1]))
+        pts = [f"「{a}」{len(es)} 个：{join_names(es)}" for a, es in top[:2]]
+        for t, es in sorted(viol.items(), key=lambda kv: -len(kv[1]))[:2]:
+            pts.append(f"{VIOL_ZH.get(t, t)}（{t}）{len(es)} 次：{join_names(es)}")
+        out.append({"title": f"失败最多的是「{top[0][0]}」", "points": pts[:4]})
+    # 4. 最弱的任务
+    if len(by) > 1:
+        k, es = min(by.items(), key=lambda kv: sum(progress(e) for e in kv[1]) / len(kv[1]))
+        mp = sum(progress(e) for e in es) / len(es)
+        ffc = Counter(CP_ZH.get(first_failed(e), first_failed(e)) for e in es if not e["success"])
+        pts = [f"平均进度 {100 * mp:.0f}%；卡在：" + "，".join(f"{c} {v} 个" for c, v in ffc.most_common(3))]
+        if k == "K01":
+            d = max((e["metrics"].get("door_final_deg") or 0 for e in es), default=0)
+            mv = [e for e in es if (e["metrics"].get("mw_disp_cm") or 0) > 1]
+            pts.append(f"门最大开到 {d:.1f}°（目标 60°）")
+            if mv:
+                pts.append(f"{join_names(mv)} 把微波炉推动了 " + "、".join(f"{e['metrics']['mw_disp_cm']:.1f} cm" for e in mv))
+        elif k == "K02":
+            g = min((e["metrics"].get("min_goal_dist_m") for e in es if e["metrics"].get("min_goal_dist_m") is not None), default=None)
+            if g is not None:
+                pts.append(f"保温壶离目标最近 {g:.2f} m")
+        elif k == "K03":
+            inc = max((sum(1 for c in ("in_cart_1", "in_cart_2", "in_cart_3") if (e.get("subtasks") or {}).get(c) is not None) for e in es), default=0)
+            pts.append(f"单回合最多放进 {inc} 瓶（共 3 瓶）")
+        out.append({"title": f"{TASK_ZH[k]}最弱，平均进度 {100 * mp:.0f}%", "points": pts})
+    # 5. 时间是否够用
+    ratios = [(e["sim_s"] / t_max(e["spec"], code_dir)) for e in valid if t_max(e["spec"], code_dir)]
+    b = summary.get("bridge") or {}
+    dec = b["secs_total"] / b["calls"] if b.get("calls") else None
+    if ratios:
+        r = sum(ratios) / len(ratios)
+        sims = [e["sim_s"] for e in valid]
+        lims = sorted({int(t_max(s, code_dir)) for s in by})
+        pts = [f"每回合推进 {min(sims):.0f}–{max(sims):.0f} 秒仿真（平均 {sum(sims) / len(sims):.0f} 秒），时限 {' / '.join(map(str, lims))} 秒"]
+        if dec:
+            pts.append(f"规划器每次决策平均 {dec:.0f} 秒")
+        if b.get("efforts"):
+            pts.append(f"规划器推理强度：{efforts_txt(b)}")
+        out.append({"title": "时间不够，本轮成绩只能看作下限" if r < 0.5 else "大部分回合用满了时限", "points": pts})
+    return out

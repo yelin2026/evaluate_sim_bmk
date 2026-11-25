@@ -1,67 +1,71 @@
-"""meta.json：封面、五层卡片、结论、版本、链路测试、视频清单。数字都从 summary.json / episodes.jsonl 来。
-  python3 build_meta.py <数据目录> [结论 json 文件]"""
+"""meta.json：两份报告共用的封面、版本、五层卡片、结论、视频清单。
+文字全部由 report_auto.py 的规则按 summary.json / episodes.jsonl / run_meta 生成，不读手写结论。
+  python3 build_meta.py <数据目录> [代码目录（读判定卡时限；缺省本仓库）]"""
 import json
 import sys
-from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from meta_static import COVER, VERSIONS, PIPELINE   # noqa: E402
+import meta_static as MS                                   # noqa: E402
+from report_auto import five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt   # noqa: E402
+from report_spec import check_conclusions                  # noqa: E402
 
 D = Path(sys.argv[1])
+CODE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[3]
 S = json.load(open(D / "summary.json"))
 EP = [json.loads(l) for l in open(D / "episodes.jsonl") if l.strip()]
 V = [e for e in EP if e.get("valid")]
-CART = ("cart_held", "cart_at_counter")
+INV = [e for e in EP if not e.get("valid")]
+RUN = S.get("run") or {}
+B = S.get("bridge") or {}
+TZ = timezone(timedelta(hours=8))
 
 
-def prog(e):
-    if e["spec"] != "K03":
-        return e["progress"] or 0
-    st = {k: v for k, v in (e.get("subtasks") or {}).items() if k not in CART}
-    return sum(v is not None for v in st.values()) / len(st) if st else 0
+def ts(x, fmt="%Y-%m-%d %H:%M"):
+    return datetime.fromtimestamp(x, TZ).strftime(fmt) if x else "—"
 
 
-n = len(V)
-succ = sum(e["success"] for e in V)
-mean_prog = sum(prog(e) for e in V) / n if n else 0
-# 单步：抓取类检查点达成率
-cp = Counter(); cp_n = Counter()
-for e in V:
-    for k, t in (e.get("subtasks") or {}).items():
-        if k in CART:
-            continue
-        cat = "grasp" if k.startswith("grasp") else ("touch" if k == "touch" else "other")
-        cp_n[cat] += 1; cp[cat] += t is not None
-grasp_rate = cp["grasp"] / cp_n["grasp"] if cp_n["grasp"] else None
-cap = (S.get("capability_layer") or {}).get("capabilities") or {}
-measured = {k: c for k, c in cap.items() if c.get("score") is not None}
-fails = [e for e in V if not e["success"]]
-ff = Counter(e.get("first_failed_step") for e in fails)
-top_ff = ff.most_common(1)[0] if ff else (None, 0)
+concl = conclusions(V, INV, S, CODE)
+err = check_conclusions(concl)
+if err:
+    sys.exit("自动结论不符合 report_spec 的写法（改 report_auto.py 的规则）：\n  " + "\n  ".join(err))
 
-five = [
-    ["task", "task", "Task", f"{succ}/{n} 成功", "严格成功率（三任务合计）", "15 个布局里没有一个完整做完；成绩看进度分"],
-    ["subtask", "sub", "Subtask", f"{100 * mean_prog:.0f}%", "平均进度分（达成检查点占比）", "多停在第一、二个检查点"],
-    ["instruction", "ins", "Instruction", "—" if grasp_rate is None else f"{100 * grasp_rate:.0f}%", "抓取类单步达成率", "能抓起、放不准；语言变体本轮未测"],
-    ["capability", "cap", "Capability", f"{len(measured)} 项有分", "能力雷达（其余能力本轮覆盖不到）", "全部低于 D 线，基线不足 30% 不评级"],
-    ["diagnosis", "dia", "Diagnosis", f"{top_ff[1]}/{len(fails)}", f"首个失败检查点最多的是「{top_ff[0]}」", "主因是时间 / 额度不够，其次是抓放失误"],
-]
-concl = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else []
+specs = sorted({e["spec"] for e in V})
+layouts = sorted({e["layout"] for e in V})
+cfgs = RUN.get("configs") or {}
+a2a_cfgs = sorted({c.get("a2a_config") for c in cfgs.values() if c.get("a2a_config")})
+deadlines = sorted({c.get("deadline") for c in cfgs.values() if c.get("deadline")})
+pauses = [ev for ev in RUN.get("watchdog_events") or [] if "额度用完" in ev]
+
+cover = dict(MS.COVER)
+cover["评测时间"] = f"{ts(RUN.get('start_epoch'))} – {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}" + (f"（额度暂停 {len(pauses)} 次）" if pauses else "")
+cover["规划器设置"] = (f"模型 {'、'.join(B.get('models') or ['—'])}，推理强度 {efforts_txt(B) or '—'}"
+                    + (f"；Agent2Act 配置 {'、'.join(a2a_cfgs)}" if a2a_cfgs else ""))
+versions = dict(MS.VERSIONS)
+versions["评测代码"] = f"maxinsights_sim_self {RUN.get('code_version') or '（未记录版本）'}"
+versions["批次"] = "、".join(RUN.get("runs") or []) or "—"
+
 clips = []
 for e in V:
     p = D / "clips" / f"{e['task']}_last11s.mp4"
     if p.exists():
-        clips.append({"src": f"clips/{p.name}", "caption": f"{e['spec']} {e['layout']}：{e.get('end_reason')}，进度 {100 * prog(e):.0f}%（回合最后 11 s）"})
-wall_h = sum(e.get("wall_s") or 0 for e in V) / 3600
+        clips.append({"src": f"clips/{p.name}",
+                      "caption": f"{e['spec']} {TASK_ZH.get(e['spec'], '')} {e['layout']}：{e.get('end_reason')}，进度 {100 * progress(e):.0f}%（回合最后 11 s）"})
+
 meta = {
-    "subtitle": f"3 任务 × 5 布局 = 15 个回合，有效 {n} 个；每回合 1 个种子。P110 并行，2026-11-24 22:11 至 11-25 07:55。",
-    "cover": COVER, "five": five, "conclusions": concl, "versions": VERSIONS, "pipeline": PIPELINE,
-    "clips": clips, "gpu_hours": wall_h,
-    "pipeline_report_url": "https://claude.ai/artifact/U4ZHixDbQVPjYPfDniLzWN",
-    "five_layer_report_url": "https://claude.ai/artifact/AX8XvXYybAWj6MeWBhs4Z4",
-    "clips_note": "模版要求每种主要失败模式挑 2 个代表回合、剪首个失败检查点前 8 s 到判失败后 3 s；本轮回合少、多数以时间截止结束，统一剪回合最后 11 s。"
-                  "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。被额度中断时硬停的回合段没有录像。",
+    "dut_short": MS.DUT_SHORT, "robot_short": MS.ROBOT_SHORT,
+    "subtitle": f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，有效 {len(V)} 个；"
+                f"{RUN.get('runs') and len(RUN['runs']) or 1} 个批次，{ts(RUN.get('start_epoch'))} 至 {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}。",
+    "deadline": "、".join(deadlines) or "—",
+    "t_max": {k: t_max(k, CODE) for k in specs},
+    "cover": cover, "versions": versions, "five": five_cards(V, S), "conclusions": concl,
+    "clips": clips, "gpu_hours": sum(e.get("wall_s") or 0 for e in V) / 3600,
+    "clips_note": "每个有录像的回合剪最后 11 s（模版要求按失败模式挑代表回合、剪首个失败检查点前 8 s 到判失败后 3 s，待实现）。"
+                  "视频为头部相机 + 右腕相机，下方叠加判定面板（检查点、谓词状态、违规事件）。被硬停的回合段没有录像。",
 }
+# 报告发布到别处（如 claude.ai 页面）后互链用的地址：数据目录里放 links.json {"pipeline_report_url": …, "five_layer_report_url": …}
+if (D / "links.json").exists():
+    meta.update(json.load(open(D / "links.json")))
 json.dump(meta, open(D / "meta.json", "w"), ensure_ascii=False, indent=1)
-print(json.dumps(five, ensure_ascii=False))
+print(json.dumps(concl, ensure_ascii=False, indent=1))

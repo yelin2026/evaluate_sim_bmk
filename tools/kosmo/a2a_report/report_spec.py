@@ -1,0 +1,69 @@
+"""五层测评报告的模版与写作规则：生成器（gen_report.py）按这里出章节、检查手写内容。
+说明文档：docs/five_layer_report.md。改模版或规则只改这里，不要在生成器里另写一份。
+
+来源：《商超具身 BMK 评测体系》第 2 页“5 层测评——测评报告模版”（10 节）。
+仿真链路测试不放在五层报告里，单独一份（gen_pipeline_report.py）。"""
+
+# (锚点, 编号, 层级色, 层级名, 标题, 这一节必须有的内容)
+SECTIONS = [
+    ("cover", "01", None, None, "报告封面",
+     "被测方、模型类型、赛道、接入条件、本体、评测模式、评测时间；官方总分（基础 / 长程分开，带 95% 区间）；组内排名（只有一个被测方时写“—”并说明）"),
+    ("overview", "02", None, None, "五层结果总览",
+     "五张卡片：Task / Subtask / Instruction / Capability / Diagnosis 各一个主数、一句指标说明、一句结论"),
+    ("task", "03", "task", "Task", "逐任务结果",
+     "每任务的严格成功率（Wilson 95% 区间）、进度分、安全调整分；按布局的成败表"),
+    ("subtask", "04", "sub", "Subtask", "隔离与链式",
+     "链式：每个检查点达成率和链式条件成功率；隔离模式、误差累积没测就写“本轮未测”和原因"),
+    ("instruction", "05", "ins", "Instruction", "单步结果",
+     "检查点按动作大类归并后的达成率；稳定 / 瞬时拆分、语言变体分级没测就写“本轮未测”"),
+    ("capability", "06", "cap", "Capability", "能力雷达与评级",
+     "能力雷达图、各能力分数与 A–D 评级（基线成功率 < 30% 不评级）；覆盖不到的能力列出来"),
+    ("diagnosis", "07", "dia", "Diagnosis", "失败原因与能力边界",
+     "失败归因分布（按首个失败检查点）；能力上限增益、能力边界；最后是“本次结论”"),
+    ("time", "08", None, None, "时间消耗",
+     "仿真时长、墙钟、GPU 时、推理占墙钟比例；成功回合用时与时限对比、人类基线"),
+    ("videos", "09", None, None, "出错视频",
+     "每种主要失败模式的代表回合视频，带判定面板；剪法与模版不同时写明"),
+    ("safety", "10", None, None, "安全、运营与版本信息",
+     "安全事件、违规事件、错物率等；评测集、判定卡、代码、平台、资产、硬件、复现命令、无效回合"),
+    ("appendix", "附", None, None, "逐回合判定记录",
+     "每个回合一行：结果、结束原因、进度、首个失败检查点、仿真秒数、墙钟、规划次数、扣分标签"),
+]
+SECTION = {s[0]: s for s in SECTIONS}
+
+# ---------- 写作规则（生成器会检查能检查的部分） ----------
+RULES = [
+    "数字全部从 summary.json / episodes.jsonl 算出来，不手填；手写的只有结论和静态说明（conclusions.json、meta_static.py）。",
+    "没测的项目写“本轮未测”和原因，不编数字、不留空表。",
+    "样本少时只报区间、不排名；结论里提到成功率要带样本数。",
+    "“本次结论”分条分点：每条一个短标题（一句话判断）+ 2–4 个要点；不写成大段文字。",
+    "要点用简单直接的中文，一个要点只说一件事；数字写清单位和样本（如“9 个回合里 7 个”）。",
+    "仿真链路、批跑、额度、机器环境这些不属于被测方能力的内容，放到仿真链路测试报告里，不进五层报告。",
+]
+
+CONCL_MAX_ITEMS = 6
+CONCL_TITLE_MAX = 30     # 字
+CONCL_POINTS = (1, 4)
+CONCL_POINT_MAX = 70     # 字
+
+
+def check_conclusions(items):
+    """conclusions.json 必须是 [{"title": "...", "points": ["...", ...]}, ...]；不合规直接报错，指明哪一条。"""
+    errs = []
+    if not isinstance(items, list) or not items:
+        return ["conclusions 必须是非空列表"]
+    if len(items) > CONCL_MAX_ITEMS:
+        errs.append(f"结论最多 {CONCL_MAX_ITEMS} 条，现在 {len(items)} 条")
+    for i, it in enumerate(items, 1):
+        if not isinstance(it, dict) or "title" not in it or "points" not in it:
+            errs.append(f"第 {i} 条要写成 {{title, points}}，不要整段文字")
+            continue
+        if len(it["title"]) > CONCL_TITLE_MAX:
+            errs.append(f"第 {i} 条标题 {len(it['title'])} 字，超过 {CONCL_TITLE_MAX} 字：{it['title']}")
+        pts = it["points"]
+        if not (CONCL_POINTS[0] <= len(pts) <= CONCL_POINTS[1]):
+            errs.append(f"第 {i} 条要点 {len(pts)} 个，应为 {CONCL_POINTS[0]}–{CONCL_POINTS[1]} 个")
+        for j, p in enumerate(pts, 1):
+            if len(p) > CONCL_POINT_MAX:
+                errs.append(f"第 {i} 条第 {j} 个要点 {len(p)} 字，超过 {CONCL_POINT_MAX} 字，拆开写：{p}")
+    return errs

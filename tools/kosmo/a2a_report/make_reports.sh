@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 从一轮评测数据生成两份报告：五层测评报告 + 仿真链路测试报告。
+#   bash tools/kosmo/a2a_report/make_reports.sh <数据目录> [输出目录]
+# 数据目录要先有：summary.json、episodes.jsonl（a2a_report_data.py 生成）、capability.svg、clips/（p110_clips.py 生成）。
+# 文字全部按规则自动生成（report_auto.py）；不随每轮变的固定说明在 meta_static.py。只用标准库，宿主机 python3 即可。
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+D="${1:?数据目录}"; OUT="${2:-$D/report}"
+python3 "$HERE/build_meta.py" "$D" >/dev/null
+python3 "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
+python3 "$HERE/gen_pipeline_report.py" "$D" "$OUT/pipeline/index.html"
+mkdir -p "$OUT/five_layer/clips"; cp -f "$D"/clips/*.mp4 "$OUT/five_layer/clips/" 2>/dev/null || true
+echo "五层测评报告：$OUT/five_layer/index.html（视频在 clips/）"
+echo "仿真链路测试报告：$OUT/pipeline/index.html"

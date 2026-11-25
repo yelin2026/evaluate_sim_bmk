@@ -1,6 +1,7 @@
 """P110 宿主机上的看门狗（python3.11，不调模型）：管 Opus 5.5 + Agent2Act 夜间批跑的剩余部分，不依赖 Mac 和 Claude 会话。
 
-  nohup python3.11 p110_a2a_watchdog.py <初始 run_id> --deadline "2026-11-25 07:00" --reset "2026-11-25 02:10" --par-after 6 &
+  nohup python3.11 p110_a2a_watchdog.py <初始 run_id> --deadline "2026-11-25 07:00" [--reset "2026-11-25 02:10" --par-after 6] &
+  （p110_a2a_launch.sh 会自动起；手动起只在补跑时用）
 
 每分钟一轮：
 1. 额度用完：本机桥最近连续 3 次调用出错，再用 claude -p 试一句确认（回复里有 limit / 额度字样，或连这句也失败）。
@@ -8,8 +9,10 @@
      还没结束的直接杀掉；每个被打断的回合记下最后一份存档（hook 每仿真秒存一份 snapshots.jsonl）。
 2. 暂停期间每 10 分钟试一次 claude -p；恢复后起新的调度：被打断的回合从存档续跑（BMK_RESTORE），再跑还没起的回合。
 3. 到 --reset 时刻（Claude Code 额度重置）还没暂停过：把并行数加到 --par-after（新起一个调度跑还没起的回合，正在跑的不动）。
-4. 过了 --deadline 10 分钟：在容器里跑 tools/kosmo/a2a_report_data.py 汇总所有 run → /mnt/data/yelin/sim/report/final，
-   给每个回合剪最后 11 s 的评测视频（tools/eval_video.py + ffmpeg，480p）→ report/final/clips/。
+4. 所有回合都结束（或过了 --deadline 10 分钟）就收尾：在容器里跑 tools/kosmo/a2a_report_data.py 汇总所有 run
+   → /mnt/data/yelin/sim/report/<初始 run_id>，给每个回合剪最后 11 s 的评测视频 → clips/，
+   再跑 tools/kosmo/a2a_report/make_reports.sh 出五层测评报告和仿真链路测试报告 → report/<初始 run_id>/report/。
+   只重出报告：--finalize-only [--no-video]。
 日志：/mnt/data/yelin/sim/out/watchdog_<初始 run_id>.log，状态 watchdog_<初始 run_id>.json。
 """
 import argparse
@@ -25,9 +28,11 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("run_id")
 ap.add_argument("--deadline", required=True)
-ap.add_argument("--reset", required=True)
+ap.add_argument("--reset", default="", help="Claude Code 额度重置时刻；不给就不在固定时刻加并行")
 ap.add_argument("--par-before", type=int, default=3)
 ap.add_argument("--par-after", type=int, default=6)
+ap.add_argument("--finalize-only", action="store_true", help="不监控，直接汇总、剪视频、出报告（重出报告用）")
+ap.add_argument("--no-video", action="store_true", help="收尾时不剪视频（沿用报告目录里已有的 clips/）")
 ap.add_argument("--code", default="", help="看门狗起调度、汇总用的代码目录（缺省 runs/<初始 run>/code）；初始批跑之后脚本有更新时指向新同步的一份")
 a = ap.parse_args()
 
@@ -36,7 +41,7 @@ OUT = SIM / "out"
 ROOTFS = "/mnt/data/yelin/geniesim4/rootfs"
 CODE = Path(a.code).resolve() if a.code else (SIM / "runs" / a.run_id / "code").resolve()
 DEADLINE = datetime.strptime(a.deadline, "%Y-%m-%d %H:%M").timestamp()
-RESET = datetime.strptime(a.reset, "%Y-%m-%d %H:%M").timestamp()
+RESET = datetime.strptime(a.reset, "%Y-%m-%d %H:%M").timestamp() if a.reset else float("inf")
 LOG = OUT / f"watchdog_{a.run_id}.log"
 STATEF = OUT / f"watchdog_{a.run_id}.json"
 TOKEN = Path.home() / ".config/robodojo/claude-experiment.token"
@@ -157,8 +162,9 @@ def launch(tasks_with_restore, par):
     dl = datetime.fromtimestamp(DEADLINE).strftime("%Y-%m-%d %H:%M")
     cmd = (f"cd /tmp && EPISODES_FILE={od}/episodes.in MAX_PARALLEL={par} SLOTS_PER_GPU=3 A2A_CONFIG=g2_opus55_low.json "
            f"nohup bash {rd}/code/tools/kosmo/p110_a2a_batch.sh {rid} '{dl}' . > {od}/batch.log 2>&1 < /dev/null &")
-    sh(cmd)
-    st["runs"].append(rid)
+    st["runs"].append(rid); save()          # 先记再起：起调度出问题也不会漏进汇总
+    subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
     log(f"起调度 {rid}：并行 {par}，{len(lines)} 个回合：" + "；".join(f"{t}{'（续跑）' if r else ''}" for t, r in tasks_with_restore))
 
 
@@ -167,17 +173,18 @@ def not_started():
 
 
 def finalize():
-    log("截止时间已过：汇总数据、剪视频")
-    rep = SIM / "report" / "final"
+    log("收尾：汇总数据、剪视频、出报告")
+    rep = SIM / "report" / a.run_id
+    rr = f"/report/{a.run_id}"
     (rep / "clips").mkdir(parents=True, exist_ok=True)
     runs = " ".join(f"/runs/{r}" for r in st["runs"])
     base = (f"ctr -n default run --rm --rootfs --mount type=bind,src={CODE},dst=/code,options=rbind:ro "
             f"--mount type=bind,src={OUT},dst=/runs,options=rbind:ro --mount type=bind,src={SIM}/report,dst=/report,options=rbind:rw "
             f"--mount type=bind,src={SIM}/fonts,dst=/fonts,options=rbind:ro {ROOTFS}")
-    r = sh(f"{base} wd_agg_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report_data.py /report/final {runs} < /dev/null", timeout=3600)
+    r = sh(f"{base} wd_agg_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report_data.py {rr} {runs} < /dev/null", timeout=3600)
     log("汇总：" + (r.stdout.strip().splitlines() or [""])[-1][:600] + (" 错误：" + r.stderr[-300:] if r.returncode else ""))
     # 每个回合（取最后一段）剪最后 11 s 的评测视频
-    for task in ALL:
+    for task in ([] if a.no_video else ALL):
         eps = sorted(ep_dirs(task), key=lambda p: p.stat().st_mtime)
         if not eps:
             continue
@@ -192,7 +199,7 @@ def finalize():
         bind = json.dumps(m["bindings"], ensure_ascii=False)
         (rep / "clips" / f"{task}.bind.json").write_text(bind)
         rel = lambda p: "/runs/" + str(p.relative_to(OUT))
-        full = f"/report/final/clips/{task}_full.mp4"
+        full = f"{rr}/clips/{task}_full.mp4"
         r = sh(f"{base} wd_vid_{int(time.time())} /usr/bin/python3.12 /code/tools/eval_video.py {rel(hd)} {rel(vids[-1].parent)} {full} "
                f"--spec /code/{m['spec']} \"$(cat {rep}/clips/{task}.bind.json)\" --contract /code/contracts/placeholder_geniesim.yaml "
                f"--font /fonts/NotoSansCJK-Regular.ttc --cams head,hand_right --title '{m['spec']} {m['layout']} · Opus 5.5 + Agent2Act' < /dev/null", timeout=3600)
@@ -200,20 +207,28 @@ def finalize():
         if not src.exists():
             log(f"{task}：评测视频没生成：{r.stderr[-200:]}")
             continue
-        sh(f"{base} wd_ff_{int(time.time())} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i /report/final/clips/{task}_full.mp4 "
-           f"-vf scale=854:-2 -c:v libx264 -crf 32 -preset veryfast -an /report/final/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
+        sh(f"{base} wd_ff_{int(time.time())} /usr/bin/ffmpeg -loglevel error -y -sseof -11 -i {rr}/clips/{task}_full.mp4 "
+           f"-vf scale=854:-2 -c:v libx264 -crf 32 -preset veryfast -an {rr}/clips/{task}_last11s.mp4 < /dev/null", timeout=1200)
         log(f"{task}：剪好 clips/{task}_last11s.mp4")
+    # 出报告：五层测评报告 + 仿真链路测试报告（纯标准库，宿主机 python 跑）
+    r = sh(f"PATH=/usr/bin:$PATH bash {CODE}/tools/kosmo/a2a_report/make_reports.sh {rep} {rep}/report", timeout=600)
+    log("出报告：" + (r.stdout.strip().replace(chr(10), "；") if r.returncode == 0 else "失败：" + r.stderr[-400:]))
     st["final_done"] = True
-    log("全部完成，数据在 /mnt/data/yelin/sim/report/final")
+    log(f"全部完成，数据和报告在 {rep}")
 
 
+if a.finalize_only:
+    finalize(); save(); raise SystemExit(0)
 log(f"看门狗启动：初始 run {a.run_id}，截止 {a.deadline}，额度重置 {a.reset}，并行 {a.par_before} → {a.par_after}")
 save()
 while True:
     now = time.time()
     try:
-        if now > DEADLINE + 600:
+        all_done = (now - T0 > 900 and not st["paused"] and not st["interrupted"] and not not_started()
+                    and not running_containers() and not sh("pgrep -f '[p]110_a2a_batch.sh'").stdout.strip())
+        if now > DEADLINE + 600 or all_done:
             if not st["final_done"]:
+                log("所有回合已结束" if all_done else "截止时间已过")
                 finalize(); save()
             break
         calls = bridge_calls(T0)
