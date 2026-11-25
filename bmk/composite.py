@@ -568,10 +568,24 @@ class CompositeJudge:
         finally:
             tr.ctx._now = saved
 
+    def _flush_pending_losses(self) -> None:
+        """回合结束时，持续期内已经不成立、但还没满 keep_grace 的检查点记一次丢失（标 at_end）。
+        宽限是为了“松手后接着做下一步”不算丢失；回合结束了就不会再有下一步。典型情况：K02 橘子放上桌后滚下去，
+        0.7 m 高的桌子落地只要约 0.4 s，drop_outside（致命）当场结束回合，不补记的话 step_lost(placed) 永远为假，
+        orange_rolled_off 判不出来（2026-11-25 合成回合实测）。result() 会把回合判完，所以只会在结束时调到这里。"""
+        for st in self.steps:
+            tr = self.trackers[st["id"]]
+            if tr.lost_open or tr.keep_false_since is None or tr.keep_ok or not self._keep_active(st):
+                continue
+            tr.lost += 1
+            tr.lost_open = True
+            self.losses.append({"step": st["id"], "t": round(tr.keep_false_since, 3), "at_end": True})
+
     # ---- 结果 ----
     def result(self) -> Dict[str, Any]:
         if not self.done:
             self._finish(False, "episode_ended")
+        self._flush_pending_losses()
         scored = [st for st in self.steps if st["required"]]
         achieved = [st for st in scored if self.trackers[st["id"]].first_t is not None]
         progress = len(achieved) / len(scored) if scored else (1.0 if self.success else 0.0)
