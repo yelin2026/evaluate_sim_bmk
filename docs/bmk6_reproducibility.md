@@ -125,5 +125,5 @@ python3 tools/bmk6/analyze.py ~/bmk6/*.json
 - 只测了 task 3 的 L0。另外两个任务（微波炉门的关节、保温壶）没有单独测。物理设置相同，结论 1–3 预计同样成立，但对扰动的敏感度要各自测。
 - 跨机器只比较了这两台机器，而且两台都是 AMD CPU。Intel CPU 没有测。manifest 记录了机器信息（CPU、GPU），不一致时只报告；需要严格时用 `--strict-machine`。
 - 1/200 下只比较了打印精度（mm），没有逐位比对完整状态。
-- G2（Genie Sim 路径，`bmk_bench.sh`）的物理由 Genie Sim 的 app.py 建立，用的是 GPU PhysX。没有接入这套设置，因为改成 CPU 会改变已有 G2 基线的行为，需要用户决定。
+- G2（Genie Sim 路径，`bmk_bench.sh`）**不接入**这套设置（用户 2026-11-25 决定）：G1 和 G2 是不同类型的机器人，结果本来就不直接比；G2 的夹爪力、门摩擦等参数是在 Genie Sim 自己的物理设置下调好的，改设置会让它们和已有 G2 基线失效。G2 的物理由 Genie Sim 的 app.py 建立（`APICore._configure_physics_scene`）：`enable_gpu_dynamics` 缺省关（CPU 动力学），120 Hz，没开增强确定性，TGS / CCD / 稳定化取 Isaac 缺省。G2 的可复现性没有测；需要时可在 `_configure_physics_scene` 之后调 `bmk.sim_settings.apply_physics_settings(stage, canonical(), set_dt=False)`。
 - 策略推理（GPU）的确定性属于 BMK 7/运行器的范围，这里没有覆盖。
