@@ -56,8 +56,8 @@ for m in man:
     sc = 1 if m["kosmo_task"] == "open_microwave" else 2
     rows.append((m["layout"], m["kosmo_task"], f"{m['task']} {m['spec']} {gf} {sc}"))
 # 交错排：开微波炉 L0、移保温壶 L0、装饮料 L0、开微波炉 L1……——额度或时间不够时三个任务都有数据
-order = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart": 2}
-rows.sort(key=lambda r: (r[0], order[r[1]]))
+order = {"open_microwave": 0, "move_thermos_to_table": 1, "move_orange_to_table": 1, "cart_drinks_to_cart": 2}
+rows.sort(key=lambda r: (r[0], order.get(r[1], 9)))      # K02 v0.2 是 move_orange_to_table：不在表里会 KeyError
 open(f"{outb}/episodes.txt", "w").write("\n".join(r[2] for r in rows) + "\n")
 PY
 fi
