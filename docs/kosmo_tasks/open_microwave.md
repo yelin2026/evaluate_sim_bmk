@@ -53,7 +53,7 @@ L1–L4 把微波炉从水吧台搬到卡座桌上，原位留空（右列截图
   - 任务 USD 里引用的是 `g1-29dof-dex3-base-fix-usd`（Dex3 三指手、固定基座）；
   - G1 测评运行器 `tools/g1/run_episode.py` 在会话层换成 `g1-29dof-dex1-base-fix-usd`（Dex1 两指夹爪），默认物理 120 Hz、控制 30 Hz、回合上限 `--max-s 40`。
 - 起始位姿：骨盆 xy 与朝向见上表；手臂初始关节角来自任务文件 `init_joint_positions_deg`。已知问题：L0 初始姿态双手搭在台面边缘；`arms_down` 姿态目前并没有真正垂下（肘 0 = 前臂朝前）。
-- 观测 / 动作 / 频率：g1-bmk/0.1，见 [docs/g1_interface.md](../g1_interface.md)。这个任务用 base-fix 模式就够：机器人开局就站在操作位，物理 120 Hz、控制 30 Hz。
+- 观测 / 动作 / 频率：g1-bmk/0.1，见 [docs/g1_interface.md](../g1_interface.md)。开局站在过道上：L0–L4 起点离微波炉中心 0.87 m、离门面约 0.69 m，固定基座够不着把手，**先走到微波炉前是任务的一部分**（用户 2026-11-25 决定保持此站位；K01 0.1.2 `07049a1`）。物理 120 Hz、控制 30 Hz。G1 走路接入运行器之前，固定基座测评用 `--start-pose` 覆盖成 BMK2 参考解站位（`kosmo/oracle_plans/mw_L*.json`），这种结果不含走近这一步，报告里要单独标明。
 
 ## 5. 成功判定、分项指标与惩罚（BMK 4：`specs/tasks/K01.yaml` v0.1.0）
 
@@ -75,7 +75,7 @@ L1–L4 把微波炉从水吧台搬到卡座桌上，原位留空（右列截图
 
 | 项 | 内容 |
 |---|---|
-| 时限 | K01 `t_max` = 60 s，按控制步数计（60 × 30 Hz = 1800 步）。这是估计值，等参考解出来后按“示范时长 × 2”校准（[kosmo_baselines.md §5](../kosmo_baselines.md)） |
+| 时限 | K01 `t_max` = 90 s，按控制步数计（90 × 30 Hz = 2700 步；0.1.2 起含走近 0.3–0.4 m）。这是估计值，等参考解出来后按“示范时长 × 2”校准（[kosmo_baselines.md §5](../kosmo_baselines.md)） |
 | 初始状态随机化 | 布局之间：L0–L4 换承载面和门朝向。布局之内的变体：bmk3 在做，代码还没提交：**TBD（bmk3-variants）** |
 | 可复现性 | 见 [bmk6_reproducibility.md](../bmk6_reproducibility.md) |
 | 训练 / 评测划分 | **TBD（bmk3-variants）** |
@@ -84,7 +84,7 @@ L1–L4 把微波炉从水吧台搬到卡座桌上，原位留空（右列截图
 ## 7. 已知局限
 
 - **现有演示视频是脚本动画，不是机器人开门**：`kosmo/render_task.py` 直接给 `door_hinge` 的角度驱动设目标（7 s 内转到 95°），机器人不碰门。视频只能说明场景和铰接正常。
-- 机器人是固定基座（base-fix），不走路；站位由布局给定。
+- 任务需要先走近微波炉；G1 行走策略还没接进运行器，在那之前只能用参考解站位覆盖做固定基座测评。
 - Dex1 稳态夹持力还没标定，契约 `grip_nominal_n: 0`，“挤坏”判据暂按原始受力算。
 - 门的物理参数：BMK1 实测过施力开门和用夹爪拉开（`kosmo/physics/results/microwave_*_L0.json`）。任务 USD 里铰链静摩擦已从 0.654 调到 1.5（`5d692b7`），因为柜体放歪时门会自己漂开 4–9°。门转到 85° 时，柜体会被反作用力带着滑 2.3 cm，所以 K01 的 `microwave_moved` 阈值取 5 cm。
 
