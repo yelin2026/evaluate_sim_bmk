@@ -108,15 +108,17 @@ def cart_layout(name, note, surface_z, drinks, start, goal, walk_yaw, face_yaw, 
 
 
 CART_DRINKS = [
+    # L0-L2 starts: the cart (0.66 m ahead) must start > 0.9 m from the drinks centre, else K03 cart_at_counter
+    # (near_point drinks_xy 0.9 m) is met at t=0 (BMK7: L2 1.3 s for a standing-still policy). Now 1.17-1.23 m.
     cart_layout("L0", "水吧台中段（首版）", WALL_Z,
                 [("GrapeJuice", -3.70, -0.24, 0), ("OrangeJuice", -3.70, -0.44, 0), ("Cola", -3.70, -0.64, 0)],
-                (-4.15, 1.20), (-4.15, -0.44), -90.0, 0.0, (-4.05, -0.44)),
+                (-4.15, 1.45), (-4.15, -0.44), -90.0, 0.0, (-4.05, -0.44)),
     cart_layout("L1", "水吧台靠微波炉一侧，可乐在左、间距不等", WALL_Z,
                 [("Cola", -3.68, -1.22, 0), ("GrapeJuice", -3.72, -1.45, 35), ("OrangeJuice", -3.66, -1.63, -50)],
-                (-4.15, 0.20), (-4.15, -1.43), -90.0, 0.0, (-4.05, -1.43)),
+                (-4.15, 0.45), (-4.15, -1.43), -90.0, 0.0, (-4.05, -1.43)),
     cart_layout("L2", "水吧台水槽一侧，起点更远", WALL_Z,
                 [("OrangeJuice", -3.70, 0.58, 80), ("Cola", -3.66, 0.78, 0), ("GrapeJuice", -3.72, 0.96, -30)],
-                (-4.15, 2.05), (-4.15, 0.78), -90.0, 0.0, (-4.05, 0.78)),
+                (-4.15, 2.60), (-4.15, 0.78), -90.0, 0.0, (-4.05, 0.78)),
     # L3/L4 were on the 1.09 m island sink side: at shoulder height for the fixed-base G1, 6 rounds of fixes
     # never made them reliable (reach limit, 1-3 cm tracking error bumps the drinks). Moved to the two
     # independent booth tables (0.75 m, open +x end on the aisle at x~-7.5), user decision 2026-11-25.
