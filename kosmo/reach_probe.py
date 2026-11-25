@@ -91,7 +91,10 @@ def plan(base, drinks, slots, out_json, drop_z=0.82 + 0.15, high_z=0.82 + 0.40):
 
 
 CART_AHEAD = 0.66
-SLOT_AB = [(-0.26, 0.03), (-0.18, -0.07), (-0.10, 0.03)]  # (along walk dir, along its left normal) from cart centre
+# drop slots (along walk dir, along its left normal) from the cart centre. The handle end faces the robot
+# (-walk dir); BMK1's fitted basket has its handle-side wall only 0.30 m from the centre (other end 0.40),
+# so -0.26 would put a drink on that wall -> keep slots between -0.16 and 0.00
+SLOT_AB = [(-0.16, 0.03), (-0.08, -0.07), (-0.04, 0.05)]  # 0.00 was 4.5 cm out of reach
 
 
 def plan_layout(task_usda, out_json):

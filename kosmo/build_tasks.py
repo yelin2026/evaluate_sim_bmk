@@ -70,14 +70,16 @@ def add_cart_colliders(stage, ent_path):
     Entity-local frame is y-up: x = length (+-0.41), y = height (+-0.41, rim at +0.41), z = width (+-0.22)."""
     vis = stage.OverridePrim(f"{ent_path}/body/visual")
     vis.CreateAttribute("physics:collisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
-    floor_y = 0.47 - 0.41  # basket floor ~0.47 m above ground
+    # geometry fitted to the wire basket by BMK1 (kosmo/physics, 352b6aa): +x = handle end, the basket
+    # is shorter on the handle side (wall_f at +0.30, wall_b at -0.40); the chassis is lifted off the floor
+    # (the skid wheels, handle bar and their friction materials come from physics/physics_overrides.usda)
     boxes = {
-        "floor": ((0.0, floor_y, 0.0), (0.74, 0.02, 0.40)),
-        "wall_l": ((0.0, (floor_y + 0.41) / 2, 0.205), (0.76, 0.41 - floor_y, 0.012)),
-        "wall_r": ((0.0, (floor_y + 0.41) / 2, -0.205), (0.76, 0.41 - floor_y, 0.012)),
-        "wall_f": ((0.375, (floor_y + 0.41) / 2, 0.0), (0.012, 0.41 - floor_y, 0.40)),
-        "wall_b": ((-0.375, (floor_y + 0.41) / 2, 0.0), (0.012, 0.41 - floor_y, 0.40)),
-        "chassis": ((0.0, -0.36, 0.0), (0.70, 0.10, 0.40)),
+        "floor": ((-0.045, 0.035, 0.0), (0.69, 0.07, 0.37)),
+        "wall_l": ((-0.05, 0.19, 0.2), (0.72, 0.26, 0.02)),
+        "wall_r": ((-0.05, 0.19, -0.2), (0.72, 0.26, 0.02)),
+        "wall_f": ((0.3, 0.19, 0.0), (0.02, 0.26, 0.42)),
+        "wall_b": ((-0.4, 0.19, 0.0), (0.02, 0.26, 0.42)),
+        "chassis": ((-0.05, -0.29, 0.0), (0.7, 0.08, 0.36)),
     }
     for n, (c, size) in boxes.items():
         cube = UsdGeom.Cube.Define(stage, f"{ent_path}/simple_collision/{n}")
@@ -101,8 +103,8 @@ def xform_pose(prim, x, y, z, yaw):
 
 
 OBJ_ASSETS = {
-    "GrapeJuice": ("objects/genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda", 0.55),
-    "OrangeJuice": ("objects/genie/juice/Aligned.usda", 0.55),
+    "GrapeJuice": ("objects/genie/beverage_bottle/genie_beverage_bottle_009/Aligned.usda", 0.45),  # BMK1 masses
+    "OrangeJuice": ("objects/genie/juice/Aligned.usda", 0.45),
     "Cola": ("objects/benchmark/beverage_bottle/benchmark_beverage_bottle_001/Aligned.usda", 0.35),
     "ShoppingCart": ("objects/benchmark/shopping_cart/benchmark_shopping_cart_000/Aligned.usda", 12.0),
 }
@@ -117,6 +119,9 @@ def build(name, cfg, out=None, layout=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     layer = Sdf.Layer.CreateNew(str(out)) if not out.exists() else Sdf.Layer.FindOrOpen(str(out))
     layer.Clear()
+    # BMK1 contact-physics layer (drinks, cart wheels/handle, Dex1 finger pads, CCD) is copied next to the
+    # scene and sublayered BEFORE scene.usda so it is stronger than the scene, weaker than this layer
+    layer.subLayerPaths.append(rel("physics/physics_overrides.usda", out))
     layer.subLayerPaths.append(rel("scene.usda", out))
     stage = Usd.Stage.Open(layer)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
@@ -165,6 +170,11 @@ def build(name, cfg, out=None, layout=None):
         ent.CreateAttribute("physics:mass", Sdf.ValueTypeNames.Float).Set(float(mass))
         if oname == "ShoppingCart":
             add_cart_colliders(stage, f"/World/Objects/{oname}/entity")
+    if name == "open_microwave":
+        # hold the door closed: the asset's 0.654 N*m static friction let it drift 4-9 deg when the cabinet
+        # sits slightly tilted on the scanned counter (BMK3); 1.5 still opens with a few N at the handle (BMK1)
+        hinge = stage.OverridePrim("/World/Objects/Microwave/Model/Joints/door_hinge")
+        hinge.CreateAttribute("physxJointAxis:angular:staticFrictionEffort", Sdf.ValueTypeNames.Float).Set(1.5)
     if layout and name == "open_microwave":
         m = layout["microwave"]
         xform_pose(stage.OverridePrim("/World/Objects/Microwave"), m["xy"][0], m["xy"][1], m["z"], m["yaw"])
@@ -177,7 +187,17 @@ def build(name, cfg, out=None, layout=None):
     print("wrote", out)
 
 
+def install_physics_layer():
+    import shutil
+    src = Path(__file__).resolve().parent / "physics" / "physics_overrides.usda"
+    dst = ROOT / "physics" / "physics_overrides.usda"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    print("installed", dst)
+
+
 if __name__ == "__main__":
+    install_physics_layer()
     only = sys.argv[2:]  # optional task names
     for n, c in TASKS.items():
         if only and n not in only:
