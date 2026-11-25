@@ -202,8 +202,8 @@ for i, L in enumerate(LAYOUTS.OPEN_MICROWAVE):
     ryaw = math.degrees(math.atan2(-f[1], -f[0]))
     scene = write_wrapper(f"open_microwave_l{i}", {"/World/Objects/Microwave": ((mx, my, mz), myaw)})
     chk = {"PushPull": f"{MW}|1.309|1.86|0"}
-    task, sub = write_task("open_microwave", "microwave", i, (rx, ry), ryaw, scene, [(chk, 1800, "Open the microwave door.")],
-                           "Open the microwave door.", "open_microwave",
+    task, sub = write_task("open_microwave", "microwave", i, (rx, ry), ryaw, scene, [(chk, 1800, "Open the microwave door fully.")],
+                           "Open the microwave door fully.", "open_microwave",
                            {"action": "open", "active": {"object_id": "gripper", "primitive": None}, "extra_params": {},
                             "passive": {"object_id": "Microwave", "primitive": None}}, (mx, my, mz))
     b = bindings_for(L, "open_microwave")
