@@ -1,0 +1,327 @@
+[
+ {
+  "task": "g2m_manip_kosmo_open_microwave_l0",
+  "kosmo_task": "open_microwave",
+  "layout": "L0",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L0",
+    "mw_front": [
+     -1.0,
+     -0.0
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.4,
+   -0.15,
+   -90.0
+  ],
+  "stance": [
+   -4.415,
+   -2.645,
+   -25.0
+  ],
+  "microwave": {
+   "xy": [
+    -3.427,
+    -2.745
+   ],
+   "yaw": -90.0,
+   "z": 0.9679,
+   "cabinet_world": [
+    -3.4336,
+    -2.744,
+    0.8367
+   ],
+   "fixed": true
+  },
+  "platform": "g2_crsb_90d",
+  "robot_cfg": "G2_crsB_90d_wbc.json",
+  "instruction": "Go to the microwave on the counter and open its door.",
+  "note": "水吧台原位（扫描时的位置），门朝过道；起点离操作站位 2.5 m（G1 版开局就在门前），微波炉柜体物理固定"
+ },
+ {
+  "task": "g2m_manip_kosmo_open_microwave_l1",
+  "kosmo_task": "open_microwave",
+  "layout": "L1",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L1",
+    "mw_front": [
+     -0.866025,
+     0.5
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.4,
+   0.3,
+   -90.0
+  ],
+  "stance": [
+   -4.41,
+   -2.21,
+   -45.0
+  ],
+  "microwave": {
+   "xy": [
+    -3.55,
+    -2.71
+   ],
+   "yaw": -120.0,
+   "z": 0.9679,
+   "cabinet_world": [
+    -3.5552,
+    -2.7058,
+    0.8367
+   ],
+   "fixed": true
+  },
+  "platform": "g2_crsb_90d",
+  "robot_cfg": "G2_crsB_90d_wbc.json",
+  "instruction": "Go to the microwave on the counter and open its door.",
+  "note": "水吧台原位一带，往前挪 12 cm、门向 +y（过道北边）偏 30°；起点离操作站位 2.5 m（G1 版开局就在门前），微波炉柜体物理固定"
+ },
+ {
+  "task": "g2m_manip_kosmo_open_microwave_l2",
+  "kosmo_task": "open_microwave",
+  "layout": "L2",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L2",
+    "mw_front": [
+     -0.984808,
+     0.173648
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.45,
+   0.1,
+   -90.0
+  ],
+  "stance": [
+   -4.555,
+   -2.46,
+   -30.0
+  ],
+  "microwave": {
+   "xy": [
+    -3.58,
+    -2.7
+   ],
+   "yaw": -100.0,
+   "z": 0.9679,
+   "cabinet_world": [
+    -3.5864,
+    -2.6979,
+    0.8367
+   ],
+   "fixed": true
+  },
+  "platform": "g2_crsb_90d",
+  "robot_cfg": "G2_crsB_90d_wbc.json",
+  "instruction": "Go to the microwave on the counter and open its door.",
+  "note": "水吧台原位一带，往前挪 15 cm、门向 +y 偏 10°；起点离操作站位 2.6 m（G1 版开局就在门前），微波炉柜体物理固定"
+ },
+ {
+  "task": "g2m_manip_kosmo_open_microwave_l3",
+  "kosmo_task": "open_microwave",
+  "layout": "L3",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L3",
+    "mw_front": [
+     -1.0,
+     -0.0
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.4,
+   -2.1,
+   90.0
+  ],
+  "stance": [
+   -4.59,
+   0.415,
+   -5.0
+  ],
+  "microwave": {
+   "xy": [
+    -3.64,
+    0.44
+   ],
+   "yaw": -90.0,
+   "z": 0.9712,
+   "cabinet_world": [
+    -3.6466,
+    0.441,
+    0.84
+   ],
+   "fixed": true
+  },
+  "platform": "g2_crsb_90d",
+  "robot_cfg": "G2_crsB_90d_wbc.json",
+  "instruction": "Go to the microwave on the counter and open its door.",
+  "note": "水吧台中段（水槽左侧），贴台面前沿，门朝过道；起点离操作站位 2.5 m（G1 版开局就在门前），微波炉柜体物理固定"
+ },
+ {
+  "task": "g2m_manip_kosmo_open_microwave_l4",
+  "kosmo_task": "open_microwave",
+  "layout": "L4",
+  "spec": "specs/tasks/K01.yaml",
+  "bindings": {
+   "mw": "Microwave",
+   "geo": {
+    "layout": "L4",
+    "mw_front": [
+     -0.939693,
+     -0.34202
+    ],
+    "support": "wall_counter",
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.3,
+   -2.8,
+   90.0
+  ],
+  "stance": [
+   -4.46,
+   -0.5,
+   12.0
+  ],
+  "microwave": {
+   "xy": [
+    -3.57,
+    -0.16
+   ],
+   "yaw": -70.0,
+   "z": 0.9712,
+   "cabinet_world": [
+    -3.5766,
+    -0.1613,
+    0.84
+   ],
+   "fixed": true
+  },
+  "platform": "g2_crsb_90d",
+  "robot_cfg": "G2_crsB_90d_wbc.json",
+  "instruction": "Go to the microwave on the counter and open its door.",
+  "note": "水吧台中段，贴台面前沿、门向 -y（过道南边）偏 20°；起点离操作站位 2.3 m（G1 版开局就在门前），微波炉柜体物理固定"
+ }
+]
