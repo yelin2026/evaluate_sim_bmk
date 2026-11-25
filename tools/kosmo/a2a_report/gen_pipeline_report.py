@@ -30,7 +30,7 @@ def ts(x, fmt="%m-%d %H:%M"):
 
 
 def short(t):
-    return t.replace("g2op_manip_kosmo_", "").replace("g1a2a_", "")
+    return t.replace("g2op_manip_kosmo_", "").replace("g2m_manip_kosmo_", "").replace("g1a2a_", "")
 
 
 n_launch, n_valid = len(EP), len(V)

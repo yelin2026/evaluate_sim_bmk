@@ -1,6 +1,7 @@
 """报告里不随每轮评测变化的说明：被测方 / 本体 / 平台的固定描述、链路组成、P110 环境。
 随每轮变化的（评测时间、推理强度、代码版本、回合数、结论……）一律由 build_meta.py 从数据算，不写在这里。
 换被测方、换本体、换机器时改这里。"""
+import os as _os_m
 DUT_SHORT = "Opus 5.5 + Agent2Act"
 ROBOT_SHORT = "G2"
 COVER = {
@@ -40,6 +41,22 @@ P110_ENV = [
     "genie_sim 克隆同一提交 a3995e9，每次批跑同步工作站本地改动；每张卡第一次启动 Isaac 编译着色器约 160 s。",
     "P110 → Mac 只有约 7 KB/s：规划器在 P110 本机调 claude -p，视频在 P110 上剪短后再传。",
 ]
+
+
+# 移动版 G2（g2crsb90d，Agent2Act 加了底盘控制，见 docs/agent2act_base_control.md）：manifest 是 configs/kosmo_g2m/* 时用
+if "kosmo_g2m" in _os_m.environ.get("MANIFEST", "") or _os_m.environ.get("A2A_ROBOT", "").lower() == "g2m":
+    ROBOT_SHORT = "G2 移动版"
+    COVER = {**COVER,
+             "被测方": "Claude Opus 5.5（规划）+ genie_sim 自带 Agent2Act（motion 模式，末端位姿动作；加了底盘控制 base_move，控手臂、腰和底盘）",
+             "接入条件": "动作档：末端位姿 + 夹爪 + 底盘平移 / 转向；观测：头部 / 两腕 RGB + 深度；不给真值",
+             "本体": "智元 G2 移动版（genie_sim g2crsb90d：crsB 底盘 + 90d 夹爪），开局站在过道，要自己走到操作位"}
+    VERSIONS = {**VERSIONS,
+                "评测集": "kosmo BMK × 5 布局，移动版 G2 genie_sim 任务 g2m_manip_kosmo_*_l0–l4（微波炉在水吧台、柜体固定）",
+                "判定卡": "specs/tasks/K01–K03，绑定 configs/kosmo_g2m/*.json",
+                "资产": "kosmo_5_tea_room_20261125_1 茶水间美化版（FP32 3DGS 背景 + 电器材质 / 灯光层）+ genie_sim_assets；渲染档位 rt2（bmk/render_profiles.py）",
+                "复现": "Mac 上：MANIFEST=configs/kosmo_g2m/<任务>.json A2A_CONFIG=g2crsb90d_opus55.json bash tools/kosmo/p110_a2a_launch.sh '<截止>' '<任务过滤>'"}
+    CHAIN = [("genie_sim 任务", "g2m_manip_kosmo_* ，G2_crsB_90d + free_base，Isaac Sim 6.2，物理 60 Hz / 控制 30 Hz")] + CHAIN[1:2] + \
+            [("Agent2Act", "genie_sim 自带，motion 模式，末端位姿 + 夹爪 + 底盘（base_move 补丁，fe689d0）")] + CHAIN[3:]
 
 
 # G1 版（tools/g1/a2a/：Opus 5.5 + Agent2Act 经 G1 桥控制 Unitree G1，固定基座）：A2A_ROBOT=g1 时用下面这些

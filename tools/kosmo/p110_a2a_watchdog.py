@@ -75,6 +75,7 @@ RUN_CFG = json.load(open(OUT / a.run_id / "run_config.json")) if (OUT / a.run_id
 MANIFEST_SPEC = os.environ.get("MANIFEST") or RUN_CFG.get("manifest") or "configs/kosmo_g2/manifest.json"
 A2A_CFG = os.environ.get("A2A_CONFIG") or RUN_CFG.get("a2a_config") or "g2_opus55_low.json"
 MANIFEST = [m for f in MANIFEST_SPEC.split(",") for m in json.load(open(CODE / f))]
+os.environ["MANIFEST"] = MANIFEST_SPEC      # 子进程（make_reports.sh → meta_static）按它选本体描述
 ALL = [m["task"] for m in MANIFEST]
 ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "move_orange_to_table": 1, "cart_drinks_to_cart": 2}
 ALL.sort(key=lambda t: (next(m["layout"] for m in MANIFEST if m["task"] == t),
@@ -256,7 +257,7 @@ while True:
                 time.sleep(10)
                 # 记下被打断的回合：额度用完时还在跑的
                 for c in running_at:
-                    task = re.sub(r"^a2a_.*?_(g2op_manip_kosmo_\w+_l\d)$", r"\1", c)
+                    task = re.sub(r"^a2a_.*?_(g2(?:op|m)_manip_kosmo_\w+_l\d)$", r"\1", c)
                     eps = sorted(ep_dirs(task), key=lambda p: p.stat().st_mtime)
                     if eps:
                         rs = last_snapshot(eps[-1])
