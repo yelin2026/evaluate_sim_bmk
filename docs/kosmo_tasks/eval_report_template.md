@@ -27,12 +27,12 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 | 字段 | 来源 | 含义 |
 |---|---|---|
-| `task` | kosmo 新增（= `runner.task`） | `open_microwave` / `move_thermos_to_table` / `cart_drinks_to_cart` |
+| `task` | kosmo 新增（= `runner.task`） | `open_microwave` / `move_orange_to_table` / `cart_drinks_to_cart`。2026-11-25 前的旧回合是 `move_thermos_to_table`，报告里按回合实际跑的任务起名，旧数据不改写成橘子 |
 | `layout` | kosmo 新增（= `runner.level`） | `L0`–`L4` |
 | `variant`、`seed`、`split` | kosmo 新增，**TBD（bmk3-variants）** | 布局内扰动编号、随机种子、`train` / `val` / `test` |
 | `instruction` | 任务文件 customData（变体时取实际下发的那句） | |
 | `valid` | `result.json.valid` + `bmk/validity.py` | 无效回合（仿真崩溃、初始化没摆好）不计分，自动重跑 |
-| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本：`K01` / `K02` / `K03`，目前都是 `0.1.0`（`specs/tasks/`） |
+| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本：`K01` 是 `0.1.1`（touch 只计进度），`K02` 是 `0.2.0`（橘子），`K03` 是 `0.1.0`（`specs/tasks/`） |
 | `success` | 判定记录 | 严格成功（达成并保持够） |
 | `end_reason` | 判定记录 | `success` / `timeout` / `episode_ended` / `violation:<名>` / `fail:<名>` |
 | `progress`、`safe_progress` | 判定记录 | 进度分 = 达成的必需检查点 / 必需检查点数；有安全事件时 safe_progress = 0 |
@@ -114,16 +114,16 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 - 日期：2026-MM-DD；run_id `20261201-model-test`
 - 被测：〈模型名 / 推理服务地址〉；机器人 Unitree G1 29DoF + Dex1，接口 g1-bmk/0.1（base-fix / floating）；仿真 Isaac Sim 6.2（geniesim4 / P110）
-- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；manifest 〈指纹〉；判定卡 K01 / K02 / K03 @0.1.0
+- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；manifest 〈指纹〉；判定卡 K01 @0.1.1、K02 @0.2.0、K03 @0.1.0
 - 回合：3 任务 × 5 布局 × 〈k〉变体 × 〈r〉次 = 〈N〉个有效回合（无效 〈m〉个，已重跑）
 
 **总表**
 
 | 任务 | 类型 | n | 严格成功率 [95% CI] | 进度分 | 安全事件率 |
 |---|---|---|---|---|---|
-| open_microwave | basic | 50 | 0.62 [0.48, 0.74] | 0.81 | 0.04 |
-| move_thermos_to_table | basic | 50 | 0.18 [0.10, 0.31] | 0.44 | 0.10 |
-| cart_drinks_to_cart | long_horizon | 50 | 0.04 [0.01, 0.13] | 0.37 | 0.06 |
+| K01 开微波炉 | basic | 50 | 0.62 [0.48, 0.74] | 0.81 | 0.04 |
+| K02 把橘子拿到卡座桌 | basic | 50 | 0.18 [0.10, 0.31] | 0.44 | 0.10 |
+| K03 饮料放进购物车 | long_horizon | 50 | 0.04 [0.01, 0.13] | 0.37 | 0.06 |
 | **official（basic 等权）** | | | **0.40** | | |
 | **official（long_horizon）** | | | **0.04** | | |
 
@@ -131,9 +131,9 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 | 任务 | L0 | L1 | L2 | L3 | L4 |
 |---|---|---|---|---|---|
-| open_microwave | 0.9 | 0.6 | 0.6 | 0.5 | 0.5 |
-| move_thermos_to_table | 0.3 | 0.2 | 0.1 | 0.2 | 0.1 |
-| cart_drinks_to_cart | 0.1 | 0.1 | 0.0 | 0.0 | 0.0 |
+| K01 开微波炉 | 0.9 | 0.6 | 0.6 | 0.5 | 0.5 |
+| K02 把橘子拿到卡座桌 | 0.3 | 0.2 | 0.1 | 0.2 | 0.1 |
+| K03 饮料放进购物车 | 0.1 | 0.1 | 0.0 | 0.0 | 0.0 |
 
 **子任务表（cart_drinks_to_cart，K03 检查点）**
 
@@ -149,15 +149,15 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 | 任务 | 第 1 | 第 2 | 第 3 |
 |---|---|---|---|
-| open_microwave | touch ×10 | door_60 ×7 | door_45 ×2 |
-| move_thermos_to_table | grasp ×22 | carried ×13 | placed ×6 |
-| cart_drinks_to_cart | in_cart_1 ×20 | in_cart_2 ×13 | cart_at_counter ×10 |
+| K01 开微波炉 | touch ×10 | door_60 ×7 | door_45 ×2 |
+| K02 把橘子拿到卡座桌 | grasp ×22 | carried ×13 | placed ×6 |
+| K03 饮料放进购物车 | in_cart_1 ×20 | in_cart_2 ×13 | cart_at_counter ×10 |
 
 失败标签计数（示例）：`timeout` 70，`grasp_miss` 31，`slipped` 12，`drop_outside` 9，`knock_over` 5。
 
 **违规表**
 
-| 违规 | open_microwave | move_thermos_to_table | cart_drinks_to_cart |
+| 违规 | K01 开微波炉 | K02 把橘子拿到卡座桌 | K03 饮料放进购物车 |
 |---|---|---|---|
 | knock_over | 1 | 4 | 2 |
 | collision_scene | 1 | 1 | 1 |
@@ -167,9 +167,9 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 | 任务 | 成功 | 失败 |
 |---|---|---|
-| open_microwave | `videos/open_microwave_L0_s1000.mp4` | `videos/open_microwave_L3_s1012.mp4`（握把手滑脱） |
-| move_thermos_to_table | `videos/move_thermos_to_table_L0_s1001.mp4` | `videos/move_thermos_to_table_L2_s1007.mp4`（`grasp_miss`） |
-| cart_drinks_to_cart | `videos/cart_drinks_to_cart_L1_s1004.mp4` | `videos/cart_drinks_to_cart_L1_s1003.mp4`（橙汁掉在车外） |
+| K01 开微波炉 | `videos/open_microwave_L0_s1000.mp4` | `videos/open_microwave_L3_s1012.mp4`（握把手滑脱） |
+| K02 把橘子拿到卡座桌 | `videos/move_orange_to_table_L0_s1001.mp4` | `videos/move_orange_to_table_L2_s1007.mp4`（`orange_rolled_off`） |
+| K03 饮料放进购物车 | `videos/cart_drinks_to_cart_L1_s1004.mp4` | `videos/cart_drinks_to_cart_L1_s1003.mp4`（橙汁掉在车外） |
 
 **结论**（2–4 句）：〈最主要的瓶颈在哪个子任务 / 布局；和上一版或基线相比的变化；值得复查的回合〉。
 

@@ -23,12 +23,12 @@ import layouts  # noqa: E402
 
 VIEWS = {
     "open_microwave": [("main", "微波炉近景"), ("orig_spot", "水吧台原位（已移走）")],
-    "move_thermos_to_table": [("start", "起始：水吧台"), ("table", "目标桌")],
+    "move_orange_to_table": [("start", "起始：水吧台上的橘子"), ("table", "目标桌")],
     "cart_drinks_to_cart": [("aisle", "通道（推车段）"), ("counter", "台面（放饮料段）")],
 }
 # stills rendered before a layout change (kosmo/layouts.py) and not re-rendered yet: (task, layout, view) -> label
 STALE = {
-    # e.g. ("move_thermos_to_table", "L2", "start"): "旧截图：……",
+    # e.g. ("move_orange_to_table", "L2", "start"): "旧截图：……",
 }
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
@@ -143,10 +143,10 @@ def topdown(task, fs, out, font_path):
                         arrowprops=dict(arrowstyle="-|>", color=c, lw=1.2, ls="--"), zorder=7)
             robot_marker(ax, L["robot_xy"], L["robot_yaw_deg"], c, f"{n} {L['note']}")
             ax.text(mx, my, n, ha="center", va="center", fontsize=8, weight="bold", zorder=9)
-        elif task == "move_thermos_to_table":
-            src = L["thermos_xy"] or layouts.KETTLES[L["thermos"]]
+        elif task == "move_orange_to_table":
+            src = L["orange_xy"]
             gx, gy = L["goal_xy"]
-            ax.plot(*src, "s", ms=7, color=c, mec="k", mew=0.6, zorder=8)
+            ax.plot(*src, "o", ms=8, color=c, mec="k", mew=0.6, zorder=8)
             ax.plot(gx, gy, "*", ms=14, color=c, mec="k", mew=0.6, zorder=8)
             robot_marker(ax, L["robot_xy"], L["robot_yaw_deg"], c, f"{n} {L['note']}")
             ax.annotate("", xy=(gx, gy), xytext=src,
@@ -167,9 +167,13 @@ def topdown(task, fs, out, font_path):
                 ax.plot(dx, dy, mk, ms=6, color=c, mec="k", mew=0.5, zorder=8)
             ax.text(sx - 0.12, sy, n, ha="right", fontsize=8, weight="bold", color=c, zorder=9)
 
+    if task == "move_orange_to_table":  # the kettles stay home as distractors
+        for kx, ky in layouts.KETTLES.values():
+            ax.plot(kx, ky, "s", ms=5, color="#888", mec="k", mew=0.4, zorder=7)
+
     # framing per task
     lim = {"open_microwave": ((-9.5, -2.6), (-8.4, 3.8)),
-           "move_thermos_to_table": ((-9.5, -2.6), (-8.4, 3.8)),
+           "move_orange_to_table": ((-9.5, -2.6), (-8.4, 3.8)),
            "cart_drinks_to_cart": ((-9.5, -3.0), (-4.4, 3.4))}[task]
     ax.set_xlim(*lim[0])
     ax.set_ylim(*lim[1])
@@ -179,7 +183,7 @@ def topdown(task, fs, out, font_path):
     ax.set_ylabel("y / m")
     legend_extra = {
         "open_microwave": "方块 = 微波炉（虚线箭头 = 门朝向）；圆点+箭头 = G1 起点与朝向",
-        "move_thermos_to_table": "方块 = 保温杯起点；星 = 桌面目标点；点线 = 搬运示意（非真实路径）；圆点+箭头 = G1 起点",
+        "move_orange_to_table": "大圆点 = 橘子起点；灰方块 = 原地不动的 4 只壶；星 = 桌面目标点；点线 = 搬运示意（非真实路径）；圆点+箭头 = G1 起点",
         "cart_drinks_to_cart": "淡色框 = 购物车起点；实线 = 推车路线→停车→转身；+ 葡萄汁 ○ 橙汁 △ 可乐",
     }[task]
     ax.set_title(f"{task}：L0–L4 俯视示意\n{legend_extra}\n灰 = 台面（射线网格）  深灰 = 台面上已有物体  绿 = 可放置空区",
