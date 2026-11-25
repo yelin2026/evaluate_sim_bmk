@@ -70,7 +70,7 @@ def sh(cmd, timeout=600):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
 
 
-MANIFEST = json.load(open(CODE / "configs/kosmo_g2/manifest.json"))
+MANIFEST = [m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))]
 ALL = [m["task"] for m in MANIFEST]
 ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart": 2}
 ALL.sort(key=lambda t: (next(m["layout"] for m in MANIFEST if m["task"] == t),

@@ -31,6 +31,7 @@ steps:
     expr:
       all:
         - holding: {obj: $thermos}
+        - displaced: {obj: $thermos, min_cm: 25}   # 真的搬走了：G2 版 L3/L4 目标就在同一台面 0.65 m 外，只看“离目标 0.5 m 内”一抓起就满足
         - near_polygon: {obj: $thermos, polygon: $geo.goal_polygon, dist_m: 0.5}
   - id: placed
     expr: &placed

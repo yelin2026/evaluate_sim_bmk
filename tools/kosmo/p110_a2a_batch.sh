@@ -13,7 +13,7 @@ ROOTFS=/mnt/data/yelin/geniesim4/rootfs
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
 GPUS=${P110_GPUS:-"0 2 3 6 7"}
-A2A_CONFIG=${A2A_CONFIG:-g2_opus55_low.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
+A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
 SLOTS=${SLOTS_PER_GPU:-3}
 MAX_USED_MB=${MAX_USED_MB:-70000}
 DEADLINE=$(date -d "$DEADLINE_STR" +%s)
@@ -22,28 +22,29 @@ chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
 echo "[batch] run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽"
 # 批跑配置写进 run 目录：汇总 / 报告从这里读被测配置，不靠人记
 cat > "$OUTB/run_config.json" <<JSON
-{"run_id": "$RUN_ID", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
+{"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "started": $(date +%s)}
 JSON
 
-# 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）
-if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
+# 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
+if [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
   mkdir -p "$OUTB/bridge"
   nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
     --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
   echo $! > "$OUTB/bridge.pid"
   sleep 2
 fi
-(exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
+[ "${POLICY:-a2a}" = ref ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
 
 # 每个回合的绑定 JSON、判定卡、夹爪力。EPISODES_FILE 给了就直接用（看门狗续跑 / 加并行时用：
 # 每行 "任务 判定卡 夹爪力 StepOut倍数 [恢复点]"，恢复点 = 容器里的 /runs/<旧 run>/<任务>/hook/<目录>/snapshots.jsonl@<秒>，绑定 JSON 已拷进 $OUTB）
 if [ -n "${EPISODES_FILE:-}" ]; then
   cp "$EPISODES_FILE" "$OUTB/episodes.txt"
 else
-/usr/bin/python3.11 - "$CODE_HOST/configs/kosmo_g2/manifest.json" "$OUTB" "$FILTER" <<'PY'
+/usr/bin/python3.11 - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" <<'PY'
 import json, re, sys
-man, outb, flt = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
+code, mans, outb, flt = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+man = [m for f in mans.split(",") for m in json.load(open(f"{code}/{f}"))]   # MANIFEST 可给多份（逗号分隔）
 rows = []
 for m in man:
     if not re.search(flt, m["task"]):
@@ -60,6 +61,21 @@ rows.sort(key=lambda r: (r[0], order[r[1]]))
 open(f"{outb}/episodes.txt", "w").write("\n".join(r[2] for r in rows) + "\n")
 PY
 fi
+# 每回合要多少墙钟才能走满判定卡时限：t_max ÷ 每次决策执行的仿真时间（execute_steps ÷ 30 Hz）× 每次决策耗时（SEC_PER_DECISION，缺省 25 s）。
+# 分到的墙钟不够时打印提醒（不改分配）；数字写进 need_wall.json 供报告用
+/usr/bin/python3.11 - "$CODE_HOST" "$A2A_CONFIG" "$OUTB" "${SEC_PER_DECISION:-25}" "${POLICY:-a2a}" <<'PY'
+import json, re, sys
+code, cfg, outb, spd, pol = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), sys.argv[5]
+ex = json.load(open(f"{code}/configs/agent2act/{cfg}"))["execution"]["execute_steps"] if pol != "ref" else None
+need = {}
+for line in open(f"{outb}/episodes.txt"):
+    if not line.strip():
+        continue
+    task, spec = line.split()[:2]
+    tmax = float(re.search(r"^t_max:\s*([\d.]+)", open(f"{code}/{spec}").read(), re.M).group(1))
+    need[task] = round(tmax / (ex / 30.0) * spd) if ex else None
+json.dump({"execute_steps": ex, "sec_per_decision": spd, "need_wall_s": need}, open(f"{outb}/need_wall.json", "w"), indent=1)
+PY
 chown 1234:1234 "$OUTB"/*.bind.json
 
 run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
@@ -78,7 +94,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
-            --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
+            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
             --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
@@ -87,7 +103,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             --mount "type=bind,src=$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \
             --mount "type=bind,src=$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \
-            --cwd /tmp "$ROOTFS" "a2a_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
+            --cwd /tmp "$ROOTFS" "${POLICY:-a2a}_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
             "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $dl $sc $A2A_CONFIG $rs" \
             > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
@@ -116,6 +132,12 @@ for ((i = 0; i < n; i++)); do
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
   echo "[batch] 第 $((i + 1))/$n 个：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
+  need=$(/usr/bin/python3.11 - "$OUTB/need_wall.json" "$task" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["need_wall_s"].get(sys.argv[2]) or 0)
+PY
+)
+  [ "$need" -gt 0 ] && [ "$budget" -lt "$need" ] && echo "[batch] 提醒：$task 走满判定卡时限约要 $((need / 60)) 分钟墙钟，只分到 $((budget / 60)) 分钟，成绩会被时间截断"
   run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}" < /dev/null &
   sleep 30     # 错开启动
 done

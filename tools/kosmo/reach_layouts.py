@@ -105,7 +105,9 @@ for m in man:
         print(f"{m['task']:40s} 把手 base{np.round(to_base(rb, h), 2)}  捏把手可达:{grasp_ok or '无'}  拉到 85°:{arc_ok or '无'}")
     elif t == "move_thermos_to_table":
         lay = LAY.MOVE_THERMOS[i]; k = lay["thermos"]
-        T = xform_of(f"/World/Objects/{k}"); kyaw = math.degrees(math.atan2(T[0, 1], T[0, 0]))
+        stw = Usd.Stage.Open(f"/geniesim_assets/background/kosmo_appliances/genie_g2/move_thermos_l{i}.usda")   # G2 外壳可能改了朝向
+        T = np.array(UsdGeom.Xformable(stw.GetPrimAtPath(f"/World/Objects/{k}")).ComputeLocalToWorldTransform(0))
+        kyaw = math.degrees(math.atan2(T[0, 1], T[0, 0]))
         kxy = lay["thermos_xy"] or LAY.KETTLES[k]
         # 把手相对壶身（L0 前左那只实测：中心偏 (-0.052,-0.037) @ yaw 15.6°，z 0.99）
         off = rotz(np.array([-0.052, -0.037, 0]), kyaw - 15.6)
@@ -122,12 +124,14 @@ for m in man:
         print(f"{m['task']:40s} 壶 yaw {kyaw:6.1f}° 把手 base{np.round(hb, 2)} 朝向{np.round(zb[:2], 2)}  捏把手:{grasp_ok or '无'}  放目标:{place_ok or '无'}")
     else:
         lay = LAY.CART_DRINKS[i]
-        cart = m["cart"]; side_fwd = np.array([1.0, 0, 0])
-        Rs_ = frame(side_fwd, [0, 1.0, 0])
-        drop = to_base(rb, [cart[0] + (0.12 if rb[2] == 0 else -0.12) , cart[1] + (0.20 if rb[2] == 0 else -0.20), 0.824 + 0.05 + 0.09])
+        Rs_ = frame(np.array([1.0, 0, 0]), [0, 1.0, 0])
+        # 车筐近端上方的落点（机器人系；购物车按 build_g2_layouts 停在机器人右前方，前 0.18、右 0.81），三个里有一个够得着就算
+        drops = [np.array(d) for d in ((0.30, -0.61, 0.96), (0.25, -0.70, 0.98), (0.35, -0.55, 1.00))]
         res = []
+        over = {d[0]: d[1:3] for d in m.get("drinks") or []}      # G2 版可能改过瓶位（L3/L4 收拢）
         for n, x, y, z, yw in lay["drinks"]:
+            x, y = over.get(n, (x, y))
             gb = to_base(rb, [x, y, z])
-            ok = try_path([gb - [0.12, 0, 0], gb, gb + [0, 0, 0.12], drop], [Rs_] * 4)
+            ok = sorted({sd for d in drops for sd in try_path([gb - [0.12, 0, 0], gb, gb + [0, 0, 0.12], d], [Rs_] * 4)})
             res.append(f"{n}:{ok or '无'}")
-        print(f"{m['task']:40s} 车筐落点 base{np.round(drop, 2)}  " + "  ".join(res))
+        print(f"{m['task']:40s} " + "  ".join(res))

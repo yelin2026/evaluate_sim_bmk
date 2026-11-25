@@ -9,7 +9,8 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
   bmk_python <其他>              → 原样交给 python3.12（Genie Sim 的子进程也会继承 GENIESIM_PY_CMD）
 
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
-BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）。
+BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
+BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）。
 """
 import importlib.abc
 import importlib.machinery
@@ -63,6 +64,8 @@ def _patch(mod):
         _settle_timeout(float(os.environ["BMK_SETTLE_TIMEOUT"]))
     if os.environ.get("BMK_WALL_DEADLINE"):
         _wall_deadline(float(os.environ["BMK_WALL_DEADLINE"]))
+    if os.environ.get("BMK_CARD_END"):
+        _card_end(active)
 
 
 def _wall_deadline(deadline):
@@ -88,6 +91,34 @@ def _wall_deadline(deadline):
 
     ca.StepOut.update = update
     print(f"[bmk] 墙钟截止 {full}：到点 StepOut 判超时", flush=True)
+
+
+def _card_end(active):
+    """BMK_CARD_END=1：回合长度交给判定卡。Genie Sim 在 problems.json 里给每一段写死 StepOut（如抓取 600 步 = 20 s），
+    某一段超了就整回合判失败结束，即使判定卡的总时限（K02 180 s、K03 300 s）还远没到；BMK_STEPOUT_SCALE 只是放宽倍数。
+    这里把每段 StepOut 的上限设成不会自己到期，改为判定钩子的判定器判完（成功保持够 / 致命违规 / 超过 t_max）时让
+    正在计时的 StepOut 到期，Genie Sim 照常收尾（录像、frames.json、判定记录都写出）。与 BMK_WALL_DEADLINE 可同时用。"""
+    from geniesim_benchmark.plugins.ader.action import common_actions as ca
+
+    so, upd = ca.StepOut.__init__, ca.StepOut.update
+    note = []
+
+    def step_out_init(self, env, max_step):
+        so(self, env, 10 ** 9)
+
+    def update(self, delta_time):
+        if self.is_running() and not self._done_flag:
+            j = next((hk.judge for hk in active if getattr(hk, "judge", None) is not None and hk.judge.done), None)
+            if j is not None:
+                self._done_flag = True
+                self.progress_info["SCORE"] = 1 if j.success else 0
+                if not note:
+                    note.append(1)
+                    print(f"[bmk] 判定卡判完（{j.end_reason}），结束回合", flush=True)
+        return upd(self, delta_time)
+
+    ca.StepOut.__init__, ca.StepOut.update = step_out_init, update
+    print("[bmk] 回合长度交给判定卡：Genie Sim 各段 StepOut 不再自己到期", flush=True)
 
 
 def _workaround_trash_pickup():

@@ -13,3 +13,13 @@
 
 其余（五候选 IK、夹爪中心、三相机标定、执行参数）不动。在容器里 `/workspace/source/agent2act` 下运行（URDF 等相对路径以它为准）。
 和官方直接调 API 的差别（写进测试报告）：模型经 Claude Code 看图（Read 工具读图片文件），系统提示整段替换；深度用图片而不是逐像素查询。
+
+`g2_opus55_low.json`：同上，规划器推理强度 low（2026-11-24 夜间批跑为省 Claude Code 额度用）。
+
+`g2_opus55_v2.json`（2026-11-25 起的缺省）：在 low 版基础上改三项，原因是第一轮 15 回合全部失败的复盘（docs/kosmo_tasks/a2a_g2_eval_log.md）：
+
+| 项 | low 版 | v2 | 原因 |
+|---|---|---|---|
+| execution.execute_steps | 10 | 45 | 每次决策只执行规划动作的前 10 步（0.33 s）、其余丢弃；Opus 每次决策约 21 s，仿真 1 分钟要墙钟约 1 小时，回合都走不到判定卡时限。45 步 = 1.5 s |
+| execution.terminal_on_planning_exhaustion | true | false | 五个候选动作全被拒（如手臂当前关节角越界）时整回合结束（装饮料 L4 第 8 s 就这样结束）；改为原地保持、下次再规划，回合长度交给判定卡 |
+| planner.reasoning_effort | low | high | 恢复默认强度；low 只是为省额度 |

@@ -40,6 +40,13 @@ AISLE_X = -4.25               # 沿墙过道中线（水吧台边 -3.839，岛�
 KETTLE_OFF = LAYOUTS.KETTLE_OFF
 WALL_Z, ISLAND_Z = LAYOUTS.WALL_Z, LAYOUTS.ISLAND_Z
 ISLAND_WING_Z = 1.092
+# 移保温壶 L3/L4：目标区中心在壶右侧多远（沿水吧台）、壶的朝向。tools/kosmo/thermos_sweep.py 扫出：
+#   L3 原朝向 66°（把手朝侧面）时，捏住把手后沿台面往哪边搬都逆解不通（原 0.5 m 的设置本来就做不到）；转到 40°、
+#   站位壶右 0.30 m 时能搬到 0.45–0.65 m，取 0.60。L4（15.6°）站位壶右 0.25 m 时 0.45–0.70 m 都可达，取 0.65。
+THERMOS_SIDE_GOAL_D = {3: 0.60, 4: 0.65}
+# L2（目标是身后岛台）：原朝向 -27.7° 时捏住把手、转腰后到不了岛台上的放下点（island_place_sweep.py 扫了转腰 150–170°、
+#   各放点、站位偏移都不行，参考解实测也是转腰后够不着、壶掉地上）；转到 0°、站位往岛台侧挪 0.10 m 后转腰 170° 可放。
+THERMOS_YAW_G2 = {2: 0.0, 3: 40.0}
 SURF = surfaces()
 # 购物车车筐内部（entity 局部系：长 ±0.369、宽 ±0.199，底板顶面离地 0.484、车沿 0.824）
 BASKET_HALF_LEN, BASKET_HALF_W, BASKET_Z = 0.369, 0.199, (0.484, 0.824)
@@ -141,6 +148,15 @@ def write_instance(sub, objs, note):
     return d
 
 
+CARD = {"open_microwave": "K01", "move_thermos": "K02", "put_drinks_into_cart": "K03"}
+
+
+def card_steps(problem, hz=30):
+    import re
+    t = float(re.search(r"^t_max:\s*([\d.]+)", (REPO / f"specs/tasks/{CARD[problem]}.yaml").read_text(), re.M).group(1))
+    return int(round(t * hz))
+
+
 def write_task(task_key, short, i, robot_xy, robot_yaw, scene_usd, acts_steps, instruction, problem, stage, ws_center):
     sub = f"kosmo_{task_key}_l{i}"
     eval_name = f"kosmo_{short}_l{i}_g2_op"
@@ -157,6 +173,9 @@ def write_task(task_key, short, i, robot_xy, robot_yaw, scene_usd, acts_steps, i
     d = GS / "benchmark/config/llm_task" / sub / "0"
     d.mkdir(parents=True, exist_ok=True)
     acts = [{"ActionSetWaitAny": [chk, {"StepOut": so}]} for chk, so, _ in acts_steps]
+    # 最后一段只等：genie_sim 自带检查全过了也不立刻结束回合（2026-11-25 参考解实测：保温壶悬在目标上方时 InBBox 已通过，
+    # 回合在放下之前就结束了）。上限 = 判定卡 t_max（控制步）；评测时配 BMK_CARD_END，判定卡判完才到期
+    acts.append({"StepOut": card_steps(problem)})
     steps = [{"checker": chk, "instruction": ins, "step_out": so} for chk, so, ins in acts_steps]
     json.dump({"problem1": {"Acts": [{"ActionList": acts}], "Init": [], "Objects": [], "Problem": problem}}, open(d / "problems.json", "w"), indent=2)
     json.dump({"instructions": [{"instruction": instruction}], "subtask_steps": steps, "task_id": sub}, open(d / "instructions.json", "w"), indent=2)
@@ -198,22 +217,24 @@ for i, L in enumerate(LAYOUTS.MOVE_THERMOS):
     kx, ky = L["thermos_xy"] or LAYOUTS.KETTLES[k]
     overs = {}
     if L["thermos_xy"]:
-        overs[f"/World/Objects/{k}"] = ((kx, ky, WALL_Z + KETTLE_OFF), None)
+        overs[f"/World/Objects/{k}"] = ((kx, ky, WALL_Z + KETTLE_OFF), THERMOS_YAW_G2.get(i))
     scene = write_wrapper(f"move_thermos_l{i}", overs) if overs else write_wrapper(f"move_thermos_l{i}", {})
     # 站位沿过道的偏移：缺省壶前 +0.063（L0 实测）；L3 的壶 yaw 66°、把手朝侧面，离线可达图（tools/kosmo/reach_layouts.py）
     # 显示机器人在壶的 -0.25 ~ 0 m 范围内右手才够得着把手，取中间 -0.15
-    ry_off = {3: -0.15}.get(i, 0.063)
+    # L3/L4 目标在同一张水吧台右侧：站位往目标方向挪，让右手既够得着把手、又够得着 0.65 m 外的目标（reach_layouts.py 核对）
+    ry_off = {2: 0.063 - 0.10, 3: -0.30, 4: -0.25}.get(i, 0.063)
     rx, ry = AISLE_X, ky + ry_off
     if ky < -2.15:     # 身后是岛台侧翼（y -3.715 ~ -2.065）
         gx, gy = -4.85, max(-3.6, min(-2.18, ry))
         goal_poly = [[-5.20, gy - 0.30], [-4.66, gy - 0.30], [-4.66, min(gy + 0.30, -2.075)], [-5.20, min(gy + 0.30, -2.075)]]
         goal_z, goal_name = ISLAND_WING_Z, "island_wing"
         instr = "Pick up the thermos from the counter and put it on the island counter behind you."
-    else:              # 身后 2 m 内没有台面：放到水吧台右侧 0.5 m
-        gx, gy = -3.675, ky - 0.50
+    else:              # 身后 2 m 内没有台面：放到水吧台右侧 0.65 m（原 0.5 m 时目标区边缘离起点只有 0.36 m，
+                       # K02 的“拿到目标 0.5 m 内”一抓起就满足，2026-11-25 Opus 批跑发现）
+        gx, gy = -3.675, ky - THERMOS_SIDE_GOAL_D[i]
         goal_poly = [[-3.80, gy - 0.15], [-3.55, gy - 0.15], [-3.55, gy + 0.15], [-3.80, gy + 0.15]]
         goal_z, goal_name = WALL_Z, "wall_counter_right"
-        instr = "Pick up the thermos and put it on the counter about half a meter to your right."
+        instr = f"Pick up the thermos and put it on the counter about {round(THERMOS_SIDE_GOAL_D[i] * 100)} centimeters to your right."
     xs = [p[0] for p in goal_poly]; ys = [p[1] for p in goal_poly]
     gbox = box(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, goal_z + 0.008), (max(xs) - min(xs), max(ys) - min(ys), 0.06))
     V = f"/World/Objects/{k}/Model/Links/vessel"
@@ -240,13 +261,17 @@ for i, L in enumerate(LAYOUTS.CART_DRINKS):
     face = float(L["face_yaw"])
     cx = sum(d[1] for d in drinks) / 3; cy = sum(d[2] for d in drinks) / 3
     # 底座中心到台边（L0：台边 -3.839，底座 -4.25）、相对三瓶中点的侧向偏移（机器人系，左为正）。离线可达图：
-    # L2 偏左 0.10 时葡萄汁搬不进车筐，偏左 0.20 才行；L3/L4 在岛台（瓶心 1.18 m），右手侧抓的可达窗口只有约 0.3 m，
-    # 三瓶跨 0.4 m，最好的站位（离台边 0.46、往右挪 0.10）也只够得着 2 瓶 —— G2 固定躯干高度下的可行性限制，报告里注明
-    surf_edge_dist = {3: 0.46, 4: 0.46}.get(i, 0.41)
-    lat = {2: 0.20, 3: -0.10, 4: -0.10}.get(i, 0.10)
+    # L2 偏左 0.10 时葡萄汁搬不进车筐，偏左 0.20 才行。L3/L4 自 d79654d 起在卡座桌 T07/T08 桌端（台面 0.75 m，原来在 1.09 m
+    # 的岛台上、固定底盘只够得着 2 瓶）：tools/kosmo/reach_island_sweep.py 0.82 0.15 扫出离台边 0.41 m 时右手侧抓的可达窗口是
+    # 机器人系 y -0.64 ~ +0.12，三瓶（跨 0.4 m）放在窗口中间 → 站到三瓶中点左侧 0.26 m
+    surf_edge_dist = 0.41
+    lat = {2: 0.20, 3: 0.26, 4: 0.26}.get(i, 0.10)
     fwd = (math.cos(math.radians(face)), math.sin(math.radians(face)))
     left = (-fwd[1], fwd[0])
-    edge = -3.839 if face == 0.0 else -5.381                  # 水吧台 / 岛台水槽侧的台边 x
+    # 台边 x：放饮料的那张台面的轮廓（朝 +x 站时取最小 x，朝 -x 站时取最大 x）
+    from bmk.kosmo_layout import surface_at
+    poly = SURF[surface_at(drinks[0][1], drinks[0][2])]["polygon"]
+    edge = min(q[0] for q in poly) if face == 0.0 else max(q[0] for q in poly)
     rx = edge - fwd[0] * surf_edge_dist
     ry = cy + left[1] * lat
     cart_off = rot((0.18, -0.81), face)                       # 机器人系：前 0.18、右 0.81
@@ -273,7 +298,8 @@ for i, L in enumerate(LAYOUTS.CART_DRINKS):
     b = bindings_for(L, "cart_drinks_to_cart")
     manifest.append({"task": task, "kosmo_task": "cart_drinks_to_cart", "layout": L["name"], "spec": "specs/tasks/K03.yaml",
                      "bindings": b, "robot": [round(rx, 3), round(ry, 3), face], "cart": [round(v, 3) for v in cart] + [cart_yaw],
-                     "instruction": instr, "note": L["note"] + "；G2 版购物车停在右侧，不含推车"})
+                     "instruction": instr, "drinks": [[n, round(x, 3), round(y, 3)] for n, x, y, *_ in drinks],
+                     "note": L["note"] + "；G2 版购物车停在右侧，不含推车"})
     subs.append(sub)
 
 # robot_init_states 登记（同 open_door 的初始姿态）

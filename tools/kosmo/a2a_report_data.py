@@ -24,7 +24,8 @@ OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 RUNS = [Path(p) for p in sys.argv[2:]]
 CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if hasattr(AssetContract, "load") \
     else AssetContract(CODE / "contracts/placeholder_geniesim.yaml")
-MAN = {m["task"]: m for m in json.load(open(CODE / "configs/kosmo_g2/manifest.json"))}
+import os  # noqa: E402
+MAN = {m["task"]: m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))}
 KIND = {"K01": "basic", "K02": "basic", "K03": "long_horizon"}
 
 
