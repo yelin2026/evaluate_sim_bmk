@@ -1,8 +1,8 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T04:35:03+00:00",
+ "created": "2026-11-25T07:00:02+00:00",
  "environment": {
-  "code_commit": "3427b66f57fddb5ac301c4d21565d77b36f7f244",
+  "code_commit": "ef1acd49b19c27cf9a9ae3748482b137116bd327",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
@@ -260,7 +260,7 @@
    "size": 10036
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L3.usda": {
-   "sha256": "c8731fdca319aba8711bbd59f2abc4135ddd14183390f0d3daed1e4e311e8746",
+   "sha256": "a51535701804bd34cb8118d85387ef80a0424824ac38b93961e846b8c5658bfa",
    "size": 10438
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L3_plan.json": {
@@ -268,8 +268,8 @@
    "size": 10027
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L4.usda": {
-   "sha256": "4ef4512389c02a25ee6990fb711bb6fe582b5044e9b1f3e1907cec2124bcf54d",
-   "size": 10414
+   "sha256": "035db667dc0d59673677f31bfe4a989ac5d8c030d269c7de68da4482c755e0d8",
+   "size": 10408
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L4_plan.json": {
    "sha256": "f1b81a882fc139b35dbe6cf60af85aa239a26272bc54f7b174d79650fbad6504",
@@ -1624,5 +1624,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 659860799
+ "total_bytes": 659860793
 }
