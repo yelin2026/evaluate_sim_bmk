@@ -189,9 +189,11 @@ for task, plist in sorted(parts.items()):
                          "end_class": "invalid", "end_class_why": f"只有 {len(states)} 帧"})
             continue
         kid = Path(m["spec"]).stem
-        rep = score_episode(kid, m["bindings"], states, CONTRACT)
-        judge = rep.get("judge") or {}
         meta = json.load(open(hd / "meta.json")) if (hd / "meta.json").exists() else {}
+        # 时限按控制步计（meta.json 的 control_hz），与在线钩子、bmk.kosmo_metrics 命令行同一口径；
+        # 不给时按仿真秒，开微波炉 L0/L3 会出现在线判 timeout、离线却判 episode_ended 的不一致
+        rep = score_episode(kid, m["bindings"], states, CONTRACT, control_hz=meta.get("control_hz"))
+        judge = rep.get("judge") or {}
         online = None
         if (hd / "result.json").exists():
             try:
