@@ -221,9 +221,9 @@ categories:
     force_source: "待数据：没找到橘子耐压的公开数值；未设上限时不判挤坏"
     instances:
       # K02 0.2.0（2026-11-25）：kosmo 水吧台上的橘子（assets/fruit/orange/orange.usd，资产根就是刚体，7.4 × 7.4 × 6.4 cm，
-      # 0.174 kg）。G2 移动版把橘子作为前景物体放进场景，挂在 /Workspace/Objects/Orange（与上面的饮料一样；
-      # 钩子按名字跟踪）。没有朝向，不标 up。
-      - {id: Orange, name_zh: 橘子, prim: /Workspace/Objects/Orange, attrs: {name: 橘子}}
+      # 0.174 kg）。G2 移动版（tools/kosmo/g2m/build_move_orange.py）把橘子放在场景外壳 genie_g2/g2m_move_orange_l<i>.usda 里，
+      # 挂在 /World/Objects/Orange（与壶同一层，预开接触报告；钩子按名字跟踪）。没有朝向，不标 up。
+      - {id: Orange, name_zh: 橘子, prim: /World/Objects/Orange, attrs: {name: 橘子}}
   counter:
     instances:
       # kosmo 家电店岛台侧翼（背景碰撞体 /World/Aligned/Collision/IslandWingSurface，顶面 1.092 m），
