@@ -28,6 +28,7 @@ OBJECTS = {
     "orange": ("OrangeJuice", ASSETS / "objects/genie/juice/Aligned.usda", "entity"),
     "cola": ("Cola", ASSETS / "objects/benchmark/beverage_bottle/benchmark_beverage_bottle_001/Aligned.usda", "entity"),
     "thermos": ("KettleFrontLeft", KOSMO / "assets/kettle/asset.usda", "Model/Links/vessel"),
+    "orange_fruit": ("Orange", KOSMO / "assets/fruit/orange/orange.usd", ""),  # K02 v0.2: asset root is the body
     "cart": ("ShoppingCart", ASSETS / "objects/benchmark/shopping_cart/benchmark_shopping_cart_000/Aligned.usda", "entity"),
 }
 

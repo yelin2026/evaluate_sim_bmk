@@ -23,7 +23,7 @@ sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(_
 import common as C  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--obj", required=True, choices=["grape", "orange", "cola", "thermos", "box", "none"],
+ap.add_argument("--obj", required=True, choices=["grape", "orange", "cola", "thermos", "orange_fruit", "box", "none"],
                 help="box = 4x4x10 cm 0.3 kg test cube, none = close on nothing (gripper symmetry checks)")
 ap.add_argument("--force", type=float, default=None, help="finger 1 drive cap (N; finger 2 is mimic-coupled, ~half each)")
 ap.add_argument("--mass", type=float, default=None)
@@ -43,6 +43,8 @@ ap.add_argument("--tag", default="")
 args = ap.parse_args()
 if args.grasp == "auto":
     args.grasp = "side"
+if args.obj == "orange_fruit" and args.grip_frac == 0.45:
+    args.grip_frac = 0.5  # pinch a sphere at its equator
 
 app = C.start_app()
 import numpy as np  # noqa: E402
@@ -137,7 +139,7 @@ elif args.obj in ("box", "none"):
     C.set_xform(stage.GetPrimAtPath(obj_root), (0, 0, 0), 0.0)
 else:
     obj_root = C.add_object(stage, args.obj, (0, 0, 0), yaw)
-body_path = f"{obj_root}/{body_rel}"
+body_path = f"{obj_root}/{body_rel}" if body_rel else obj_root
 
 # parameter overrides from the command line go into the session layer itself (stronger than its sublayers)
 with Usd.EditContext(stage, stage.GetSessionLayer()):

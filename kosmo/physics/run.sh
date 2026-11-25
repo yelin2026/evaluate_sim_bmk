@@ -9,8 +9,9 @@ REPO="$(cd "$HERE/../.." && pwd -P)"
 C=geniesim4
 DST=${BMK1_DST:-/home/isaac-sim/bmk1_physics}
 script=$1; shift
-tar -C "$REPO" --exclude=__pycache__ -cf - kosmo \
-  | docker exec -i -u isaac-sim "$C" bash -c "mkdir -p $DST/out && rm -rf $DST/kosmo && tar -C $DST -xf -"
+# specs/kosmo/surfaces.json: table-top polygons (place_test.py)
+tar -C "$REPO" --exclude=__pycache__ -cf - kosmo specs/kosmo/surfaces.json \
+  | docker exec -i -u isaac-sim "$C" bash -c "mkdir -p $DST/out && rm -rf $DST/kosmo $DST/specs && tar -C $DST -xf -"
 args=""
 [ $# -gt 0 ] && args=$(printf '%q ' "$@")
 "$REPO/tools/gpu_slot.sh" docker exec -u isaac-sim "$C" bash -lc \

@@ -4,7 +4,7 @@
 # Each argument is one test: grasp:<obj>, cart, microwave:<force|gripper>, or "script.py args...".
 # No arguments = the full set. JSON results are copied to kosmo/physics/results/ by run.sh.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos "grasp_test.py --obj cola --carry --tag carry" "grasp_test.py --obj grape --carry --tag carry" "grasp_test.py --obj orange --carry --tag carry" "grasp_test.py --obj thermos --carry --tag carry" cart microwave:force microwave:gripper "g2_gripper_test.py" "g2_gripper_test.py --delta 20"
+[ $# -eq 0 ] && set -- grasp:cola grasp:grape grasp:orange grasp:thermos "grasp_test.py --obj cola --carry --tag carry" "grasp_test.py --obj grape --carry --tag carry" "grasp_test.py --obj orange --carry --tag carry" "grasp_test.py --obj thermos --carry --tag carry" cart microwave:force microwave:gripper "g2_gripper_test.py" "g2_gripper_test.py --delta 20" "grasp_test.py --obj orange_fruit" "grasp_test.py --obj orange_fruit --carry --tag carry" "place_test.py --level L0" "place_test.py --level L1" "place_test.py --level L2" "place_test.py --level L3" "place_test.py --level L4"
 for t in "$@"; do
   echo "=== $t $(date +%T)"
   case $t in

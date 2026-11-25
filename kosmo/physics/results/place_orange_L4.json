@@ -1,0 +1,66 @@
+{
+  "pass": true,
+  "criteria": {
+    "rest_moved_lt_3cm_and_stays": {
+      "pass": true,
+      "drop_cm": 0.2,
+      "v0_mps": 0.0,
+      "disp_2s_cm": 0.0,
+      "disp_10s_cm": 0.0,
+      "on_table_10s": true,
+      "speed_end_mps": 0.0
+    },
+    "drop3_moved_lt_3cm_and_stays": {
+      "pass": true,
+      "drop_cm": 3.0,
+      "v0_mps": 0.0,
+      "disp_2s_cm": 0.0,
+      "disp_10s_cm": 0.0,
+      "on_table_10s": true,
+      "speed_end_mps": 0.0001
+    },
+    "slide_moved_lt_3cm_and_stays": {
+      "pass": true,
+      "drop_cm": 1.0,
+      "v0_mps": 0.1,
+      "disp_2s_cm": 0.42,
+      "disp_10s_cm": 0.42,
+      "on_table_10s": true,
+      "speed_end_mps": 0.0
+    },
+    "fast_moved_lt_3cm_and_stays": {
+      "pass": true,
+      "drop_cm": 1.0,
+      "v0_mps": 0.25,
+      "disp_2s_cm": 1.04,
+      "disp_10s_cm": 1.04,
+      "on_table_10s": true,
+      "speed_end_mps": 0.0
+    },
+    "roll_moved_lt_3cm_and_stays": {
+      "pass": true,
+      "drop_cm": 0.2,
+      "v0_mps": 0.25,
+      "disp_2s_cm": 2.19,
+      "disp_10s_cm": 2.18,
+      "on_table_10s": true,
+      "speed_end_mps": 0.0
+    }
+  },
+  "setup": {
+    "level": "L4",
+    "table": "T08",
+    "top_z": 0.757,
+    "goal_xy": [
+      -8.4,
+      2.45
+    ],
+    "goal_to_edge_cm": 21.5,
+    "orange_phys": {
+      "physics:mass": 0.17394673824310303
+    },
+    "overrides": true
+  },
+  "test": "place_orange_L4",
+  "written": "2026-11-25 07:59:47"
+}
