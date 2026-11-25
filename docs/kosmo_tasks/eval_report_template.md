@@ -32,7 +32,7 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 | `variant`、`seed`、`split` | kosmo 新增，**TBD（bmk3-variants）** | 布局内扰动编号、随机种子、`train` / `val` / `test` |
 | `instruction` | 任务文件 customData（变体时取实际下发的那句） | |
 | `valid` | `result.json.valid` + `bmk/validity.py` | 无效回合（仿真崩溃、初始化没摆好）不计分，自动重跑 |
-| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本：`K01` 是 `0.1.1`（touch 只计进度），`K02` 是 `0.2.0`（橘子），`K03` 是 `0.1.0`（`specs/tasks/`） |
+| `id`、`spec_version` | 判定记录 | 判定卡 id 与版本：`K01` 是 `0.1.3`（指令改为“完全打开”，判定仍是门开到 60°），`K02` 是 `0.2.0`（橘子），`K03` 是 `0.1.0`（`specs/tasks/`） |
 | `success` | 判定记录 | 严格成功（达成并保持够） |
 | `end_reason` | 判定记录 | `success` / `timeout` / `episode_ended` / `violation:<名>` / `fail:<名>` |
 | `progress`、`safe_progress` | 判定记录 | 进度分 = 达成的必需检查点 / 必需检查点数；有安全事件时 safe_progress = 0 |
@@ -114,7 +114,7 @@ out/kosmo_bmk/<run_id>/                       # run_id = <日期>-<被测模型>
 
 - 日期：2026-MM-DD；run_id `20261201-model-test`
 - 被测：〈模型名 / 推理服务地址〉；机器人 Unitree G1 29DoF + Dex1，接口 g1-bmk/0.1（base-fix / floating）；仿真 Isaac Sim 6.2（geniesim4 / P110）
-- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；manifest 〈指纹〉；判定卡 K01 @0.1.1、K02 @0.2.0、K03 @0.1.0
+- 代码 `maxinsights_sim_self@<commit>`；场景 `kosmo_20261122_150152_appliances`；manifest 〈指纹〉；判定卡 K01 @0.1.3、K02 @0.2.0、K03 @0.1.0
 - 回合：3 任务 × 5 布局 × 〈k〉变体 × 〈r〉次 = 〈N〉个有效回合（无效 〈m〉个，已重跑）
 
 **总表**

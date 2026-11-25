@@ -4,7 +4,7 @@ Kosmo 家电店实景扫描场景 + Unitree G1（Isaac Sim 6.2）上的 3 个任
 
 | 任务 | 名称 | 指令 | 任务卡 | 图集 |
 |---|---|---|---|---|
-| open_microwave | K01 开微波炉 | 打开微波炉的门 | [open_microwave.md](open_microwave.md) | [截图](img/open_microwave_contact.jpg) · [俯视](img/open_microwave_topdown.png) |
+| open_microwave | K01 开微波炉 | 把微波炉的门完全打开 | [open_microwave.md](open_microwave.md) | [截图](img/open_microwave_contact.jpg) · [俯视](img/open_microwave_topdown.png) |
 | move_orange_to_table | K02 把橘子拿到卡座桌 | 把水吧台上的橘子拿到桌子上 | [move_orange_to_table.md](move_orange_to_table.md)（改版说明 [K02_orange.md](K02_orange.md)） | [截图](img/move_orange_to_table_contact.jpg) · [俯视](img/move_orange_to_table_topdown.png) |
 | cart_drinks_to_cart | K03 饮料放进购物车 | 推购物车到水吧台前，把葡萄汁、橙汁、可乐逐个放进购物车 | [cart_drinks_to_cart.md](cart_drinks_to_cart.md) | [截图](img/cart_drinks_to_cart_contact.jpg) · [俯视](img/cart_drinks_to_cart_topdown.png) |
 
