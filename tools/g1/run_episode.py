@@ -20,7 +20,11 @@ Policy protocol (websocket, msgpack; one request per control decision):
   action = {"joint_names": [...], "q": [[...], ...]}   absolute position targets, one row per control step
            optional "done": true
            optional "base_vel": [vx, vy, wz] or one such row per control step (body frame, m/s and rad/s;
-           only with --base floating; rows without "q" hold the arms). See tools/g1/README_loco.md.
+           only with --base floating, clipped to the interface limits). See tools/g1/README_loco.md.
+           optional "gripper": rows of [left, right], 0 open .. 1 closed (overrides finger entries of "q")
+           chunk length = max rows over q / gripper / base_vel; a shorter field holds its last row
+Interface g1-bmk/0.1 (configs/g1_interface.yaml, docs/g1_interface.md) adds to obs: interface, instruction_en,
+base_vel, imu, gripper, images[cam].encoding, depth (--depth), cameras[cam] = {K, width, height, pose_pelvis}.
 With --base floating the robot is the floating-base Dex1 G1 and the legs / waist belong to the walking policy
 (tools/g1/loco.py, 50 Hz policy on 200 Hz physics); leg and waist entries in "q" are ignored, arms work as before.
 With --policy none the robot holds its initial pose (the "robot does nothing" failure case).
@@ -55,7 +59,10 @@ ap.add_argument("--physics-hz", type=float, default=None, help="default 120 (fix
 ap.add_argument("--control-hz", type=float, default=None, help="default 30 (fixed) / 25 (floating: 200 Hz / 8)")
 ap.add_argument("--settle-s", type=float, default=0.5, help="physics settling before the episode clock starts")
 ap.add_argument("--grip-open", default="lower", help="which finger-joint limit is open (upper|lower); Dex1: lower (probe 2026-11-24: lower 0.12 m apart, upper 0.045 m)")
-ap.add_argument("--cams", default="", help="comma list of cameras sent to the policy (head)")
+ap.add_argument("--cams", default="", help="comma list of cameras sent to the policy: head, left_wrist, right_wrist")
+ap.add_argument("--depth", action="store_true", help="also send depth for cameras whose interface spec has depth (head)")
+ap.add_argument("--interface", default=str(Path(__file__).resolve().parent.parent.parent / "configs/g1_interface.yaml"),
+                help="policy interface spec (cameras, limits)")
 ap.add_argument("--truth", action="store_true", help="send ground truth in obs (reference solutions only)")
 ap.add_argument("--video", default="", help="directory: save third-person + head frames (png) for an mp4")
 ap.add_argument("--video-fps", type=float, default=15.0)
@@ -73,6 +80,14 @@ args.robot_usd = args.robot_usd or (
     "/geniesim_assets/robot/unitree_g1/g1-29dof-dex1-base-fix-usd/g1_29dof_with_dex1_base_fix1.usd")
 args.physics_hz = args.physics_hz or (200.0 if FLOATING else 120.0)
 args.control_hz = args.control_hz or (25.0 if FLOATING else 30.0)
+import yaml  # noqa: E402
+IFACE = yaml.safe_load(Path(args.interface).read_text(encoding="utf-8"))
+CAM_SPECS = {k: dict(v) for k, v in IFACE["cameras"].items()}
+for _k, _v in CAM_SPECS.items():
+    if "same_as" in _v:
+        CAM_SPECS[_k] = {**IFACE["cameras"][_v["same_as"]], **{kk: vv for kk, vv in _v.items() if kk != "same_as"}}
+BASE_VEL_LIM = IFACE["action"]["limits"]["base_vel"]
+POLICY_CAMS = [c for c in args.cams.split(",") if c]
 ARMS_DOWN = {f"{s}_{j}": v * (1 if s == "left" else -1 if j in ("shoulder_roll_joint",) else 1)
              for s in ("left", "right") for j, v in (("shoulder_pitch_joint", 0.0), ("shoulder_roll_joint", 12.0),
                                                      ("shoulder_yaw_joint", 0.0), ("elbow_joint", 0.0),
@@ -324,9 +339,26 @@ if need_render:
     import omni.replicator.core as rep
     from pxr import Gf, UsdGeom
     cams = {}
-    head = f"{ROBOT_ROOT}/d435_link/head_cam"
-    if stage.GetPrimAtPath(head).IsValid():
-        cams["head"] = head
+    with Usd.EditContext(stage, stage.GetSessionLayer()):     # interface cameras; the task files stay untouched
+        for name, cs in CAM_SPECS.items():
+            if name == "head":
+                cam = UsdGeom.Camera(stage.GetPrimAtPath(cs["prim"]))
+                if not cam:
+                    continue
+                path = cs["prim"]
+            elif name in POLICY_CAMS:
+                path = f"{ROBOT_ROOT}/{cs['parent_link']}/{name}_cam"
+                pos, look, up = (Gf.Vec3d(*map(float, cs[k])) for k in ("mount_pos_hand", "look_at_hand", "up_hand"))
+                cam = UsdGeom.Camera.Define(stage, path)
+                UsdGeom.Xformable(cam.GetPrim()).ClearXformOpOrder()
+                UsdGeom.Xformable(cam.GetPrim()).AddTransformOp().Set(Gf.Matrix4d().SetLookAt(pos, look, up).GetInverse())
+            else:
+                continue
+            cam.GetFocalLengthAttr().Set(float(cs["focal_length_mm"]))
+            cam.GetHorizontalApertureAttr().Set(float(cs["horizontal_aperture_mm"]))
+            cam.GetVerticalApertureAttr().Set(float(cs["horizontal_aperture_mm"]) * cs["height"] / cs["width"])
+            cam.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
+            cams[name] = path
     if args.video:
         cam = UsdGeom.Camera.Define(stage, "/World/EvalCams/third")
         cam.CreateFocalLengthAttr(16.0)
@@ -351,11 +383,15 @@ if need_render:
         place_third_cam()
         cams["third"] = "/World/EvalCams/third"
     for name, path in cams.items():
-        rp = rep.create.render_product(path, (640, 480))
-        an = rep.AnnotatorRegistry.get_annotator("rgb")
-        an.attach([rp])
-        annots[name] = an
+        cs = CAM_SPECS.get(name, {"width": 640, "height": 480})
+        rp = rep.create.render_product(path, (cs["width"], cs["height"]))
+        annots[name] = {"rgb": rep.AnnotatorRegistry.get_annotator("rgb")}
+        if args.depth and cs.get("depth") and name in POLICY_CAMS:
+            annots[name]["depth"] = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+        for an in annots[name].values():
+            an.attach([rp])
     log(f"cameras {list(cams)}")
+cams_paths = cams if need_render else {}
 
 
 def render_frames():
@@ -378,11 +414,19 @@ def render_frames():
     if abs(sim.current_time - t_before) > 1e-9:
         log(f"WARNING: rendering advanced physics time {t_before:.4f} -> {sim.current_time:.4f}")
     out = {}
-    for name, an in annots.items():
-        img = an.get_data()
+    LAST_DEPTH.clear()
+    for name, a in annots.items():
+        img = a["rgb"].get_data()
         if img is not None and getattr(img, "size", 0):
             out[name] = np.asarray(img)[..., :3].astype(np.uint8)
+        if "depth" in a:
+            d = a["depth"].get_data()
+            if d is not None and getattr(d, "size", 0):
+                LAST_DEPTH[name] = np.asarray(d, dtype=np.float32)
     return out
+
+
+LAST_DEPTH = {}
 
 
 # ---------------------------------------------------------------- policy
@@ -411,16 +455,57 @@ def truth():
     return t
 
 
+FINGER_OPEN = {j: finger_open_value(j) for side in ("left", "right") for j in FINGER_JOINTS[side]}
+FINGER_SHUT = {j: lim[idx[j]][0] + lim[idx[j]][1] - FINGER_OPEN[j] for j in FINGER_OPEN}   # the other limit
+CV_FROM_USD = None
+
+
+def grip_norm(side, q):
+    vals = [(q[idx[j]] - FINGER_OPEN[j]) / (FINGER_SHUT[j] - FINGER_OPEN[j]) for j in FINGER_JOINTS[side]]
+    return float(np.clip(np.mean(vals), 0.0, 1.0))
+
+
 def observe(step, frames):
-    p, q = api._get_articulation().get_world_pose()
-    obs = {"t": round(hook._t_now or 0.0, 4), "step": step, "task": args.task, "level": args.level,
+    global CV_FROM_USD
+    from pxr import Gf, UsdGeom
+    art = api._get_articulation()
+    p, q = (np.asarray(v, dtype=float) for v in art.get_world_pose())
+    qj = robot.get_joint_positions()
+    w, x, y, z = q
+    Rwb = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    v_b = Rwb.T @ np.asarray(art.get_linear_velocity(), dtype=float)
+    w_b = Rwb.T @ np.asarray(art.get_angular_velocity(), dtype=float)
+    obs = {"interface": IFACE["interface"], "t": round(hook._t_now or 0.0, 4), "step": step, "task": args.task,
+           "level": args.level,
            "instruction": task_info.get("instruction_zh") or task_info.get("instruction_en", ""),
-           "joint_names": names, "q": [float(v) for v in robot.get_joint_positions()],
+           "instruction_en": task_info.get("instruction_en", ""),
+           "joint_names": names, "q": [float(v) for v in qj],
            "dq": [float(v) for v in robot.get_joint_velocities()],
-           "base_pose": [*map(float, p), *map(float, q)]}
-    if args.cams:
-        obs["images"] = {c: {"shape": list(frames[c].shape), "data": frames[c].tobytes()}
-                         for c in args.cams.split(",") if c in frames}
+           "base_pose": [*map(float, p), *map(float, q)],
+           "base_vel": [float(v_b[0]), float(v_b[1]), float(w_b[2])],
+           "imu": {"quat": [*map(float, q)], "gyro": [*map(float, w_b)]},
+           "gripper": {s: grip_norm(s, qj) for s in ("left", "right")}}
+    if POLICY_CAMS:
+        if CV_FROM_USD is None:
+            CV_FROM_USD = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(1, 0, 0), 180))  # usd cam -> OpenCV axes
+        pel = Gf.Matrix4d().SetRotate(Gf.Quatd(*map(float, q))) * Gf.Matrix4d().SetTranslate(Gf.Vec3d(*map(float, p)))
+        obs["images"], obs["depth"], obs["cameras"] = {}, {}, {}
+        for c in POLICY_CAMS:
+            if c not in frames:
+                continue
+            obs["images"][c] = {"shape": list(frames[c].shape), "encoding": "raw_rgb8", "data": frames[c].tobytes()}
+            if c in LAST_DEPTH:
+                d = LAST_DEPTH[c]
+                dm = np.where(np.isfinite(d) & (d > 0), np.clip(d * 1000.0, 0, 65535), 0).astype(np.uint16)
+                obs["depth"][c] = {"shape": list(dm.shape), "dtype": "uint16", "unit": "mm", "data": dm.tobytes()}
+            cs = CAM_SPECS[c]
+            cam_w = UsdGeom.Xformable(stage.GetPrimAtPath(cams_paths[c])).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+            m = CV_FROM_USD * cam_w * pel.GetInverse()
+            t_, r_ = m.ExtractTranslation(), m.ExtractRotationQuat()
+            obs["cameras"][c] = {"K": cs["K"], "width": cs["width"], "height": cs["height"],
+                                 "pose_pelvis": [*map(float, t_), float(r_.GetReal()), *map(float, r_.GetImaginary())]}
     if args.truth:
         obs["truth"] = truth()
     return obs
@@ -449,23 +534,34 @@ try:
             act = msgpack.unpackb(client.recv(), raw=False)
             if act.get("done"):
                 done, end_reason = True, "policy_done"
-            if act.get("q"):
-                jn = act.get("joint_names") or names
-                rows = []
-                for r in act["q"]:
-                    row = target.copy()
-                    for n, v in zip(jn, r):
-                        if n in idx:
-                            row[idx[n]] = float(v)
+            jn = act.get("joint_names") or names
+            fields = {k: act[k] for k in ("q", "gripper", "base_vel") if act.get(k) is not None and len(act[k])}
+            if "base_vel" in fields:
+                fields["base_vel"] = np.atleast_2d(np.asarray(fields["base_vel"], dtype=float))
+                lo = np.array([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")])
+                hi = np.array([BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
+                fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
+                if not FLOATING:
+                    fields.pop("base_vel")          # base-fix: ignored
+            n_rows = max((len(v) for v in fields.values()), default=0)
+            if n_rows:
+                rows, bv_rows, row = [], [], target.copy()
+                for r in range(n_rows):
+                    row = row.copy()
+                    if "q" in fields:
+                        for n, v in zip(jn, fields["q"][min(r, len(fields["q"]) - 1)]):
+                            if n in idx:
+                                row[idx[n]] = float(v)
+                    if "gripper" in fields:
+                        g = fields["gripper"][min(r, len(fields["gripper"]) - 1)]
+                        for side, gv in zip(("left", "right"), g):
+                            for j in FINGER_JOINTS[side]:
+                                row[idx[j]] = FINGER_OPEN[j] + float(np.clip(gv, 0, 1)) * (FINGER_SHUT[j] - FINGER_OPEN[j])
                     rows.append(row)
-            bv = act.get("base_vel")
-            if bv is not None and FLOATING:
-                bv = np.atleast_2d(np.asarray(bv, dtype=float))
-                if not act.get("q"):
-                    rows = [target.copy() for _ in range(len(bv))]
-                bv_rows = [bv[min(k, len(bv) - 1)] for k in range(len(rows))]
+                    bv_rows.append(fields["base_vel"][min(r, len(fields["base_vel"]) - 1)]
+                                   if "base_vel" in fields else ctrl["base_vel"])
             else:
-                bv_rows = [ctrl["base_vel"]] * len(rows)
+                bv_rows = [ctrl["base_vel"]]
         else:
             bv_rows = [ctrl["base_vel"]]
         for row, bvel in zip(rows, bv_rows):

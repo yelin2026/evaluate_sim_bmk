@@ -41,6 +41,7 @@ for s in ("left", "right"):
         CARRY_DEG[f"{s}_{j}"] = 0.0
 ARMS = "default"
 RAMP_SCALE = 1.0             # --no-ramp sets 1e6: step commands
+GRIPPER = None               # --gripper g: send gripper [[g, g]] every step (interface check)
 VWALK, WWALK = 0.3, 0.5      # forward speed command and steering limit while walking
 SPOT_RIGHT = (0.0, 0.0, -0.5)   # policy1: right turn on the spot, ~-0.45 rad/s in Kosmo (sub-test Q2)
 ARC_LEFT = (0.3, 0.0, 0.5)   # left turns are walked as an arc
@@ -116,9 +117,20 @@ class Nav:
         if obs["step"] % 25 == 0:
             print(f"t={t:6.2f} pose=({x:.3f},{y:.3f},{math.degrees(yaw):7.1f}) wp={self.i} {self.phase} "
                   f"cmd={np.round(self.cmd, 3).tolist()}", flush=True)
+        if obs["step"] == 0 or (GRIPPER is not None and obs["step"] % 25 == 0):
+            info = {k: (v if not isinstance(v, (list, dict)) or k in ("base_vel", "gripper", "imu") else
+                        ({c: {kk: vv for kk, vv in d.items() if kk != "data"} for c, d in v.items()} if k in
+                         ("images", "depth", "cameras") else f"<{type(v).__name__} {len(v)}>"))
+                    for k, v in obs.items() if k not in ("q", "dq", "joint_names", "truth")}
+            print("OBS", json.dumps(info, ensure_ascii=False, default=str)[:1500], flush=True)
+            for c, d in (obs.get("depth") or {}).items():
+                dm = np.frombuffer(d["data"], dtype=np.uint16)
+                print(f"DEPTH {c}: valid {np.mean(dm > 0):.2f}, median {np.median(dm[dm > 0]) if np.any(dm > 0) else 0:.0f} mm",
+                      flush=True)
         pose = dict(CARRY_DEG, **(POLICY_DEFAULT_DEG if ARMS == "default" else {}))
         names = list(pose)
-        return {"joint_names": names, "q": [[math.radians(pose[n]) for n in names]],
+        extra = {"gripper": [[GRIPPER, GRIPPER]]} if GRIPPER is not None else {}
+        return {**extra, "joint_names": names, "q": [[math.radians(pose[n]) for n in names]],
                 "base_vel": [float(v) for v in self.cmd], "done": bool(done)}
 
 
@@ -128,14 +140,16 @@ def main():
     ap.add_argument("--route", default="thermos", help="|".join(ROUTES))
     ap.add_argument("--waypoints", default="", help="JSON [[x, y, yaw_deg|null], ...] instead of --route")
     ap.add_argument("--seq", default="", help="JSON [[seconds, vx, vy, wz], ...]: open-loop sequence")
+    ap.add_argument("--gripper", type=float, default=None, help="send gripper [[g, g]] (0 open .. 1 closed)")
     ap.add_argument("--no-ramp", action="store_true", help="step commands instead of rate-limited ones")
     ap.add_argument("--arms", default="default", help="default (policy default pose) | task (thermos task pose)")
     ap.add_argument("--hold-s", type=float, default=3.0, help="stand still this long at the end, then done")
     ap.add_argument("--pos-tol", type=float, default=STOP_DIST)
     ap.add_argument("--yaw-tol-deg", type=float, default=10.0)
     a = ap.parse_args()
-    global ARMS, RAMP_SCALE
+    global ARMS, RAMP_SCALE, GRIPPER
     ARMS = a.arms
+    GRIPPER = a.gripper
     RAMP_SCALE = 1e6 if a.no_ramp else 1.0
     route = json.loads(a.waypoints) if a.waypoints else ROUTES[a.route]
     seq = json.loads(a.seq) if a.seq else None

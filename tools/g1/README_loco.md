@@ -51,6 +51,16 @@ python3 tools/g1/loco_bench.py --canonical --weights-name policy1 --stand-s 2 --
 - **物理设置：** BMK6 `canonical("floating")`，即 CPU PhysX、enhanced determinism、TGS、CCD，dt 1/200。
 - **开跑前资产校验：** BMK6 manifest。不一致时只记录在 `runner.manifest`，不阻止运行。
 
+## 接口 g1-bmk/0.1（BMK5，`configs/g1_interface.yaml`）
+
+runner 已合入 BMK5 的接口补丁，2026-11-25 冒烟测试运行 `20261125-032300_…`（浮动模式，`--cams head,right_wrist --depth`）：
+- **观测字段齐全：** interface、instruction_en、base_vel、imu、gripper、images（encoding raw_rgb8）、depth、cameras。cameras 里有 K、分辨率，以及 OpenCV 轴向下相对骨盆的位姿。
+- **头部相机内参：** 在会话层设置，fx = fy = 605。腕部相机按配置挂在 hand_base_link 上，默认不开。
+- **gripper 动作：** 发 1.0 后，obs gripper 从 0.0003 变成 0.999。
+- **动作块长度：** 取 q、gripper、base_vel 三者行数的最大值，短的字段沿用最后一行。
+- **base_vel 限幅：** 按配置的 limits 截断。发 (0.6, 0, -1.2) 时按 (0.4, 0, -0.5) 执行，实测 vx 约 0.4–0.5、wz 约 -0.5，不会因为 |wz| ≥ 1 反转。
+- **深度图：** 背景是 Gaussian splat，没有深度，只有网格物体有（BMK5 已知限制）；头部相机朝下看地面时，深度图全为 0。
+
 ## policy1 的指令响应（给 BMK5 接口规范定范围用）
 
 在 Kosmo 场景里实测（子测试 Q、验收运行）：
