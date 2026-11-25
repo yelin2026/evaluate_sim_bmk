@@ -20,6 +20,13 @@ SPEC=${SPEC:-specs/tasks/K01.yaml}
 A2A_DIR=${A2A_DIR:-/workspace/source/agent2act}
 mkdir -p "$W"
 date +%s > "$W/start_epoch"
+# ports must be free: a stale server on the port would answer for another episode (2026-11-25: three episodes
+# talked to a leftover Agent2Act on 18800). Shift by 100 until both PB and PB+1 are free.
+busy() { (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; }
+for _ in 1 2 3 4 5; do
+  if busy "$PB" || busy $((PB + 1)); then echo "port $PB/$((PB + 1)) busy, trying $((PB + 100))" >> "$W/ports.log"; PB=$((PB + 100)); else break; fi
+done
+if busy "$PB" || busy $((PB + 1)); then echo "no free port pair" > "$W/preflight_failed"; exit 3; fi
 cd "$CODE"
 python3 - "$CODE" "$A2A_CFG" "$W" "$LLM_PORT" <<'PY'
 import json, sys
