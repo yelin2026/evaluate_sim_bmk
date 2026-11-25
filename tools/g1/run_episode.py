@@ -230,7 +230,8 @@ if FLOATING:
         r_start = np.array([math.cos(math.radians(syaw) / 2), 0.0, 0.0, math.sin(math.radians(syaw) / 2)])
     robot.set_world_pose(position=np.array([p_start[0], p_start[1], loco_mod.ROOT_Z]), orientation=r_start)
     log(f"floating base: walking policy {args.loco}, every {loco_every} physics steps; "
-        f"gains hip_pitch {gains['left_hip_pitch_joint']}, ankle {gains['left_ankle_pitch_joint']}")
+        f"gains hip_pitch {gains['left_hip_pitch_joint']}, ankle {gains['left_ankle_pitch_joint']}; "
+        f"Dex1 (kp, kd, max force) from USD: J1 {gains.get('right_hand_Joint1_1')}, J2 {gains.get('right_hand_Joint2_1')}")
 robot.set_joint_positions(q0)
 robot.apply_action(ArticulationAction(joint_positions=q0))
 ctrl["target"] = q0.copy()

@@ -68,8 +68,9 @@ def _gains():
         g[f"{s}_wrist_roll_joint"] = (40.0, 2.0, 25.0, 37.0)
         g[f"{s}_wrist_pitch_joint"] = (40.0, 2.0, 5.0, 22.0)
         g[f"{s}_wrist_yaw_joint"] = (40.0, 2.0, 5.0, 22.0)
-        for f in ("Joint1_1", "Joint2_1"):
-            g[f"{s}_hand_{f}"] = (800.0, 3.0, None, None)     # effort / velocity limit left at the USD value
+        # Dex1 fingers are not set here: the kosmo physics layer (kosmo/physics/physics_overrides.usda, 3427b66)
+        # drives *_hand_Joint1_1 (3000 N/m, damping 300, cap 60 N) and couples Joint2_1 to it (mimic, gearing -1,
+        # no drive). Writing gains here would override that grasp tuning and fight the mimic coupling.
     g["waist_yaw_joint"] = (200.0, 5.0, 88.0, 32.0)
     g["waist_roll_joint"] = (200.0, 5.0, 35.0, 30.0)
     g["waist_pitch_joint"] = (200.0, 5.0, 35.0, 30.0)

@@ -21,6 +21,7 @@ python3 tools/g1/loco_bench.py --canonical --weights-name policy1 --stand-s 2 --
 - 可以给一个 `[vx, vy, wz]`，也可以每个控制行给一组。坐标系是机体系，单位 m/s、rad/s。
 - 一行里没有 `"q"` 时，手臂保持当前目标。
 - 浮动模式下，`"q"` 里的腿和腰关节会被忽略，它们归行走策略控制；手臂和手指照常生效。
+- Dex1 夹爪的驱动参数以 kosmo 物理层为准（3427b66：只驱动 `*_hand_Joint1_1`，3000 N/m、阻尼 300、上限 60 N；`Joint2_1` 用 mimic 跟随，不带驱动）。`loco.configure_gains` 不改手指。复测（run 20261125-043641/043754）：夹爪发 1 后观测到 左 0.999 / 右 1.000；走到 T11 不摔，终点离桌面 0.17 m。
 
 `--start-pose x,y,yaw_deg` 可以覆盖任务文件里的机器人起点，只在浮动模式下有效，调试用。
 
