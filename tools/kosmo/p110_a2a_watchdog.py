@@ -70,9 +70,13 @@ def sh(cmd, timeout=600):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
 
 
-MANIFEST = [m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))]
+# 本 run 的批跑配置（p110_a2a_batch.sh 写的 run_config.json）：manifest、Agent2Act 配置都跟它走，不回退到旧默认
+RUN_CFG = json.load(open(OUT / a.run_id / "run_config.json")) if (OUT / a.run_id / "run_config.json").exists() else {}
+MANIFEST_SPEC = os.environ.get("MANIFEST") or RUN_CFG.get("manifest") or "configs/kosmo_g2/manifest.json"
+A2A_CFG = os.environ.get("A2A_CONFIG") or RUN_CFG.get("a2a_config") or "g2_opus55_low.json"
+MANIFEST = [m for f in MANIFEST_SPEC.split(",") for m in json.load(open(CODE / f))]
 ALL = [m["task"] for m in MANIFEST]
-ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "cart_drinks_to_cart": 2}
+ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "move_orange_to_table": 1, "cart_drinks_to_cart": 2}
 ALL.sort(key=lambda t: (next(m["layout"] for m in MANIFEST if m["task"] == t),
                         ORDER[next(m["kosmo_task"] for m in MANIFEST if m["task"] == t)]))
 LINE = {}
@@ -88,7 +92,7 @@ def ep_dirs(task):
 
 def running_containers():
     r = sh("ctr -n default task ls 2>/dev/null")
-    return [l.split()[0] for l in r.stdout.splitlines()[1:] if l.startswith("a2a_")]
+    return [l.split()[0] for l in r.stdout.splitlines()[1:] if l.startswith("a2a_") and a.run_id in l.split()[0]]   # 只看本 run（含续跑 _w*）
 
 
 def bridge_calls(since):
@@ -138,7 +142,7 @@ def last_snapshot(ep):
 
 
 def stop_schedulers():
-    sh("pkill -f '[p]110_a2a_batch.sh'")
+    sh(f"pkill -f '[p]110_a2a_batch[_a-z]*.sh {a.run_id}'")   # 只停本 run 的调度，别的会话的批跑（参考解等）不动
 
 
 def launch(tasks_with_restore, par):
@@ -161,7 +165,7 @@ def launch(tasks_with_restore, par):
     (od / "episodes.in").write_text("\n".join(lines) + "\n")
     sh(f"chown -R 1234:1234 {od}")
     dl = datetime.fromtimestamp(DEADLINE).strftime("%Y-%m-%d %H:%M")
-    cmd = (f"cd /tmp && EPISODES_FILE={od}/episodes.in MAX_PARALLEL={par} SLOTS_PER_GPU=3 A2A_CONFIG=g2_opus55_low.json "
+    cmd = (f"cd /tmp && EPISODES_FILE={od}/episodes.in MAX_PARALLEL={par} SLOTS_PER_GPU=3 A2A_CONFIG={A2A_CFG} MANIFEST={MANIFEST_SPEC} "
            f"nohup bash {rd}/code/tools/kosmo/p110_a2a_batch.sh {rid} '{dl}' . > {od}/batch.log 2>&1 < /dev/null &")
     st["runs"].append(rid); save()          # 先记再起：起调度出问题也不会漏进汇总
     subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -179,7 +183,7 @@ def finalize():
     rr = f"/report/{a.run_id}"
     (rep / "clips").mkdir(parents=True, exist_ok=True)
     runs = " ".join(f"/runs/{r}" for r in st["runs"])
-    base = (f"ctr -n default run --rm --rootfs --mount type=bind,src={CODE},dst=/code,options=rbind:ro "
+    base = (f"ctr -n default run --rm --rootfs --env MANIFEST={MANIFEST_SPEC} --mount type=bind,src={CODE},dst=/code,options=rbind:ro "
             f"--mount type=bind,src={OUT},dst=/runs,options=rbind:ro --mount type=bind,src={SIM}/report,dst=/report,options=rbind:rw "
             f"--mount type=bind,src={SIM}/fonts,dst=/fonts,options=rbind:ro {ROOTFS}")
     r = sh(f"{base} wd_agg_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report_data.py {rr} {runs} < /dev/null", timeout=3600)
@@ -228,7 +232,7 @@ while True:
     now = time.time()
     try:
         all_done = (now - T0 > 900 and not st["paused"] and not st["interrupted"] and not not_started()
-                    and not running_containers() and not sh("pgrep -f '[p]110_a2a_batch.sh'").stdout.strip())
+                    and not running_containers() and not sh(f"pgrep -f '[p]110_a2a_batch[_a-z]*.sh {a.run_id}'").stdout.strip())
         if now > DEADLINE + 600 or all_done:
             if not st["final_done"]:
                 log("所有回合已结束" if all_done else "截止时间已过")
