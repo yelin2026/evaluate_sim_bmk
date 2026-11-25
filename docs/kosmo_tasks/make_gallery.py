@@ -28,8 +28,7 @@ VIEWS = {
 }
 # stills rendered before a layout change (kosmo/layouts.py) and not re-rendered yet: (task, layout, view) -> label
 STALE = {
-    ("move_thermos_to_table", "L2", "start"): "旧截图：保温杯还在后排原位（c525241 已挪到台面前沿）",
-    ("move_thermos_to_table", "L3", "start"): "旧截图：保温杯还在后排原位（c525241 已挪到台面前沿）",
+    # e.g. ("move_thermos_to_table", "L2", "start"): "旧截图：……",
 }
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Hiragino Sans GB.ttc",

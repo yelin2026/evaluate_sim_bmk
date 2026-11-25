@@ -40,7 +40,7 @@ G1 起点都在水吧台前（x = -4.15），面朝 +X、正对目标保温杯�
 
 L2/L3 原本用后排的保温杯。后排的杯子在前排后面，G1 够不着（BMK2 离线 IK + 碰撞搜索的结论），所以改成把目标杯挪到台面前沿的空位（`c525241`，位置在 `free_space.json` 里查过是空的）。
 
-**截图**：左 = 起始（水吧台），右 = 目标桌。**L2/L3 的起始截图还是旧布局**（杯子在后排原位，图上有红色标注），目标桌那张不受影响。要重新渲染这 2 张静帧，见 [STATUS.md](STATUS.md)。
+**截图**：左 = 起始（水吧台），右 = 目标桌。L2/L3 是改布局后重新渲染的（2026-11-25，`kosmo/layout_stills.py`）。
 
 ![move_thermos_to_table contact sheet](img/move_thermos_to_table_contact.jpg)
 
@@ -90,5 +90,5 @@ L2/L3 原本用后排的保温杯。后排的杯子在前排后面，G1 够不�
 
 ## 8. 素材
 
-- 截图：`/tmp/kosmo_out/layout_stills/move_thermos_to_table_L*_{start,table}.png`。
+- 截图：容器 `/tmp/kosmo_out/layout_stills/move_thermos_to_table_L*_{start,table}.png`；L2/L3 的新图在 `/tmp/kosmo_out/bmk8_stills/`。
 - L0 演示视频：`/data/yelin/kosmo_sim/out/task2_move_thermos.mp4`（Mac 本地副本 `~/Desktop/projects/kosmo_sim_videos/`）。
