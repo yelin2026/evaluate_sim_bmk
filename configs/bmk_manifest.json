@@ -1,8 +1,8 @@
 {
  "assets_root_at_creation": "/geniesim_assets",
- "created": "2026-11-25T03:20:46+00:00",
+ "created": "2026-11-25T04:20:18+00:00",
  "environment": {
-  "code_commit": "ac5ae5f21186c841bce74759421521641b6324f1",
+  "code_commit": "d79654d293c3132a80bbbb2597e23903dfb03f2b",
   "container_image": "registry.agibot.com/genie-sim/geniesim4:latest@sha256:853a8f5eb8c889fc5e03c4af6c3ff396a2cd24b535dfd20fefe637e6a9cb0611",
   "isaac_sim_version": "6.2.0-rc.15+release.53422.03030206.gl"
  },
@@ -260,20 +260,20 @@
    "size": 10036
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L3.usda": {
-   "sha256": "ea2ce64c6454eb61097c6400bf75570d3dd94cbf2173612e0c20e8569178c600",
-   "size": 10486
+   "sha256": "c8731fdca319aba8711bbd59f2abc4135ddd14183390f0d3daed1e4e311e8746",
+   "size": 10438
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L3_plan.json": {
-   "sha256": "cb285726db2b46ef34536240fd7bba4dbba2b800068c7b6aa6f94f4e59106fd2",
-   "size": 9967
+   "sha256": "65b275e66db7b78ea2b43b08c587b4b8ec4b2370ce49e5950b94e7dec68015a4",
+   "size": 10027
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L4.usda": {
-   "sha256": "cb6f7243f151d941286957bb4723a98955251490c99674b6050280dcebc61693",
-   "size": 10439
+   "sha256": "4ef4512389c02a25ee6990fb711bb6fe582b5044e9b1f3e1907cec2124bcf54d",
+   "size": 10414
   },
   "background/kosmo_appliances/tasks/cart_drinks_to_cart/L4_plan.json": {
-   "sha256": "7bd9d35721262ae222776c28aa1ab91e0f8ac488d49086b971b79801badc69d4",
-   "size": 9988
+   "sha256": "f1b81a882fc139b35dbe6cf60af85aa239a26272bc54f7b174d79650fbad6504",
+   "size": 10024
   },
   "background/kosmo_appliances/tasks/move_thermos_to_table.usda": {
    "sha256": "8891e38cd5737815d721060a53a6e543c560b41524e26831189bb79e82aee5fb",
@@ -1624,5 +1624,5 @@
    "robot/unitree_g1/g1-29dof-dex3-base-fix-usd/g1_29dof_with_dex3_base_fix.usd"
   ]
  },
- "total_bytes": 659854942
+ "total_bytes": 659854965
 }
