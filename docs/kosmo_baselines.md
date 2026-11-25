@@ -32,14 +32,14 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 |---|---|---|---|---|---|---|---|---|---|
 | π0.5 零样本 | 开微波炉 | 20261124-195919 | ✗ | timeout（900 控制步，46.5 s） | 门 0.04° | timeout, blocked_by_robot* | 无 | ✓ | 184 次，0.34 s/次 |
 | π0.5 零样本 | 开微波炉 | 20261124-201200 | ✗ | timeout | 门 0.04° | timeout, blocked_by_robot* | 无 | ✓ | 184 次，0.15 s/次 |
-| π0.5 零样本 | 移保温壶 | — | — | 排队中（GPU 槽位被占） | | | | | |
+| π0.5 零样本 | 移保温壶 | 20261124-212536、-212924 | ✗ ×2 | 见 results.jsonl | | | | ✓ | |
 
-**π0.5 微波炉 0/2**。机器人在动（各关节摆幅 0.5–2.9 rad；模型原始输出每控制步要跳约 1.2 rad，被桥限到 0.03 rad），但手从没碰到微波炉（全回合 0 帧接触），门一直关着。两回合轨迹几乎相同——这个设置下 π0.5 近乎确定性，所以学习型基线要靠布局 / 初始状态变体出方差，单靠多跑种子不够。
+**π0.5 微波炉 0/2，保温壶 0/2**。机器人在动（各关节摆幅 0.5–2.9 rad；模型原始输出每控制步要跳约 1.2 rad，被桥限到 0.03 rad），但手从没碰到微波炉（全回合 0 帧接触），门一直关着。两回合轨迹几乎相同——这个设置下 π0.5 近乎确定性，所以学习型基线要靠布局 / 初始状态变体出方差，单靠多跑种子不够。
 
 \* `blocked_by_robot` 是误报。根因由 bmk4 和「仿真测评代码迁移方案」查明：G2 契约里的门扫过区宽度缺省取了微波炉整宽 0.46 m，加上 G2 底盘半径 0.35 m，结果把离门 0.61 m 的底座也罩进去了。按 G2 实测的碰撞体，底座其实不挡门。修复在框架分支 `wip/door-swing`：G2 契约里的微波炉不再标 `door_swing`，只按接触判；`door_swing` 统一改用第一帧的包围盒。框架会话用修复后的判定离线重判了这两回合，结果都只剩 `timeout`。
 任务级结果以后用 bmk4 的任务卡 `specs/tasks/K01.yaml`（开微波炉），不用原子卡 `ART.HINGE.OPEN`。K01 的挡门判据要求机器人碰过微波炉，门的朝向按布局取。`baseline_bench.sh` 默认的 `BMK_SPEC` 等 K01 在 G2 上验证后再换。
 
-**K01 任务卡离线重判**（2026-11-24，`tools/replay.py <run> specs/tasks/K01.yaml <bindings>`，绑定用 `python3 -m bmk.kosmo_layout bindings --only <kosmo>/tasks/open_microwave/L0.usda`；G2 的微波炉就在 L0 原位）：两回合都是 `success=false`、`end_reason=timeout`、进度 0/4（检查点 touch / door_20 / door_45 / door_60 都没达成），`first_fail:touch`、`never_touched`，没有违规，`blocked_by_robot` 不再出现。`bmk.kosmo_metrics`：门最终 0.04°，微波炉位移 0 cm。bmk4 已用 `kosmo_metrics` 复核，结论一致。K01 的成功线是门 ≥ 60° 保持 1 s，时限 60 s 按控制步计（1800 步 × 30 Hz）；推理期间物理不暂停，所以折合仿真时间约 92 s。原子卡 `ART.HINGE.OPEN` 的时限是 30 s（900 步，约 46 s）。60 s 还是估计值，等参考解的示范时长出来再定。
+**K01 任务卡离线重判**（2026-11-24，`tools/replay.py <run> specs/tasks/K01.yaml <bindings>`，绑定用 `python3 -m bmk.kosmo_layout bindings --only <kosmo>/tasks/open_microwave/L0.usda`；G2 的微波炉就在 L0 原位）：两回合都是 `success=false`、`end_reason=timeout`、进度 0/4（检查点 touch / door_20 / door_45 / door_60 都没达成），`first_fail:touch`、`never_touched`，没有违规，`blocked_by_robot` 不再出现。`bmk.kosmo_metrics`：门最终 0.04°，微波炉位移 0 cm。bmk4 已用 `kosmo_metrics` 复核，结论一致。K01 的成功线是门 ≥ 60° 保持 1 s。K01 0.1.2 起机器人从过道出发、要先走过去，时限 90 s 按控制步计（2700 步 × 30 Hz）；0.1.3 指令改为“完全打开”，判定不变。上面这两回合是按旧卡（60 s）重判的。原子卡 `ART.HINGE.OPEN` 的时限是 30 s（900 步，约 46 s）。
 
 **参照（资产集成会话调参考解时跑的，非正式校准，旧仓库 `maxinsight_sim/out/runs_kosmo/`）**：
 - 开微波炉参考解：最近 3 回合 2 成功（门 79–80°，30–31 s 达成）；1 回合 timeout（门 53°，可能是故意的半开失败用例）。
@@ -47,6 +47,27 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 - 空操作：G2 kosmo 上还没有单独回合；按判定逻辑应是 timeout 失败（同样会带误报的 blocked_by_robot）。
 
 结论：管线（Genie Sim → 桥 → π0.5 → 判定钩子 → 汇总）在 kosmo 任务上能产出有效的学习型基线回合；零样本 π0.5 = 0%，与空操作同级，目前只能当地板。
+
+## 2b. G1 测试验证与基线（P110，2026-11-26）
+
+完整报告（5 层模板格式）：<https://claude.ai/artifact/Xs4hz5X7R2vpU1ZajFnNeU>。汇总：工作站 `out/kosmo_val/bmk7_20261125/{episodes.jsonl,summary.json}`。判定卡 K01 @0.1.3（t_max 90 s = 2700 步），K03 @0.1.0（300 s）。
+
+**固定底盘的结果（参考解站位或 `--start-pose`，不含走近）和以后的走路结果分开列，不能合并比较。**
+
+| 被测 | 任务 | 划分 | 成功 | Wilson 95% | 进度 | 失败标签 / 备注 |
+|---|---|---|---|---|---|---|
+| BMK2 参考解（`oracle_judged.py`，固定底盘） | K01 | 基准 L0–L4 | 5/5 | [0.57, 1] | 0.95 | door_60 中位 9.6 s；一回合没判 touch（运动学抓取，手掌离把手约 10 cm） |
+| BMK2 参考解 | K01 | 评测 L4_s0000–0019 | 20/20 | [0.84, 1] | 1.0 | 中位 9.95 s |
+| BMK2 参考解（`render_task3.py --mode dry`） | K03 | 基准 L0–L4 | 5/5 | [0.57, 1] | 1.0 | 11/11 检查点，41.6 s；车离吧台 6.6–10.6 cm |
+| BMK2 参考解 | K03 | 评测 L4_s0000–0019 | 无参考解 | — | — | 变体没有 `<layout>_plan.json`，20 回合记无效 |
+| 原地不动（`fail_policies.py --mode hold`） | K01 | 基准 | 0/5 | [0, 0.43] | 0 | `never_touched` ×5 |
+| 原地不动 | K03 | 基准 | 0/5 | [0, 0.43] | 0.018 | `first_fail:cart_held`、`not_all_in_cart` ×5，`cart_not_at_counter` ×4（L2 车起点已算到吧台） |
+| 乱挥手臂（`--mode flail`） | K01 / K03 | L0 | 0/1 · 0/1 | — | 0 · 0.18 | `never_touched` · `not_all_in_cart`、`cart_hit_counter` |
+| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 0/9（第 10 回合在跑） | [0, 0.30] | — | `never_touched` ×4，`door_20` 没到 + `blocked_by_robot` ×3，`insufficient_opening` ×2；全部自己结束 |
+
+结论：K01 参考解 100%、弱策略 0%，判定链路和失败标签都对得上；K01 评测划分对参考解不比基准难。K03 评测划分要等 K03 参考规划器；G1 推车行走未就绪，K03 没跑 Agent2Act。
+
+已发现的问题（已报场景会话）：K03 L2 车起点已满足 `cart_at_counter`（白送 1/11）；K03 变体缺参考计划；K01 hold 回合起点离微波炉 0.65 m，待确认 P110 任务文件是否已是 0.1.2 的过道起点。`oracle_open_microwave.py --target` 遇到缓存计划会被忽略，`val_p110.sh` 带 `ORACLE_ARGS` 时改为重新规划。
 
 ## 3. 阻塞 / 风险清单
 
@@ -99,5 +120,9 @@ G1 接口（bmk5，`configs/g1_interface.yaml`）：头部 D435i RGB-D 640×480�
 ## 6. 文件
 
 - `tools/kosmo/baseline_bench.sh`：G2 kosmo 任务上跑 π0.5 / mock 基线；拿 GPU 槽位、等显存、起停 π0.5 服务、每回合一行汇总到 `out/kosmo_baselines/results.jsonl`。
+- `tools/kosmo/oracle_judged.py`：给 BMK2 参考解挂上 K0x 判定钩子（不改参考解文件），G1 链路验证用。
+- `tools/kosmo/fail_policies.py`：故意失败的 G1 策略服务（hold / flail / done）。
+- `tools/kosmo/val_p110.sh`：从 Mac 在 P110 上批跑参考解或运行器 + 失败策略，逐回合出 `result.json` + `metrics.json`。
+- `tools/kosmo/val_summary.py`：把这些跑次汇总成 `episodes.jsonl` / `summary.json`（Wilson CI、按布局、检查点达成率、失败标签）。
 - 依赖已有：`tools/agent_bench.sh`（BRIDGE=pi05）、`tools/pi05_bridge.py`、`tools/kosmo/ref_bench.sh`。
 - 新仓库里没有 `.venv_agent`，本次建了指向旧仓库的软链接 `.venv_agent -> /home/yelin/codes/maxinsight_sim/.venv_agent`（未提交；`.gitignore` 的 `.venv_agent/` 匹配不到软链接，别 `git add -A`）。
