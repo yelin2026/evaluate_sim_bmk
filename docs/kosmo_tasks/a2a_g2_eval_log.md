@@ -42,3 +42,13 @@
 - “微波炉应该固定在台面上”：不改。K01 卡把“柜体被拖动 ≥ 5 cm”当作故意设置的失败模式（真实店里微波炉就是放着的），L3/L4 推动 4–7 cm 是被测方的动作问题。
 
 可行性检查：`POLICY=ref MAX_PARALLEL=15 bash tools/kosmo/p110_a2a_launch.sh "<截止>"`，15 个布局全用读真值的参考解（tools/kosmo/ref_server.py --manifest-task）跑一遍，必须都成功才算 BMK 合格。
+
+## 2026-11-25 茶水间美化资产 + 渲染档位
+- 资产：kosmo_5_tea_room_20261125_1.zip（sha256 bf69188d…daeed）解压在工作站 /data/yelin/access/。装进 genie_sim_assets/background/kosmo_appliances：
+  background.usdc（FP32 ParticleField，4,399,572 个高斯，SH3，替换 background.usdz）、scene.usda、appliance_materials.usda、appliance_lighting.usda、preview.png、validation.json。
+  assets/ 和 collision.usdc 与旧版逐字节相同，没动。旧 scene.usda 和 background.usdz 备份在 _bak_20261125_pre_tea_room/。genie_g2/ 外壳只叠加 ../scene.usda，自动用上新资产。
+- 渲染：bmk/render_profiles.py 按《Kosmo_IsaacSim_渲染优化报告》实现两档：pt（静帧验收，Path Tracing 每次 16 SPP、累计 256 SPP、OptiX 开）和 rt2（评测回合，RTX Real-Time 2.0）。两档都用 tone mapping op 6、关自动曝光。
+  评测由 BMK_RENDER_PROFILE 选档，p110_a2a_episode.sh 默认 rt2。
+- 核对：tools/kosmo/render_check.py，机位 KosmoBalancedCamera，1200×840，在工作站的 Isaac 6.2 上跑，根场景和 G2 外壳结果一致。
+  - pt：对 preview.png 亮度 SSIM 0.990，RGB MAE 0.77，单帧约 13–17 s。
+  - rt2：SSIM 0.784，RGB MAE 4.75，色调一致、噪点更多，每帧 0.044 s。

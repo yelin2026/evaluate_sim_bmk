@@ -11,7 +11,8 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
 BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
 BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
-BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）。
+BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）、
+BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）。
 """
 import importlib.abc
 import importlib.machinery
@@ -25,6 +26,11 @@ BMK_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 def _patch(mod):
     from bmk.adapters.geniesim_hook import BmkJudgeHook
+
+    if os.environ.get("BMK_RENDER_PROFILE"):   # 此时 SimulationApp 已建好，carb 设置可直接改
+        from bmk import render_profiles
+        render_profiles.apply(os.environ["BMK_RENDER_PROFILE"])
+        print(f"[bmk] 渲染档位 {os.environ['BMK_RENDER_PROFILE']}（bmk/render_profiles.py）", flush=True)
 
     orig = mod.get_hook_callbacks
     active = []
