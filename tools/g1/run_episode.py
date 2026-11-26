@@ -22,11 +22,16 @@ Policy protocol (websocket, msgpack; one request per control decision):
            optional "base_vel": [vx, vy, wz] or one such row per control step (body frame, m/s and rad/s;
            only with --base floating, clipped to the interface limits). See tools/g1/README_loco.md.
            optional "gripper": rows of [left, right], 0 open .. 1 closed (overrides finger entries of "q")
-           chunk length = max rows over q / gripper / base_vel; a shorter field holds its last row
+           optional "ee": {"left"/"right": rows of [x, y, z, qw, qx, qy, qz]} palm poses in the pelvis frame (IK
+           per row, tools/g1/arm_ik.py), optional "ee_duration_s": straight-line palm move to the first row
+           chunk length = max rows over q / gripper / base_vel / ee; a shorter field holds its last row
 Interface g1-bmk/0.1 (configs/g1_interface.yaml, docs/g1_interface.md) adds to obs: interface, instruction_en,
 base_vel, imu, gripper, images[cam].encoding, depth (--depth), cameras[cam] = {K, width, height, pose_pelvis}.
-With --base floating the robot is the floating-base Dex1 G1 and the legs / waist belong to the walking policy
-(tools/g1/loco.py, 50 Hz policy on 200 Hz physics); leg and waist entries in "q" are ignored, arms work as before.
+With --base floating the robot is the floating-base Dex1 G1. Default --loco-ctrl sonic: NVIDIA GEAR-SONIC
+(tools/g1/sonic.py, planner + encoder + decoder at 50 Hz on 200 Hz physics) walks and balances, waist / arm entries of
+"q" are its upper-body reference and the arms are PD-driven to them (--sonic-arms direct); see tools/g1/README_sonic.md.
+--loco-ctrl policy1: Unitree's lower-body policy (tools/g1/loco.py, README_loco.md); leg / waist entries are ignored.
+Obs then adds ee_pose (palm poses, pelvis frame) and ee_ik; a fall (tilt > 60 deg, 0.4 s) ends the episode.
 With --policy none the robot holds its initial pose (the "robot does nothing" failure case).
 
 Hook configuration is the usual BMK_* environment (BMK_SPEC, BMK_BINDINGS, BMK_SELFTEST, BMK_OUT, ...);
@@ -52,6 +57,15 @@ ap.add_argument("--robot-usd", default="", help="default: Dex1 base-fix USD, or 
 ap.add_argument("--base", default="fixed", choices=["fixed", "floating"], help="floating = walking G1 (needs --loco)")
 ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy1.npz",
                 help="walking policy weights (.npz exported from Unitree's whole-body policy.onnx), used with --base floating")
+ap.add_argument("--loco-ctrl", default="sonic", choices=["policy1", "sonic"],
+                help="floating base controller: policy1 (Unitree lower-body policy, --loco) | sonic (NVIDIA GEAR-SONIC "
+                     "whole-body controller + kinematic planner, tools/g1/sonic.py)")
+ap.add_argument("--sonic-models", default="/geniesim_assets/robot/unitree_g1/sonic", help="GEAR-SONIC onnx directory")
+ap.add_argument("--sonic-gains", default="rax", help="rax | train (tools/g1/sonic.py GAIN_SETS)")
+ap.add_argument("--sonic-armature", default="train", help="train | zero")
+ap.add_argument("--sonic-arms", default="direct", choices=["sonic", "direct"],
+                help="arm targets: sonic (SONIC tracks the arm reference) | direct (joint PD on the policy's arm targets)")
+ap.add_argument("--sonic-arm-kp-scale", type=float, default=6.0, help="scale of the arm PD stiffness (damping by sqrt)")
 ap.add_argument("--start-pose", default="", help='"x,y,yaw_deg" instead of the task file\'s robot pose (floating: '
                 "set at spawn; fixed: the robot root and its world-fixed root_joint are moved in the session layer)")
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
@@ -190,6 +204,9 @@ for root in ((OBJECTS_ROOT,) if os.environ.get("LOCO_NO_CONTACT") == "1" else (R
 if FLOATING:
     from tools.g1 import loco as loco_mod
     FOOT_PRIMS = loco_mod.configure_usd(stage, ROBOT_ROOT)
+    if args.loco_ctrl == "sonic":
+        from tools.g1 import sonic as sonic_mod
+        sonic_mod.configure_usd(stage, ROBOT_ROOT)
     log(f"foot friction material (1.0 / 1.0, combine max) bound to {FOOT_PRIMS} only")
     if os.environ.get("LOCO_DEBUG") == "1":
         log(f"[loco] scene floor colliders: {loco_mod.describe_colliders(stage)}")
@@ -229,7 +246,23 @@ for side in ("left", "right"):
 loco, loco_every, ctrl = None, 0, {"target": None, "base_vel": np.zeros(3)}
 LOCO_DEBUG, LOCO_OFF = os.environ.get("LOCO_DEBUG") == "1", os.environ.get("LOCO_OFF") == "1"
 LOCO_WARMUP_S = float(os.environ.get("LOCO_WARMUP_S", 0.3))  # first 0.3 s of the settle phase: feet land under PD before the policy takes over
-if FLOATING:
+SONIC = FLOATING and args.loco_ctrl == "sonic"
+if SONIC:
+    for _p in (os.environ.get("SONIC_PYLIBS", "/workspace/output/pylibs_sonic"),):   # onnxruntime (README_sonic.md)
+        if os.path.isdir(_p) and _p not in sys.path:
+            sys.path.append(_p)
+    from tools.g1 import loco as loco_mod
+    from tools.g1 import sonic as sonic_mod
+    gains = sonic_mod.configure_gains(robot, args.sonic_gains, args.sonic_armature, args.sonic_arm_kp_scale)
+    gains.update(loco_mod.finger_drive(robot))
+    loco = sonic_mod.SonicLoco(args.sonic_models, names, arm_mode=args.sonic_arms)
+    loco_every = int(round(sonic_mod.CONTROL_DT * args.physics_hz))
+    if abs(1.0 / args.physics_hz - sonic_mod.PHYSICS_DT) > 1e-9:
+        log(f"WARNING: SONIC runs at {1 / sonic_mod.PHYSICS_DT:.0f} Hz physics, not {args.physics_hz}")
+    for k, n in enumerate(sonic_mod.SONIC_ORDER):   # task-file arm / waist angles stay, the rest at SONIC's default
+        if n not in init_deg or k not in sonic_mod.UPPER:
+            q0[idx[n]] = float(sonic_mod.DEFAULT[k])
+elif FLOATING:
     from tools.g1 import loco as loco_mod
     gains = loco_mod.configure_gains(robot)
     loco = loco_mod.G1Loco(args.loco, names)
@@ -241,13 +274,14 @@ if FLOATING:
     for n in loco_mod.ARMS:      # arms the task file does not set start at the policy's default pose
         if n not in init_deg:
             q0[idx[n]] = loco.default[idx[n]]
+if FLOATING:
     p_start, r_start = robot.get_world_pose()
     if args.start_pose:
         sx, sy, syaw = (float(v) for v in args.start_pose.split(","))
         p_start = np.array([sx, sy, 0.0])
         r_start = np.array([math.cos(math.radians(syaw) / 2), 0.0, 0.0, math.sin(math.radians(syaw) / 2)])
     robot.set_world_pose(position=np.array([p_start[0], p_start[1], loco_mod.ROOT_Z]), orientation=r_start)
-    log(f"floating base: walking policy {args.loco}, every {loco_every} physics steps; "
+    log(f"floating base: {'GEAR-SONIC ' + args.sonic_models + ' gains ' + args.sonic_gains + '/' + args.sonic_armature + ' arms ' + args.sonic_arms + ' x' + str(args.sonic_arm_kp_scale) if SONIC else 'walking policy ' + args.loco}, every {loco_every} physics steps; "
         f"gains hip_pitch {gains['left_hip_pitch_joint']}, ankle {gains['left_ankle_pitch_joint']}; "
         f"Dex1 (kp, kd, max force) from USD: J1 {gains.get('right_hand_Joint1_1')}, J2 {gains.get('right_hand_Joint2_1')}")
 robot.set_joint_positions(q0)
@@ -263,9 +297,24 @@ n_physics = 0
 
 
 def loco_tick():
-    """One walking-policy step: legs / waist from the policy, arms from the current control target."""
+    """One walking-policy step: legs / waist from the policy, arms from the current control target.
+    SONIC: all 29 body joints from the controller (arms / waist track the control target), fingers from the target."""
     target = ctrl["target"]
     pos, quat = robot.get_world_pose()
+    if SONIC:
+        if LOCO_OFF or n_physics < LOCO_WARMUP_S * args.physics_hz:
+            robot.apply_action(ArticulationAction(joint_positions=loco.hold(target)))
+            return
+        out = loco.tick(quat, robot.get_angular_velocity(), robot.get_joint_positions(), robot.get_joint_velocities(),
+                        ctrl["base_vel"], target)
+        robot.apply_action(ArticulationAction(joint_positions=out))
+        if LOCO_DEBUG and n_physics % (25 * loco_every) == 0:
+            g = sonic_mod.qrot_inv(np.asarray(quat, dtype=float), [0, 0, -1.0])
+            rp, ry = loco.wbc.ref_now()
+            log(f"[sonic] t={n_physics / args.physics_hz:6.2f} z={float(pos[2]):.3f} "
+                f"tilt={math.degrees(math.acos(min(1, -g[2]))):5.1f} ref_yaw={math.degrees(ry):+.1f} "
+                f"max|raw|={np.abs(loco.raw).max():5.2f} plans={loco.wbc.n_plans} cmd={np.round(ctrl['base_vel'], 2).tolist()}")
+        return
     if LOCO_DEBUG and n_physics == int(3.0 * args.physics_hz):
         kp, kd = (np.asarray(v.cpu() if hasattr(v, "cpu") else v).reshape(-1) for v in robot._articulation_view.get_gains())
         log("[loco] runtime gains " + ", ".join(f"{n}={kp[idx[n]]:.1f}/{kd[idx[n]]:.1f}" for n in
@@ -484,6 +533,38 @@ def grip_norm(side, q):
     return float(np.clip(np.mean(vals), 0.0, 1.0))
 
 
+ARMKIN, EE_IK = None, {}
+
+
+def armkin():
+    """Both-arm kinematics from the stage's joint frames (tools/g1/arm_ik.py), built on first use."""
+    global ARMKIN
+    if ARMKIN is None:
+        from tools.g1.arm_ik import ArmKin
+        ARMKIN = ArmKin(stage, ROBOT_ROOT)
+    return ARMKIN
+
+
+def ee_targets(act, start_row):
+    """Action "ee": {"left"/"right": rows of [x, y, z, qw, qx, qy, qz]} palm poses in the pelvis frame, optional
+    "ee_duration_s": the first row is reached along a straight line (slerped orientation) from the current target
+    palm pose over that many seconds of control rows. Returns {side: [4x4 per row]}."""
+    from tools.g1.arm_ik import interp_T, pose7_to_T
+    out = {}
+    for side, rows in (act.get("ee") or {}).items():
+        if side not in ("left", "right") or not rows:
+            continue
+        Ts = [pose7_to_T(np.asarray(r, dtype=float)) for r in rows]
+        dur = float(act.get("ee_duration_s") or 0.0)
+        n = int(round(dur * args.control_hz))
+        if n > 1:
+            qd = {jn: float(start_row[idx[jn]]) for jn in armkin().jp}
+            T0 = armkin().fk(side, qd)
+            Ts = [interp_T(T0, Ts[0], (k + 1) / n) for k in range(n)] + Ts[1:]
+        out[side] = Ts
+    return out
+
+
 def observe(step, frames):
     global CV_FROM_USD
     from pxr import Gf, UsdGeom
@@ -506,6 +587,14 @@ def observe(step, frames):
            "base_vel": [float(v_b[0]), float(v_b[1]), float(w_b[2])],
            "imu": {"quat": [*map(float, q)], "gyro": [*map(float, w_b)]},
            "gripper": {s: grip_norm(s, qj) for s in ("left", "right")}}
+    try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
+        from tools.g1.arm_ik import T_to_pose7
+        qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
+        obs["ee_pose"] = {s: T_to_pose7(armkin().fk(s, qd)) for s in ("left", "right")}
+        if EE_IK:
+            obs["ee_ik"] = dict(EE_IK)
+    except Exception as e:   # noqa: BLE001  (a robot USD without the joint frames: no ee fields)
+        obs["ee_pose_error"] = f"{type(e).__name__}: {e}"
     if POLICY_CAMS:
         if CV_FROM_USD is None:
             CV_FROM_USD = Gf.Matrix4d().SetRotate(Gf.Rotation(Gf.Vec3d(1, 0, 0), 180))  # usd cam -> OpenCV axes
@@ -546,6 +635,7 @@ def save_video(frames):
 
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
+fall_steps = 0
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
     while step < n_ctrl_max and not done:
@@ -567,7 +657,8 @@ try:
                 fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
                 if not FLOATING:
                     fields.pop("base_vel")          # base-fix: ignored
-            n_rows = max((len(v) for v in fields.values()), default=0)
+            ee = ee_targets(act, target) if act.get("ee") else {}
+            n_rows = max([len(v) for v in fields.values()] + [len(v) for v in ee.values()], default=0)
             if n_rows:
                 rows, bv_rows, row = [], [], target.copy()
                 for r in range(n_rows):
@@ -576,6 +667,13 @@ try:
                         for n, v in zip(jn, fields["q"][min(r, len(fields["q"]) - 1)]):
                             if n in idx:
                                 row[idx[n]] = float(v)
+                    for side, Ts in ee.items():      # palm targets -> arm joints (IK, waist as in this row)
+                        qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
+                        qs, pe, re_ = armkin().ik(side, Ts[min(r, len(Ts) - 1)], qd)
+                        for jn in qs:
+                            if side in jn:
+                                row[idx[jn]] = qs[jn]
+                        EE_IK[side] = {"pos_err_m": round(pe, 4), "rot_err_deg": round(re_, 2)}
                     if "gripper" in fields:
                         g = fields["gripper"][min(r, len(fields["gripper"]) - 1)]
                         for side, gv in zip(("left", "right"), g):
@@ -590,11 +688,14 @@ try:
             bv_rows = [ctrl["base_vel"]]
         for row, bvel in zip(rows, bv_rows):
             target = row
-            if FLOATING:             # legs / waist stay with the walking policy
+            if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
+                ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
+            elif FLOATING:           # legs / waist stay with the walking policy
                 target[loco.i_leg] = ctrl["target"][loco.i_leg]
                 target[loco.i_waist] = ctrl["target"][loco.i_waist]
                 ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
-            robot.apply_action(ArticulationAction(joint_positions=target))
+            if not SONIC:
+                robot.apply_action(ArticulationAction(joint_positions=target))
             for _ in range(per_ctrl):
                 physics_step(api)
             hook.step_callback(env, None)
@@ -607,6 +708,14 @@ try:
             if hook.judge is not None and hook.judge.done:
                 done, end_reason = True, "judge_done"
                 break
+            if FLOATING:             # fallen (pelvis tilt > 60 deg for 0.4 s): end, do not let the controller flail on
+                _, bq = robot.get_world_pose()
+                gz = 1 - 2 * (float(bq[1]) ** 2 + float(bq[2]) ** 2)     # world z of the pelvis z axis
+                fall_steps = fall_steps + 1 if gz < 0.5 else 0
+                if fall_steps >= int(0.4 * args.control_hz):
+                    done, end_reason = True, "robot_fallen"
+                    log(f"robot fallen at t={sim_time:.2f} s (pelvis tilt > 60 deg for 0.4 s): episode ended")
+                    break
             if step >= n_ctrl_max:
                 break
 except Exception as e:  # keep the verdict even if the policy link dies
@@ -621,7 +730,9 @@ finally:
                      "end": end_reason, "control_steps": step, "sim_s": round(sim_time, 3),
                      "wall_s": round(time.time() - t_wall, 1), "physics_hz": args.physics_hz,
                      "control_hz": args.control_hz, "video": str(video_dir) if video_dir else None,
-                     "base": args.base, "start_pose": args.start_pose or None, "loco": args.loco if FLOATING else None,
+                     "base": args.base, "start_pose": args.start_pose or None,
+                     "loco": (args.sonic_models + "/planner_sonic.onnx" if SONIC else args.loco) if FLOATING else None,
+                     "loco_ctrl": args.loco_ctrl if FLOATING else None,
                      "foot_material_prims": FOOT_PRIMS if FLOATING else None,
                      "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report}
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")

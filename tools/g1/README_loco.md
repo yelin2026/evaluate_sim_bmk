@@ -1,5 +1,7 @@
 # G1 行走（浮动基座 + 学习策略的下肢控制器）
 
+> 2026-11-26：浮动基座的默认控制器改为 NVIDIA GEAR-SONIC（`--loco-ctrl sonic`，见 [README_sonic.md](README_sonic.md)）。本文的 Unitree policy1 仍可用 `--loco-ctrl policy1`。
+
 目标：让 Kosmo 场景里的 Unitree G1（29 自由度，Dex1 夹爪）按速度指令 `(vx, vy, wz)` 行走，手臂留给操作策略控制。
 用途：保温壶任务（从水台走到 T11 桌）和推购物车任务。
 

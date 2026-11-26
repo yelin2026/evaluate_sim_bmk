@@ -217,6 +217,19 @@ def configure_gains(robot):
     return {n: (float(kp[i]), float(kd[i]), float(eff[i])) for i, n in enumerate(names)}
 
 
+def finger_drive(robot):
+    """(kp, kd, max force) of the Dex1 finger joints as the physics view has them (set by the USD / kosmo layer)."""
+    names = list(robot.dof_names)
+    view = robot._articulation_view
+
+    def as_np(x):
+        x = x.numpy() if hasattr(x, "numpy") and not hasattr(x, "cpu") else x
+        return np.array(x.cpu() if hasattr(x, "cpu") else x, dtype=float).reshape(-1)
+    kp, kd = (as_np(v) for v in view.get_gains())
+    eff = as_np(view.get_max_efforts())
+    return {n: (float(kp[i]), float(kd[i]), float(eff[i])) for i, n in enumerate(names) if "hand_Joint" in n}
+
+
 def describe_colliders(stage, root="/World/Aligned/Collision"):
     """Collision settings of the scene's scanned floor (debug for README_loco.md sub-test N)."""
     from pxr import PhysxSchema, Usd, UsdPhysics

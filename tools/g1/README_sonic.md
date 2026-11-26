@@ -1,0 +1,87 @@
+# G1 运控：GEAR-SONIC 全身控制器 + 手臂末端控制（`--loco-ctrl sonic`）
+
+日期：2026-11-26。参照 AA-Robotics-Sim v0.1 公开的运控方式（它的代码没开源）：NVIDIA GEAR-SONIC 全身控制器保持平衡、负责走路，手臂由运动规划器控制，另有一个像素转三维点的工具。工作站上的 `rax-humanoid-arena`（RAX / HumanoidArena）也用同一套，本实现照它的 Python 推理代码和 NVIDIA 官方 C++ 部署代码来写。
+
+旧的行走方式（Unitree 下半身策略 policy1，见 [README_loco.md](README_loco.md)）保留，是 `--loco-ctrl policy1`（默认值）。
+
+## 用法
+
+```bash
+# 容器 geniesim4 里，仓库镜像目录下；onnxruntime 从 RAX 镜像拷出（见“依赖”）
+export PYTHONPATH=/workspace/output/pylibs_sonic:$PYTHONPATH
+python3 tools/g1/run_episode.py --task move_thermos_to_table --base floating --loco-ctrl sonic --policy localhost:18990
+# 参考客户端：航点导航（原地左右转都能用）
+python3 tools/g1/loco_nav_policy.py --port 18990 --route thermos --arms sonic --ctrl sonic
+# 一键测试（客户端 + runner）
+bash tools/g1/loco_test.sh sonic_walk move_thermos_to_table 60 --loco-ctrl sonic -- --route thermos --arms task --ctrl sonic
+LOCO_CLIENT=tools/g1/ee_probe_policy.py bash tools/g1/loco_test.sh ee move_thermos_to_table 30 --loco-ctrl sonic --start-pose=-4.3,-4.5,-90 --
+# 平地测试台
+python3 tools/g1/sonic_bench.py --variants rax:train:cpp,train:train:cpp
+```
+
+runner 参数：`--loco-ctrl sonic`；`--sonic-models`（默认 `/geniesim_assets/robot/unitree_g1/sonic`）；`--sonic-gains rax|train`；`--sonic-armature train|zero`。
+
+## 接口（在 g1-bmk/0.1 之上）
+
+| 方向 | 字段 | 含义 |
+|---|---|---|
+| 动作 | `base_vel` | 骨盆系 [vx, vy, wz]，限幅同 g1_interface.yaml。SONIC 下前进、后退、横移、原地左右转都有效（响应见下表） |
+| 动作 | `q` | 腰和手臂关节目标：作为 SONIC 的上半身参考（官方部署的 upper-body override），腿的条目被忽略 |
+| 动作 | `ee` | `{"left"/"right": [[x, y, z, qw, qx, qy, qz], ...]}`：骨盆系手掌位姿（手掌系 x 沿手指，原点在两指之间，同 kosmo/g1_kin.py），runner 每行解 IK 转成手臂关节 |
+| 动作 | `ee_duration_s` | 可选：从当前手掌目标沿直线（姿态 slerp）在这么多秒内走到 `ee` 第一行 |
+| 动作 | `gripper` | 不变（Dex1 两指联动，kosmo 物理层） |
+| 观测 | `ee_pose` | 实测关节算出的左右手掌位姿（骨盆系） |
+| 观测 | `ee_ik` | 上一次 `ee` 的 IK 残差 `{pos_err_m, rot_err_deg}`；目标够不到时手臂停在最近处，残差就是差多少 |
+| 结束 | `end: robot_fallen` | 浮动基座骨盆倾斜 > 60° 持续 0.4 s 就结束回合 |
+
+客户端辅助函数：`tools/g1/client_utils.py`（`pixel_to_point` 用深度图把像素转成骨盆系 / 水平系的点，需 `--cams head --depth`；`palm_target` 组手掌位姿）。
+
+## 实现要点（`tools/g1/sonic.py`）
+
+| 项 | 取值 / 做法 | 来源 |
+|---|---|---|
+| 模型 | HF `nvidia/GEAR-SONIC` rev `6733128a`：`model_encoder.onnx`（sha256 013ab028…）、`model_decoder.onnx`（c7241a12…）、`planner_sonic.onnx`（V2 规划器，39b553e1…，774 MB，2026-11-26 下载到 `/data/yelin/access/sonic/`）。放在 `genie_sim_assets/robot/unitree_g1/sonic/` | 编码器、解码器从 RAX 的 `.local-runtime/humanoid-assets/sonic/` 拷来（哈希和 RAX manifest 一致） |
+| 推理 | onnxruntime 1.22 CPU：编码器约 4 ms、解码器约 1 ms（50 Hz），规划器每次约 0.25 s（只在重规划时调用） | 实测 |
+| 频率 | 物理 200 Hz，SONIC 50 Hz（每 4 个物理步），规划器 10 Hz 检查一次是否重规划；runner 控制 25 Hz | 官方部署：control_dt 0.02，planner_dt 0.1 |
+| 规划器 | 上下文 = 当前参考动作在 cur+2 帧起、按 30 Hz 采的 4 帧；输出 30 Hz → 线性 / slerp 重采样到 50 Hz；从 fgen 起 8 帧交叉淡入；重规划条件：模式或朝向变 → 立即；在走时速度 / 方向变，或每 1 s | 官方 C++ `localmotion_kplanner*.hpp`、`g1_deploy_onnx_ref.cpp` |
+| 速度指令映射 | `|v| < 0.05` → idle；否则 slowWalk，`target_vel = clip(|v|, 0.2, 0.8)`，移动方向 = 朝向角 + atan2(vy, vx)；朝向角按 `wz` 每 20 ms 积分（规划器世界系，起点 = 机器人当前朝向） | 同上（手柄：右摇杆积分朝向角） |
+| 编码器输入（1762） | 模式 0（g1）：参考关节位置 / 速度 + 参考根姿态相对机器人基座的 rot6d，各取 cur, cur+5, …, cur+45 共 10 帧；其他块填 0 | `observation_config.yaml`；RAX `_run_gear_sonic` |
+| 上半身覆盖 | 参考里 17 个上半身关节（腰 3 + 双臂 14）换成调用方目标，速度置 0 | 官方 `upper_body_joint_isaaclab_order_in_isaaclab_index` |
+| 解码器输入（994） | token 64 + 10 帧历史（机体角速度、关节位置 − 默认、关节速度、上一步原始动作、重力方向），旧 → 新 | 同上 |
+| 动作 | `目标 = 默认姿态 + 原始输出 × action_scale`（29 个，IsaacLab 顺序），不裁剪 | 官方 `CreatePolicyCommand` |
+| 增益 | `rax`（默认）：RAX 在 Isaac Lab 里用的 kp/kd（部署值，踝、肩、肘 kp 调高）；`train`：训练配置 armature × ω²，ζ = 2。armature 默认用训练值。平地四组配置都过（S2） | RAX `SONIC_PD_KP/KD`；`gear_sonic/.../robots/g1.py` |
+| 求解器 | 位置 8 / 速度 4 次迭代，关自碰撞 | HumanoidArena `G129_CFG_WITH_DEX3_WHOLEBODY` |
+| 手臂 | `--sonic-arms sonic`：手臂也用 SONIC 的输出；`direct`：14 个手臂关节直接用调用方目标做 PD，SONIC 只管腿和腰（推荐，配 `--sonic-arm-kp-scale 3`，见 S5） | 实测 |
+| 手指 | 不进 SONIC，Dex1 联动夹爪归 kosmo 物理层 | 官方：手不在策略里 |
+| 末端 IK（`tools/g1/arm_ik.py`） | 两臂运动链从 USD 关节帧建立（同 kosmo/g1_kin.py，FK 对 PhysX 2–10 mm）；阻尼最小二乘 + 零空间拉回上一行；每行每个关节最多变 0.12 rad；回溯线搜索，误差不降就不动（目标够不到时停在最近处，不翻肩） | S4 |
+
+## 依赖
+
+- onnxruntime：geniesim4 没有，从工作站上已有的 RAX 镜像 `rax-humanoid:isaacsim6.1` 拷出 `onnxruntime`（1.22.0，GPU 版，只用 CPU 执行器）、`coloredlogs`、`humanfriendly`、`flatbuffers` 到 `genie_sim/output/pylibs_sonic`（容器内 `/workspace/output/pylibs_sonic`），没有联网。runner 在 `--loco-ctrl sonic` 时自动把这个目录加进 `sys.path`（`SONIC_PYLIBS` 可改）。两个镜像都是 Python 3.12，torch 2.11+cu128。
+- CUDA 执行器缺 `libcublasLt.so.12`，没启用；CPU 已经够快。
+
+## 子测试与验收（2026-11-26，工作站 geniesim4，Isaac Sim 6.2，物理 CPU 1/200）
+
+| 编号 | 测试 | 结果 |
+|---|---|---|
+| S1 | onnxruntime 加载、推理时间 | 编码器 obs_dict [1,1762] → [1,64] 4.3 ms；解码器 [1,994] → [1,29] 1.0 ms；规划器 11 个输入，walk 模式 44 帧（1.47 s）0.18–0.25 s |
+| S2 | 平地测试台 `sonic_bench.py`，四组配置 rax/train 增益 × train/zero armature × cpp/rax 编码器填充 | 都过（最大倾斜 6–7°）。rax:train:cpp：站 3 s 漂 1 cm；vx 0.3 → 0.22 m/s；wz +0.5 → +0.41 rad/s；wz −0.5 → −0.33 rad/s；vx −0.2 → −0.09 m/s；vy 0.2 → 0.06 m/s |
+| S3 | Kosmo 保温杯 L0 路线，SONIC 手臂、默认手臂姿势 | 不摔，19.4 s 到 T11 前，离站立点 0.05 m（policy1 是 0.12 m） |
+| S3b | 同上，端物手臂姿势（肘 83°） | 不摔，离站立点 0.054 m，朝向 −83.6°（policy1 同姿势偏到 −119°） |
+| S4 | 手臂末端：手掌目标超出可达范围 | 修之前：IK 一行跳 3.47 rad（翻肩），机器人摔倒后继续乱滚 5 m。修后：每行每关节 ≤ 0.12 rad + 回溯，够不到就停在最近处（报告残差 8–10 cm），不摔；runner 加了倒地结束回合 |
+| S5 | 手臂末端跟踪（手掌目标 − 实测，站 / 走 / 原地转） | SONIC 管手臂：3–9 cm；直驱 kp ×1：1.4–6.8 cm；×3：0.5–3.9 cm；×6：可达目标 0.9–2.4 cm，走和转时 1.6–4.3 cm。选直驱 ×6 为默认 |
+| S6 | 默认配置（sonic、直驱 ×6）站 30 s | 不摔，漂移 1.8 cm |
+| S7 | 转身后停下 | 朝向按 wz 积分会越积越多，停下后机器人还会转向积分角（−115°）。改成朝向最多领先实测 30°，wz≈0 时差 > 5° 就拉回；原地左转后仍会回摆约 15°，导航客户端在保持阶段闭环修正朝向 |
+| S8 | 最终默认配置（sonic、直驱 ×6、端物姿势）走到 T11，客户端保持 5 s 并闭环修正朝向（run 20261126-080958） | 不摔，24.7 s，路径 4.5 m，终点 (−4.244, −6.487)：离站立点 0.052 m、离 T11 桌面 0.31 m；保持阶段朝向 −89° ~ −98°；manifest_ok |
+| S9 | 固定基座回归（open_microwave L0，`--policy none --cams head --depth`）；两种 USD 都能建左右臂运动链（关节全零时手掌 (0.241, ±0.152, 0.095)，左右对称） | 通过 |
+
+视频：`kosmo_sim_videos/g1_sonic_walk_to_T11.mp4`（S3b，左 = 跟随相机，右 = 头部相机）。S8 那次 GPU 被其他进程占到只剩约 4 GB，NuRec 背景没渲染出来（整段黑底，行走数据不受影响）。
+
+## 已知限制
+
+- 后退、横移偏慢：vx −0.2 → −0.07–0.10 m/s，vy 0.2 → 0.015–0.06 m/s（slowWalk 最低速 0.2，且重规划有延迟）。前进和原地左右转可靠。
+- `base_vel` 是速度接口，不精确保持朝向：原地左转后会回摆约 15°，需要朝向的客户端要自己闭环（参考 `loco_nav_policy.py` 的保持阶段）。
+- 手臂直驱下 SONIC 不再修正手臂，手掌误差约 1–4 cm（kp ×6）；够不到的目标由 `ee_ik` 报残差。
+- `ee` 不做碰撞检查（AA / RAX 用 cuRobo，只查自碰撞）；直线插值，没有绕障规划。
+- 推购物车（K03）、手里拿着东西走：还没在 SONIC 下端到端测过。手臂直驱 kp ×6 时抓重物或推车的反作用力会传到 SONIC，但它没在这种情况下训练过。
+- 规划器每次 0.2–0.34 s（CPU）；转弯时每 0.1 s 重规划一次，墙钟时间约为仿真时间的 2–3 倍。

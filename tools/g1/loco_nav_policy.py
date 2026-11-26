@@ -34,6 +34,9 @@ ROUTES = {
 POLICY_DEFAULT_DEG = {"left_shoulder_pitch_joint": 20.05, "left_shoulder_roll_joint": 10.31, "left_elbow_joint": 49.85,
                       "right_shoulder_pitch_joint": 20.05, "right_shoulder_roll_joint": -10.31,
                       "right_elbow_joint": 49.85}
+SONIC_DEFAULT_DEG = {"left_shoulder_pitch_joint": 11.46, "left_shoulder_roll_joint": 11.46, "left_elbow_joint": 34.38,
+                     "right_shoulder_pitch_joint": 11.46, "right_shoulder_roll_joint": -11.46,
+                     "right_elbow_joint": 34.38}     # GEAR-SONIC default arm pose (tools/g1/sonic.py DEFAULT)
 CARRY_DEG = {"left_shoulder_pitch_joint": 8.6, "left_shoulder_roll_joint": 6.9, "left_elbow_joint": 83.1,
              "right_shoulder_pitch_joint": 8.6, "right_shoulder_roll_joint": -6.9, "right_elbow_joint": 83.1}
 for s in ("left", "right"):
@@ -45,6 +48,7 @@ GRIPPER = None               # --gripper g: send gripper [[g, g]] every step (in
 VWALK, WWALK = 0.3, 0.5      # forward speed command and steering limit while walking
 SPOT_RIGHT = (0.0, 0.0, -0.5)   # policy1: right turn on the spot, ~-0.45 rad/s in Kosmo (sub-test Q2)
 ARC_LEFT = (0.3, 0.0, 0.5)   # left turns are walked as an arc
+SPOT_LEFT = None             # --ctrl sonic: GEAR-SONIC turns on the spot both ways, (0, 0, +0.5)
 TURN_ENTER, TURN_EXIT = math.radians(35), math.radians(12)
 STOP_DIST = 0.15             # stop this far before a waypoint (the robot coasts ~0.1 m)
 ACC, WACC = 0.5, 1.0          # m/s^2, rad/s^2 command rate limits
@@ -73,7 +77,13 @@ class Nav:
         if self.i >= len(self.wps):
             if self.t_done is None:
                 self.t_done = t
-            return np.zeros(3), t - self.t_done >= self.hold_s
+            done = t - self.t_done >= self.hold_s
+            gyaw = self.wps[-1][2] if self.wps else None
+            if SPOT_LEFT is not None and gyaw is not None and not done:   # sonic: keep the final heading closed loop
+                e = wrap(math.radians(gyaw) - yaw)
+                if abs(e) > math.radians(6):
+                    return (np.array(SPOT_LEFT) if e > 0 else np.array(SPOT_RIGHT)), False
+            return np.zeros(3), done
         gx, gy, gyaw = self.wps[self.i]
         dx, dy = gx - x, gy - y
         dist = math.hypot(dx, dy)
@@ -83,7 +93,7 @@ class Nav:
             if dist < STOP_DIST or abs(e) < TURN_EXIT:
                 self.phase = "walk"
             else:
-                return (np.array(SPOT_RIGHT) if e < 0 else np.array(ARC_LEFT)), False
+                return (np.array(SPOT_RIGHT) if e < 0 else np.array(SPOT_LEFT or ARC_LEFT)), False
         if self.phase == "walk":
             if dist < STOP_DIST:
                 self.phase = "align"
@@ -100,6 +110,8 @@ class Nav:
                 return np.zeros(3), False
             if e < 0:
                 return np.array(SPOT_RIGHT), False
+            if SPOT_LEFT is not None:
+                return np.array(SPOT_LEFT), False
             self.yaw_tol = max(self.yaw_tol, abs(e) + 1e-3)   # no reliable in-place left turn: accept
             return np.zeros(3), False
         return np.zeros(3), False
@@ -127,7 +139,7 @@ class Nav:
                 dm = np.frombuffer(d["data"], dtype=np.uint16)
                 print(f"DEPTH {c}: valid {np.mean(dm > 0):.2f}, median {np.median(dm[dm > 0]) if np.any(dm > 0) else 0:.0f} mm",
                       flush=True)
-        pose = dict(CARRY_DEG, **(POLICY_DEFAULT_DEG if ARMS == "default" else {}))
+        pose = dict(CARRY_DEG, **({"default": POLICY_DEFAULT_DEG, "sonic": SONIC_DEFAULT_DEG}.get(ARMS, {})))
         names = list(pose)
         extra = {"gripper": [[GRIPPER, GRIPPER]]} if GRIPPER is not None else {}
         return {**extra, "joint_names": names, "q": [[math.radians(pose[n]) for n in names]],
@@ -142,12 +154,15 @@ def main():
     ap.add_argument("--seq", default="", help="JSON [[seconds, vx, vy, wz], ...]: open-loop sequence")
     ap.add_argument("--gripper", type=float, default=None, help="send gripper [[g, g]] (0 open .. 1 closed)")
     ap.add_argument("--no-ramp", action="store_true", help="step commands instead of rate-limited ones")
-    ap.add_argument("--arms", default="default", help="default (policy default pose) | task (thermos task pose)")
+    ap.add_argument("--arms", default="sonic", help="default (policy1 default pose) | sonic (SONIC default pose) | task (thermos task pose)")
+    ap.add_argument("--ctrl", default="sonic", help="sonic (in-place turns both ways, runner default) | policy1")
     ap.add_argument("--hold-s", type=float, default=3.0, help="stand still this long at the end, then done")
     ap.add_argument("--pos-tol", type=float, default=STOP_DIST)
     ap.add_argument("--yaw-tol-deg", type=float, default=10.0)
     a = ap.parse_args()
-    global ARMS, RAMP_SCALE, GRIPPER
+    global ARMS, RAMP_SCALE, GRIPPER, SPOT_LEFT
+    if a.ctrl == "sonic":
+        SPOT_LEFT = (0.0, 0.0, 0.5)
     ARMS = a.arms
     GRIPPER = a.gripper
     RAMP_SCALE = 1e6 if a.no_ramp else 1.0
