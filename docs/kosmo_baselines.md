@@ -65,8 +65,7 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 | 原地不动 | K03 | 基准 | 0/5 | [0, 0.43] | 0.018 | `first_fail:cart_held`、`not_all_in_cart` ×5，`cart_not_at_counter` ×4（旧 L2 车起点已算到吧台；0236acc 后 L0–L2 重跑 0/3，进度 0，三个都有 `cart_not_at_counter`） |
 | BMK2 参考解只开 40°（`--target 40`） | K01 | L0、L3 | 0/2 | — | 0.5 | `first_fail:door_45`、`insufficient_opening` ×2（门停在 28° / 39°），另有 `blocked_by_robot`（手放开后停在门边） |
 | 乱挥手臂（`--mode flail`） | K01 / K03 | L0 | 0/1 · 0/1 | — | 0 · 0.18 | `never_touched` · `not_all_in_cart`、`cart_hit_counter` |
-| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 0/1 有效（停止，不再续跑） | — | — | g1a2a_20261125_204737：L4 r2 跑满 90 s，门没过 20°；L1 r1 门过 45°、卡在 60°，被 IK 起点 bug 打断（不计）；其余 8 个因额度没跑完。修复 1af7e7a、77bdc06；续跑步骤见交接笔记 g1-agent2act.md |
-| Gemini gemini-4-argon + Agent2Act（固定底盘 `--start-pose`，Vertex AI） | K01 | 基准 L0–L4 ×2 | 跑中 | — | — | 用户决定实验不再用 Claude token，改用 Gemini；结果出来后填 |
+| Agent2Act（Opus 5.5，后改 Gemini gemini-4-argon） | K01 | 基准 L0–L4 ×2 | 待行走策略就绪 | — | — | 用户决定等 G1 行走策略（运控还在测试）就绪后再测。已跑的都是固定底座预跑（`--start-pose`，不走近微波炉），不计入正式成绩：Opus 5.5 批次 g1a2a_20261125_204737 只有 1 个完整回合（L4 r2，门没过 20°）；gemini-4-argon 批次 g1a2a_gemargon_20261126_180327 已按决定停止 |
 
 **K03 参考解难点（用户决定不修参考解）**：评测划分 L4_s0000、s0005、s0007、s0016、s0019 的参考解失败属实，K03 评测划分的参考解上限按 15/20 计，这 5 个种子是有效回合。原因：第三瓶在机器人左侧 21–24 cm，`kosmo/reach_probe.py` 的腰部搜索上限是 40°，在这个角度下第三瓶的抓取 IK 残差有 1.1–4.4 cm、19–110°，合指时就把瓶子推开了。已知修法（暂不采用）：腰部搜索放宽到 70°，离线算过 s0005、s0007，残差能降到 ≤1.2 mm、2° 以内，但没有在仿真里验证。参考解和代码都没改。
 
