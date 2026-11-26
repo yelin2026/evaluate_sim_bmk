@@ -1,0 +1,642 @@
+[
+ {
+  "task": "g2m_manip_kosmo_cart_drinks_l0",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L0",
+  "spec": "specs/tasks/K03.yaml",
+  "platform": "g2_crsb_90d",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "GrapeJuice",
+   "d2": "OrangeJuice",
+   "d3": "Cola",
+   "geo": {
+    "layout": "L0",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.7,
+     -0.44
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.25,
+   1.725,
+   -90.0
+  ],
+  "cart": [
+   -4.17,
+   0.54,
+   0.4135,
+   90.0
+  ],
+  "instruction": "Push the shopping cart to the bar counter, then put the grape juice, the orange juice and the cola into the shopping cart one by one.",
+  "drinks": [
+   [
+    "GrapeJuice",
+    -3.7,
+    -0.24
+   ],
+   [
+    "OrangeJuice",
+    -3.7,
+    -0.44
+   ],
+   [
+    "Cola",
+    -3.7,
+    -0.64
+   ]
+  ],
+  "route": {
+   "arm": "right",
+   "push_yaw": -90.0,
+   "cart_goal": [
+    -4.17,
+    -1.1
+   ],
+   "push_end": [
+    -4.25,
+    -0.165
+   ],
+   "stance": [
+    -4.25,
+    -0.32,
+    0.0
+   ],
+   "handle_fwd": 0.55,
+   "cart_ahead": 0.935
+  },
+  "note": "水吧台中段（首版）"
+ },
+ {
+  "task": "g2m_manip_kosmo_cart_drinks_l1",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L1",
+  "spec": "specs/tasks/K03.yaml",
+  "platform": "g2_crsb_90d",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "Cola",
+   "d2": "GrapeJuice",
+   "d3": "OrangeJuice",
+   "geo": {
+    "layout": "L1",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.687,
+     -1.433
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.25,
+   0.725,
+   -90.0
+  ],
+  "cart": [
+   -4.17,
+   -0.46,
+   0.4135,
+   90.0
+  ],
+  "instruction": "Push the shopping cart to the bar counter, then put the cola, the grape juice and the orange juice into the shopping cart one by one.",
+  "drinks": [
+   [
+    "Cola",
+    -3.68,
+    -1.22
+   ],
+   [
+    "GrapeJuice",
+    -3.72,
+    -1.45
+   ],
+   [
+    "OrangeJuice",
+    -3.66,
+    -1.63
+   ]
+  ],
+  "route": {
+   "arm": "right",
+   "push_yaw": -90.0,
+   "cart_goal": [
+    -4.17,
+    -2.093
+   ],
+   "push_end": [
+    -4.25,
+    -1.158
+   ],
+   "stance": [
+    -4.25,
+    -1.313,
+    0.0
+   ],
+   "handle_fwd": 0.55,
+   "cart_ahead": 0.935
+  },
+  "note": "水吧台靠微波炉一侧，可乐在左、间距不等"
+ },
+ {
+  "task": "g2m_manip_kosmo_cart_drinks_l2",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L2",
+  "spec": "specs/tasks/K03.yaml",
+  "platform": "g2_crsb_90d",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "OrangeJuice",
+   "d2": "Cola",
+   "d3": "GrapeJuice",
+   "geo": {
+    "layout": "L2",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.693,
+     0.773
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.95,
+   2.845,
+   -90.0
+  ],
+  "cart": [
+   -4.17,
+   1.66,
+   0.4135,
+   90.0
+  ],
+  "instruction": "Push the shopping cart to the bar counter, then put the orange juice, the cola and the grape juice into the shopping cart one by one.",
+  "drinks": [
+   [
+    "OrangeJuice",
+    -3.7,
+    0.58
+   ],
+   [
+    "Cola",
+    -3.66,
+    0.78
+   ],
+   [
+    "GrapeJuice",
+    -3.72,
+    0.96
+   ]
+  ],
+  "route": {
+   "arm": "right",
+   "push_yaw": -90.0,
+   "cart_goal": [
+    -4.17,
+    0.113
+   ],
+   "push_end": [
+    -4.25,
+    1.048
+   ],
+   "stance": [
+    -4.25,
+    0.893,
+    0.0
+   ],
+   "handle_fwd": 0.55,
+   "cart_ahead": 0.935
+  },
+  "note": "水吧台水槽一侧，起点更远"
+ },
+ {
+  "task": "g2m_manip_kosmo_cart_drinks_l3",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L3",
+  "spec": "specs/tasks/K03.yaml",
+  "platform": "g2_crsb_90d",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "GrapeJuice",
+   "d2": "OrangeJuice",
+   "d3": "Cola",
+   "geo": {
+    "layout": "L3",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.7,
+     -2.0
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.25,
+   0.955,
+   -90.0
+  ],
+  "cart": [
+   -4.17,
+   -0.23,
+   0.4135,
+   90.0
+  ],
+  "instruction": "Push the shopping cart to the bar counter, then put the grape juice, the orange juice and the cola into the shopping cart one by one.",
+  "drinks": [
+   [
+    "GrapeJuice",
+    -3.7,
+    -1.8
+   ],
+   [
+    "OrangeJuice",
+    -3.7,
+    -2.0
+   ],
+   [
+    "Cola",
+    -3.7,
+    -2.2
+   ]
+  ],
+  "route": {
+   "arm": "right",
+   "push_yaw": -90.0,
+   "cart_goal": [
+    -4.17,
+    -2.66
+   ],
+   "push_end": [
+    -4.25,
+    -1.725
+   ],
+   "stance": [
+    -4.25,
+    -1.88,
+    0.0
+   ],
+   "handle_fwd": 0.55,
+   "cart_ahead": 0.935
+  },
+  "note": "水吧台微波炉左侧（G2 版新位置），从过道北段往南推 2.5 m"
+ },
+ {
+  "task": "g2m_manip_kosmo_cart_drinks_l4",
+  "kosmo_task": "cart_drinks_to_cart",
+  "layout": "L4",
+  "spec": "specs/tasks/K03.yaml",
+  "platform": "g2_crsb_90d",
+  "bindings": {
+   "cart": "ShoppingCart",
+   "d1": "Cola",
+   "d2": "GrapeJuice",
+   "d3": "OrangeJuice",
+   "geo": {
+    "layout": "L4",
+    "basket_lo": [
+     -0.359,
+     0.06,
+     -0.189
+    ],
+    "basket_hi": [
+     0.359,
+     0.46,
+     0.189
+    ],
+    "cart_lo": [
+     -0.413,
+     0.0,
+     -0.224
+    ],
+    "cart_hi": [
+     0.413,
+     0.0,
+     0.224
+    ],
+    "counter": "wall_counter",
+    "counter_polygon": [
+     [
+      -3.839,
+      -3.584
+     ],
+     [
+      -3.236,
+      -3.584
+     ],
+     [
+      -3.236,
+      1.863
+     ],
+     [
+      -3.839,
+      1.863
+     ]
+    ],
+    "drinks_xy": [
+     -3.687,
+     0.2
+    ],
+    "furniture": [
+     [
+      [
+       -3.839,
+       -3.584
+      ],
+      [
+       -3.236,
+       -3.584
+      ],
+      [
+       -3.236,
+       1.863
+      ],
+      [
+       -3.839,
+       1.863
+      ]
+     ]
+    ]
+   }
+  },
+  "robot": [
+   -4.25,
+   -1.935,
+   90.0
+  ],
+  "cart": [
+   -4.17,
+   -0.75,
+   0.4135,
+   270.0
+  ],
+  "instruction": "Push the shopping cart to the bar counter, then put the cola, the grape juice and the orange juice into the shopping cart one by one.",
+  "drinks": [
+   [
+    "Cola",
+    -3.68,
+    0.4
+   ],
+   [
+    "GrapeJuice",
+    -3.7,
+    0.2
+   ],
+   [
+    "OrangeJuice",
+    -3.68,
+    0.0
+   ]
+  ],
+  "route": {
+   "arm": "left",
+   "push_yaw": 90.0,
+   "cart_goal": [
+    -4.17,
+    0.86
+   ],
+   "push_end": [
+    -4.25,
+    -0.075
+   ],
+   "stance": [
+    -4.25,
+    0.08,
+    0.0
+   ],
+   "handle_fwd": 0.55,
+   "cart_ahead": 0.935
+  },
+  "note": "水吧台中段偏水槽（G2 版新位置），饮料顺序打乱，反方向从南往北推、车停左侧"
+ }
+]
