@@ -59,9 +59,10 @@ def main(out, runs):
                            partial=m.get("partial"), penalties=m.get("penalties"), metrics=m.get("metrics"))
             except Exception as e:
                 rec.setdefault("error", f"metrics.json: {e}")
-            if pol == "oracle" and rec.get("end_reason") == "episode_ended":
-                # the reference script stopped before the task ended (e.g. K03 render_task3 has no
-                # <layout>_plan.json for variants/L4_s*): no reference solution, not a policy failure
+            if pol == "oracle" and rec.get("end_reason") == "episode_ended" and (rec.get("end_t") or 0) < 15:
+                # the reference script aborted during set-up (e.g. K03 render_task3 had no <layout>_plan.json
+                # for variants/L4_s*, ends at ~8.5 s): no reference solution, not a policy failure. A script
+                # that runs to its end without success (~44 s) is a real reference failure and stays valid.
                 rec.update(valid=False, error="oracle_aborted (reference script ended early)")
             eps.append(rec)
     os.makedirs(out, exist_ok=True)

@@ -59,16 +59,17 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 | BMK2 参考解（`oracle_judged.py`，固定底盘） | K01 | 基准 L0–L4 | 5/5 | [0.57, 1] | 0.95 | door_60 中位 9.6 s；一回合没判 touch（运动学抓取，手掌离把手约 10 cm） |
 | BMK2 参考解 | K01 | 评测 L4_s0000–0019 | 20/20 | [0.84, 1] | 1.0 | 中位 9.95 s |
 | BMK2 参考解（`render_task3.py --mode dry`） | K03 | 基准 L0–L4 | 5/5 | [0.57, 1] | 1.0 | 11/11 检查点，41.6 s；车离吧台 6.6–10.6 cm |
-| BMK2 参考解 | K03 | 评测 L4_s0000–0019 | 无参考解 | — | — | 变体没有 `<layout>_plan.json`，20 回合记无效 |
+| BMK2 参考解 | K03 | 评测 L4_s0000–0019 | 15/20 | [0.53, 0.89] | 0.98 | 计划由 `kosmo/reach_probe.py` 补齐；5 个失败（s0000/05/07/16/19）都是第三瓶合指时被推开 10–13 cm，`lost:grasp_3`、`lifted_3` 没达成，判定正确 |
+| BMK2 参考解 | K03 | 基准 L0–L2（0236acc 起点后移） | 3/3 | [0.44, 1] | 1.0 | 购物车起点离饮料中心 1.17–1.23 m |
 | 原地不动（`fail_policies.py --mode hold`） | K01 | 基准 | 0/5 | [0, 0.43] | 0 | `never_touched` ×5 |
-| 原地不动 | K03 | 基准 | 0/5 | [0, 0.43] | 0.018 | `first_fail:cart_held`、`not_all_in_cart` ×5，`cart_not_at_counter` ×4（L2 车起点已算到吧台） |
+| 原地不动 | K03 | 基准 | 0/5 | [0, 0.43] | 0.018 | `first_fail:cart_held`、`not_all_in_cart` ×5，`cart_not_at_counter` ×4（旧 L2 车起点已算到吧台；0236acc 后 L0–L2 重跑 0/3，进度 0，三个都有 `cart_not_at_counter`） |
 | BMK2 参考解只开 40°（`--target 40`） | K01 | L0、L3 | 0/2 | — | 0.5 | `first_fail:door_45`、`insufficient_opening` ×2（门停在 28° / 39°），另有 `blocked_by_robot`（手放开后停在门边） |
 | 乱挥手臂（`--mode flail`） | K01 / K03 | L0 | 0/1 · 0/1 | — | 0 · 0.18 | `never_touched` · `not_all_in_cart`、`cart_hit_counter` |
-| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 0/9（第 10 回合在跑） | [0, 0.30] | — | `never_touched` ×4，`door_20` 没到 + `blocked_by_robot` ×3，`insufficient_opening` ×2；全部自己结束 |
+| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 0/10 | [0, 0.28] | — | `never_touched` ×4，`door_20` 没到 + `blocked_by_robot` ×4（含第 10 回合 timeout），`insufficient_opening` ×2；全部自己结束 |
 
-结论：K01 参考解 100%、弱策略 0%，判定链路和失败标签都对得上；K01 评测划分对参考解不比基准难。K03 评测划分要等 K03 参考规划器；G1 推车行走未就绪，K03 没跑 Agent2Act。
+结论：K01 参考解 100%、弱策略 0%，判定链路和失败标签都对得上；K01 评测划分对参考解不比基准难。K03 评测划分参考解 15/20，上限比基准低，失败集中在第三瓶抓取；G1 推车行走未就绪，K03 没跑 Agent2Act。
 
-已发现的问题（已报场景会话）：K03 L2 车起点已满足 `cart_at_counter`（白送 1/11），场景会话正在把 L0–L2 车起点后移；K03 变体的参考计划由 `kosmo/reach_probe.py` 生成，场景会话正在补；K01 起点离门面 0.65–0.69 m 是正常的（站位 0.87 m 量的是骨盆到微波炉中心），固定底盘够不着，要走近 0.2–0.3 m。`oracle_open_microwave.py --target` 遇到缓存计划会被忽略，`val_p110.sh` 带 `ORACLE_ARGS` 时改为重新规划。
+已发现的问题（已报场景会话）：K03 L2 车起点已满足 `cart_at_counter`（白送 1/11），0236acc 已把 L0–L2 车起点后移（BMK3 515dc6c 重生成变体，L0 评测 seed 0–9、11–20）；K03 变体的参考计划已由 `kosmo/reach_probe.py` 补齐；K03 参考解第三瓶在 5 个变体上合指时被推偏，已报场景会话；K01 起点离门面 0.65–0.69 m 是正常的（站位 0.87 m 量的是骨盆到微波炉中心），固定底盘够不着，要走近 0.2–0.3 m。`oracle_open_microwave.py --target` 遇到缓存计划会被忽略，`val_p110.sh` 带 `ORACLE_ARGS` 时改为重新规划。
 
 ## 3. 阻塞 / 风险清单
 
