@@ -65,6 +65,18 @@ class Probe:
         name = PHASES[self.phase][0]
         bp = obs["base_pose"]
         yaw = math.degrees(math.atan2(2 * (bp[3] * bp[6] + bp[4] * bp[5]), 1 - 2 * (bp[5] ** 2 + bp[6] ** 2)))
+        tr = (obs.get("truth") or {}).get("hands") or {}
+        if tr:     # D1: FK palm (obs ee_pose, from the measured joints) vs the simulator's hand_base_link (truth)
+            bpos = np.asarray(bp[:3])
+            w, x, y, z = bp[3:7]
+            Rb = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                           [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                           [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+            for s in ("left", "right"):
+                t_pel = Rb.T @ (np.asarray(tr[s][:3]) - bpos)
+                fk = np.asarray(obs["ee_pose"][s][:3])
+                print(f"[D1] {name:10s} {s:5s} fk={np.round(fk, 3).tolist()} truth={np.round(t_pel, 3).tolist()} "
+                      f"diff={np.round(fk - t_pel, 3).tolist()} |d|={np.linalg.norm(fk - t_pel) * 1000:.0f} mm", flush=True)
         for s in ("left", "right"):
             m = np.asarray(obs["ee_pose"][s][:3])
             e = m - self.target[s][:3]

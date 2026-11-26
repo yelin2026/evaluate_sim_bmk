@@ -65,6 +65,8 @@ ap.add_argument("--sonic-gains", default="rax", help="rax | train (tools/g1/soni
 ap.add_argument("--sonic-armature", default="train", help="train | zero")
 ap.add_argument("--sonic-arms", default="direct", choices=["sonic", "direct"],
                 help="arm targets: sonic (SONIC tracks the arm reference) | direct (joint PD on the policy's arm targets)")
+ap.add_argument("--sonic-walk-mode", type=int, default=1,
+                help="planner mode while moving: 1 slowWalk (target_vel = |v| clipped 0.2-0.8), 2 walk, 21 objectCarrying")
 ap.add_argument("--sonic-arm-kp-scale", type=float, default=6.0, help="scale of the arm PD stiffness (damping by sqrt)")
 ap.add_argument("--start-pose", default="", help='"x,y,yaw_deg" instead of the task file\'s robot pose (floating: '
                 "set at spawn; fixed: the robot root and its world-fixed root_joint are moved in the session layer)")
@@ -255,7 +257,7 @@ if SONIC:
     from tools.g1 import sonic as sonic_mod
     gains = sonic_mod.configure_gains(robot, args.sonic_gains, args.sonic_armature, args.sonic_arm_kp_scale)
     gains.update(loco_mod.finger_drive(robot))
-    loco = sonic_mod.SonicLoco(args.sonic_models, names, arm_mode=args.sonic_arms)
+    loco = sonic_mod.SonicLoco(args.sonic_models, names, arm_mode=args.sonic_arms, walk_mode=args.sonic_walk_mode)
     loco_every = int(round(sonic_mod.CONTROL_DT * args.physics_hz))
     if abs(1.0 / args.physics_hz - sonic_mod.PHYSICS_DT) > 1e-9:
         log(f"WARNING: SONIC runs at {1 / sonic_mod.PHYSICS_DT:.0f} Hz physics, not {args.physics_hz}")

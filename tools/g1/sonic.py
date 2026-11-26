@@ -77,11 +77,12 @@ ROOT_Z = 0.80
 PLANNER_HEIGHT = 0.788740                   # PlannerConfig default_height (context initialisation)
 SOLVER_ITERS = (8, 4)                       # G129_CFG_WITH_DEX3_WHOLEBODY in HumanoidArena
 # planner V2 modes used here
-IDLE, SLOW_WALK, WALK = 0, 1, 2
+IDLE, SLOW_WALK, WALK, OBJECT_CARRYING = 0, 1, 2, 21
 STATIC_MODES = {0, 4, 5, 6, 7, 9}
 # facing at most FACING_LEAD ahead of the measured heading while turning (10 deg: in-place turns crawl at 0.1 rad/s;
 # 30 deg: 0.36-0.40 rad/s); with wz ~ 0 a facing more than FACING_SNAP off the heading is pulled back to it
 # (bench S7: after an in-place LEFT turn the robot still swings back ~15 deg, clients close the loop on heading)
+ARM_SLEW = 3.0                              # rad/s, direct arm targets
 FACING_LEAD = math.radians(30)
 FACING_SNAP = math.radians(5)
 REPLAN_S = 1.0                              # periodic replan while moving (deploy replan_interval_)
@@ -262,7 +263,7 @@ class SonicWBC:
         if v < 0.05:
             return (IDLE, -1.0, (0.0, 0.0, 0.0), facing)
         d = math.atan2(vy, vx) + fa
-        speed = min(max(v, 0.2), 0.8) if self.walk_mode == SLOW_WALK else -1.0
+        speed = min(max(v, 0.2), 0.8) if self.walk_mode in (SLOW_WALK, OBJECT_CARRYING) else -1.0
         return (self.walk_mode, speed, (math.cos(d), math.sin(d), 0.0), facing)
 
     def _maybe_replan(self, cmd):
@@ -377,6 +378,7 @@ class SonicLoco:
         self.upper_full = self.body[UPPER]
         self.arm_full = self.body[ARMS]
         self.arm_mode = arm_mode
+        self.arm_prev = None
         self.started = False
         self.raw = np.zeros(29, np.float32)
 
@@ -386,6 +388,7 @@ class SonicLoco:
         out[self.body] = DEFAULT
         out[self.upper_full] = np.asarray(target_full)[self.upper_full]
         self.started = False
+        self.arm_prev = None
         return out
 
     def tick(self, base_quat, ang_vel_world, q_full, dq_full, cmd, target_full):
@@ -395,13 +398,22 @@ class SonicLoco:
             self.wbc.reset(base_quat, q_full[self.body])
             self.started = True
         w_body = qrot_inv(base_quat, np.asarray(ang_vel_world, dtype=float))
-        upper = np.asarray(target_full, dtype=float)[self.upper_full]
+        tf = np.asarray(target_full, dtype=float).copy()
+        # slew limit on the arm targets (both what SONIC sees as the upper-body reference and, with direct arms,
+        # what the arm PD gets): a one-row jump to another arm pose made SONIC throw the robot 0.35 m in 0.3 s
+        # (README_sonic.md, K03 runs 1-2); <= ARM_SLEW rad/s per joint
+        if self.arm_prev is None:
+            self.arm_prev = q_full[self.arm_full].copy()
+        step = ARM_SLEW * CONTROL_DT
+        self.arm_prev = self.arm_prev + np.clip(tf[self.arm_full] - self.arm_prev, -step, step)
+        tf[self.arm_full] = self.arm_prev
+        upper = tf[self.upper_full]
         tgt = self.wbc.step(base_quat, w_body, q_full[self.body], dq_full[self.body], cmd, upper)
         self.raw = self.wbc.raw
-        out = np.array(target_full, dtype=float).copy()
+        out = tf.copy()
         out[self.body] = tgt
         if self.arm_mode == "direct":
-            out[self.arm_full] = np.asarray(target_full, dtype=float)[self.arm_full]
+            out[self.arm_full] = self.arm_prev
         return out
 
 
