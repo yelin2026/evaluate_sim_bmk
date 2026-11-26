@@ -492,6 +492,22 @@ over "World"
         # bottoms 3.5 mm above the cart's spawn floor level, like the original chassis box, raised chassis, handle bar, basket walls fitted to the mesh.
         # Entity-local frame is y-up: x = length (+x = handle end), y = height (floor at -0.4135), z = width.
         # The simple_collision boxes are created by kosmo/build_tasks.py::add_cart_colliders; this re-fits them.
+        over "Microwave"
+        {
+            over "Model"
+            {
+                over "Links"
+                {
+                    # free articulation on the counter: PhysX default 1 velocity iteration let the cabinet twist ~29 deg
+                    # and the door swing to 32.7 deg during the 0.5 s settle at 200 Hz (G1 floating base, 2ad4c5b)
+                    over "cabinet" (prepend apiSchemas = ["PhysxArticulationAPI"])
+                    {
+                        int physxArticulation:solverVelocityIterationCount = 4
+                    }
+                }
+            }
+        }
+
         over "ShoppingCart"
         {
             over "entity" (prepend apiSchemas = ["PhysxRigidBodyAPI"])
