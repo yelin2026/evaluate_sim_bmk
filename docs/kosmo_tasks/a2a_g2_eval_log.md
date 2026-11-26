@@ -52,3 +52,27 @@
 - 核对：tools/kosmo/render_check.py，机位 KosmoBalancedCamera，1200×840，在工作站的 Isaac 6.2 上跑，根场景和 G2 外壳结果一致。
   - pt：对 preview.png 亮度 SSIM 0.990，RGB MAE 0.77，单帧约 13–17 s。
   - rt2：SSIM 0.784，RGB MAE 4.75，色调一致、噪点更多，每帧 0.044 s。
+
+## 2026-11-26 省额度：推理强度 medium + 图片内联
+
+- 原因：P110 Opus 额度 5 小时窗口，同时 5 个 G2m 回合约 1.5 h 用完（11-26 两次中断）。
+- 现行每次调用：约 6 张图（3 RGB + 3 深度），桥让 claude -p 用 Read 逐张看，约 7 轮；effort high，输出约 7k token，约 $0.30。
+- 离线回放 4 个真实决策点（开微波炉 L1/L3、橘子 L0/L1 的 llm-request）：
+
+  | 方式 | 每次花费 | 轮数 | 用时 | 输出 token |
+  |---|---|---|---|---|
+  | 现行（Read，high） | $0.30 | 7 | 64 s | 7263 |
+  | 内联，high | $0.20 | 1 | 42 s | 4571 |
+  | 内联，medium | $0.17 | 1 | 28 s | 3078 |
+  | 内联，medium，不发深度图 | $0.14 | 1 | 30 s | 3282 |
+
+  动作基本一致；只有橘子 L1 一处不同：现行“先下降再抓”，其余“直接合爪”。
+- 已改：
+  - g2crsb90d_opus55.json 改为 effort medium（15329ef）、endpoint 改到 18995 内联桥（f45661a）。
+  - G1 仍用 18996 的 Read 桥。
+  - 深度图暂时照发。
+- 可比性：
+  - K01 G2m（new instruction）5 个布局都是 high + Read 桥。
+  - K02 L0/L1 是 high + Read 桥，L2–L4 起是 medium + 内联桥。
+  - K03 全部 medium + 内联桥。
+  - 报告封面的“推理强度”按实际调用统计。
