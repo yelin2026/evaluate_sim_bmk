@@ -35,6 +35,19 @@ if [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/nu
   sleep 2
 fi
 [ "${POLICY:-a2a}" = ref ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
+# 内联版本机桥（图片直接放进消息，一轮完成，省额度）：A2A 配置的规划器 endpoint 指到 18995 时用。整机共用一个，
+# 日志放 out/a2a_bridge_inline/bridge_calls.jsonl（看门狗、a2a_report_data 按 out/*/bridge_calls.jsonl 扫）
+if [ "${POLICY:-a2a}" != ref ] && grep -q '127.0.0.1:18995' "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
+  BI=$SIM/out/a2a_bridge_inline
+  if ! (exec 3<>/dev/tcp/127.0.0.1/18995) 2>/dev/null; then
+    mkdir -p "$BI/bridge"
+    nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18995 --images inline --work "$BI/bridge" \
+      --log "$BI/bridge_calls.jsonl" >> "$BI/bridge.log" 2>&1 &
+    echo $! > "$BI/bridge.pid"
+    sleep 2
+  fi
+  (exec 3<>/dev/tcp/127.0.0.1/18995) 2>/dev/null || { echo "[batch] 内联本机桥没起来"; tail "$BI/bridge.log"; exit 3; }
+fi
 
 # 每个回合的绑定 JSON、判定卡、夹爪力。EPISODES_FILE 给了就直接用（看门狗续跑 / 加并行时用：
 # 每行 "任务 判定卡 夹爪力 StepOut倍数 [恢复点]"，恢复点 = 容器里的 /runs/<旧 run>/<任务>/hook/<目录>/snapshots.jsonl@<秒>，绑定 JSON 已拷进 $OUTB）

@@ -7,7 +7,10 @@ Claude Code 命令行用。这个桥让 Agent2Act 原样不改：规划器的 en
 
 每个请求：
 - system → --system-prompt-file（替换 Claude Code 的缺省系统提示，尽量贴近直接调 API 的语义）；
-- messages 里的文字照抄；图片（base64）存成文件，提示里列出路径，让模型用 Read 看（--allowedTools Read）；
+- messages 里的文字照抄；图片两种送法（--images）：
+  read（缺省，旧行为）存成文件、提示里列出路径，让模型用 Read 逐张看（--allowedTools Read，每张图多一轮，约 7 轮）；
+  inline 原样放进一条用户消息（--input-format stream-json，不给工具，一轮完成）。11-26 回放 4 个真实决策点：
+  每次 $0.30 → $0.20、64 s → 42 s，动作基本一致（见 docs/kosmo_tasks/a2a_g2_eval_log.md）；
 - 不支持工具调用（Agent2Act 的深度像素查询）：请求里带 tools 直接回 400，配置里要关掉深度查询、改成把深度图当图片发；
 - 每次独立会话（不 --resume），和 API 一样无记忆，历史由 Agent2Act 自己拼进请求；
 - 回复包成 Messages 格式 {type: message, content: [{type: text}], stop_reason: end_turn, usage}；
@@ -15,6 +18,7 @@ Claude Code 命令行用。这个桥让 Agent2Act 原样不改：规划器的 en
 只监听 127.0.0.1。端口别用 8999（禁用）、18998（另一个窗口）、18999（我们的仿真推理端口）。
 
   .venv_agent/bin/python tools/claude_messages_bridge.py --port 18996 --work out/agent2act_bridge/<回合> --log <...>.jsonl
+  P110 上 G2m 用内联版：端口 18995、--images inline（p110_a2a_batch.sh 按 A2A 配置里的 endpoint 端口自动起）
 """
 import argparse
 import base64
@@ -34,6 +38,8 @@ ap.add_argument("--log", default="", help="每个请求一行 JSON（用时、�
 ap.add_argument("--token-file", default="~/.config/robodojo/claude-experiment.token")
 ap.add_argument("--effort", default="", help="claude --effort；缺省用请求里的 output_config.effort")
 ap.add_argument("--timeout", type=float, default=600)
+ap.add_argument("--images", choices=["read", "inline"], default="read",
+                help="read：图片存文件让模型用 Read 看（旧）；inline：图片直接放进消息，一轮完成，省额度")
 a = ap.parse_args()
 if a.port in (8999, 18998):
     raise SystemExit(f"端口 {a.port} 不能用")
@@ -96,6 +102,50 @@ def build(body):
     return _text_of(body.get("system")), head + "\n\n".join(parts), imgs, d
 
 
+def build_inline(body):
+    """Messages 请求 → (系统提示, stream-json 的一条用户消息, 图片数, 目录)：图片原样内联，助手历史转成文字。"""
+    if body.get("tools") and (body.get("tool_choice") or {}).get("type") != "none":
+        raise ValueError("桥不支持工具调用：Agent2Act 配置里关掉 enable_raw_depth_query / enable_depth_measurement，改 send_raw_depth_image: true")
+    with LOCK:
+        N[0] += 1
+        k = N[0]
+    d = WORK / f"req{k:05d}"
+    d.mkdir()
+    blocks, n_img = [], 0
+    for m in body.get("messages") or []:
+        content = m.get("content")
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        if m.get("role") != "user":
+            blocks.append({"type": "text", "text": "[之前你的回复]\n" + "".join(c.get("text", "") for c in content if c.get("type") == "text")})
+            continue
+        for c in content:
+            if c.get("type") == "text":
+                blocks.append({"type": "text", "text": c["text"]})
+            elif c.get("type") == "image":
+                blocks.append({"type": "image", "source": c.get("source") or {}})
+                n_img += 1
+            elif c.get("type") == "tool_result":
+                raise ValueError("桥不支持工具调用（收到 tool_result）")
+    msg = json.dumps({"type": "user", "message": {"role": "user", "content": blocks}}, ensure_ascii=False)
+    return _text_of(body.get("system")), msg, n_img, d
+
+
+def parse_stream(out):
+    """stream-json 输出里最后一个 result 事件（字段和 --output-format json 的结果相同）。"""
+    res = None
+    for line in out.splitlines():
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if e.get("type") == "result":
+            res = e
+    if res is None:
+        raise json.JSONDecodeError("没有 result 事件", out[-200:], 0)
+    return res
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -113,21 +163,32 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {"type": "error", "error": {"type": "not_found", "message": self.path}})
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
         rid = uuid.uuid4().hex[:12]
+        inline = a.images == "inline"
         try:
-            system, prompt, imgs, d = build(body)
+            if inline:
+                system, stdin_msg, n_img, d = build_inline(body)
+            else:
+                system, prompt, imgs, d = build(body)
+                n_img, stdin_msg = len(imgs), None
         except ValueError as e:
             log(id=rid, error=str(e))
             return self._send(400, {"type": "error", "error": {"type": "invalid_request_error", "message": str(e)}})
         (d / "system.txt").write_text(system, encoding="utf-8")
         effort = a.effort or (body.get("output_config") or {}).get("effort")
-        cmd = ["claude", "-p", prompt, "--model", body.get("model") or "claude-opus-5-5", "--output-format", "json",
-               "--system-prompt-file", str(d / "system.txt"), "--allowedTools", "Read", "--permission-mode", "dontAsk"]
+        model = body.get("model") or "claude-opus-5-5"
+        if inline:
+            cmd = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                   "--model", model, "--system-prompt-file", str(d / "system.txt"), "--tools", "", "--permission-mode", "dontAsk"]
+        else:
+            cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "json",
+                   "--system-prompt-file", str(d / "system.txt"), "--allowedTools", "Read", "--permission-mode", "dontAsk"]
         if effort:
             cmd += ["--effort", effort]
         t = time.time()
         try:
-            p = subprocess.run(cmd, cwd=d, env=ENV, capture_output=True, text=True, timeout=a.timeout)
-            r = json.loads(p.stdout)
+            p = subprocess.run(cmd, cwd=d, env=ENV, capture_output=True, text=True, timeout=a.timeout,
+                               input=(stdin_msg + "\n") if inline else None)
+            r = parse_stream(p.stdout) if inline else json.loads(p.stdout)
         except subprocess.TimeoutExpired:
             log(id=rid, error="timeout", secs=round(time.time() - t, 1))
             return self._send(504, {"type": "error", "error": {"type": "timeout_error", "message": "claude -p 超时"}})
@@ -136,7 +197,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(502, {"type": "error", "error": {"type": "api_error", "message": "claude -p 输出不是 JSON"}})
         dt = round(time.time() - t, 1)
         u = r.get("usage") or {}
-        log(id=rid, req=d.name, images=len(imgs), secs=dt, cost_usd=r.get("total_cost_usd"), turns=r.get("num_turns"),
+        log(id=rid, req=d.name, images=n_img, image_mode=a.images, secs=dt, cost_usd=r.get("total_cost_usd"), turns=r.get("num_turns"),
             is_error=r.get("is_error"), model=body.get("model"), effort=effort,
             in_tokens=u.get("input_tokens"), out_tokens=u.get("output_tokens"))
         if r.get("is_error") or not (r.get("result") or "").strip():
