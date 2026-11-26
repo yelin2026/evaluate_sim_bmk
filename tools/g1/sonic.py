@@ -402,18 +402,19 @@ class SonicLoco:
         # slew limit on the arm targets (both what SONIC sees as the upper-body reference and, with direct arms,
         # what the arm PD gets): a one-row jump to another arm pose made SONIC throw the robot 0.35 m in 0.3 s
         # (README_sonic.md, K03 runs 1-2); <= ARM_SLEW rad/s per joint
+        # (waist + arms: the whole upper-body reference; arm_prev keeps the 17 upper joints, sonic UPPER order)
         if self.arm_prev is None:
-            self.arm_prev = q_full[self.arm_full].copy()
+            self.arm_prev = q_full[self.upper_full].copy()
         step = ARM_SLEW * CONTROL_DT
-        self.arm_prev = self.arm_prev + np.clip(tf[self.arm_full] - self.arm_prev, -step, step)
-        tf[self.arm_full] = self.arm_prev
+        self.arm_prev = self.arm_prev + np.clip(tf[self.upper_full] - self.arm_prev, -step, step)
+        tf[self.upper_full] = self.arm_prev
         upper = tf[self.upper_full]
         tgt = self.wbc.step(base_quat, w_body, q_full[self.body], dq_full[self.body], cmd, upper)
         self.raw = self.wbc.raw
         out = tf.copy()
         out[self.body] = tgt
         if self.arm_mode == "direct":
-            out[self.arm_full] = self.arm_prev
+            out[self.arm_full] = tf[self.arm_full]
         return out
 
 
