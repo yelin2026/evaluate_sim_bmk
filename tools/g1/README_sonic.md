@@ -75,7 +75,7 @@ runner 参数：`--loco-ctrl sonic`；`--sonic-models`（默认 `/geniesim_asset
 | S8 | 最终默认配置（sonic、直驱 ×6、端物姿势）走到 T11，客户端保持 5 s 并闭环修正朝向（run 20261126-080958） | 不摔，24.7 s，路径 4.5 m，终点 (−4.244, −6.487)：离站立点 0.052 m、离 T11 桌面 0.31 m；保持阶段朝向 −89° ~ −98°；manifest_ok |
 | S9 | 固定基座回归（open_microwave L0，`--policy none --cams head --depth`）；两种 USD 都能建左右臂运动链（关节全零时手掌 (0.241, ±0.152, 0.095)，左右对称） | 通过 |
 
-视频：`kosmo_sim_videos/g1_sonic_walk_to_T11.mp4`（S3b，左 = 跟随相机，右 = 头部相机）。S8 那次 GPU 被其他进程占到只剩约 4 GB，NuRec 背景没渲染出来（整段黑底，行走数据不受影响）。
+视频：`kosmo_sim_videos/g1_sonic_walk_to_T11.mp4`（S8 配置重录，run 20261126-101529，结果和 S8 完全一样；左 = 跟随相机，右 = 头部相机）。GPU 和其他人共用：空闲显存只剩约 4 GB 时，Isaac 会在启动时段错误，或者 NuRec 背景渲染成全黑。开跑前先等空闲显存 > 8 GB。
 
 ## 已知限制
 
