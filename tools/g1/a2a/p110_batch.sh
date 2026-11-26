@@ -36,18 +36,17 @@ PTYPE=$(/usr/bin/python3.11 -c "import json;print(json.load(open('$CODE_HOST/con
 if [ "$PTYPE" = gemini ]; then
   LLM_PORT=${LLM_PORT:-18990}
   if ! (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null; then
-    nohup /usr/bin/python3.11 "$CODE_HOST/tools/gemini_vertex_proxy.py" --port $LLM_PORT --log "$OUTB/gemini_calls.jsonl" \
-      > "$OUTB/gemini_proxy.log" 2>&1 &
-    echo $! > "$OUTB/gemini_proxy.pid"; sleep 4
+    # in a subshell so the proxy is not one of this shell's jobs (n_running below counts jobs as episodes)
+    ( nohup /usr/bin/python3.11 "$CODE_HOST/tools/gemini_vertex_proxy.py" --port $LLM_PORT --log "$OUTB/gemini_calls.jsonl" \
+      > "$OUTB/gemini_proxy.log" 2>&1 < /dev/null & echo $! > "$OUTB/gemini_proxy.pid" ); sleep 4
   fi
   (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null || { echo "[g1batch] Gemini proxy not up"; cat "$OUTB/gemini_proxy.log"; exit 3; }
 else
   LLM_PORT=${LLM_PORT:-18996}
   if ! (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null; then
     mkdir -p "$OUTB/bridge"
-    nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port $LLM_PORT --work "$OUTB/bridge" \
-      --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
-    echo $! > "$OUTB/bridge.pid"; sleep 2
+    ( nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port $LLM_PORT --work "$OUTB/bridge" \
+      --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 < /dev/null & echo $! > "$OUTB/bridge.pid" ); sleep 2
   fi
   (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null || { echo "[g1batch] Messages bridge not up"; exit 3; }
 fi
@@ -94,6 +93,15 @@ run_one() {   # $1 level $2 rep
   done
 }
 
+# episodes of this run in flight: this shell's own jobs, or the run's running containers if more (a second
+# batch on the same run, e.g. with ONLY=..., then also counts the first batch's episodes)
+n_running() {
+  local j c
+  j=$(jobs -rp | wc -l)
+  c=$(ctr -n default task ls 2>/dev/null | grep -c "^g1a2a_${RUN_ID}_")
+  echo $(( j > c ? j : c ))
+}
+
 # interleave: L0 r1, L1 r1, ..., L4 r1, L0 r2, ... so every layout has a result early
 for ((r = 1; r <= REPS; r++)); do
   for lv in $LEVELS; do
@@ -103,7 +111,7 @@ for ((r = 1; r <= REPS; r++)); do
       d=$OUTB/g1a2a_${TASK}_$ep
       if [ -e "$d" ]; then mkdir -p "$OUTB/quota_truncated"; mv "$d" "$OUTB/quota_truncated/"; mv "$d.ctr.log" "$OUTB/quota_truncated/" 2>/dev/null; fi
     fi
-    while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
+    while [ "$(n_running)" -ge "$PAR" ]; do sleep 15; done
     run_one "$lv" "$r" < /dev/null &
     sleep 30
   done
