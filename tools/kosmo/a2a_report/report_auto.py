@@ -295,3 +295,28 @@ def short_err(mode, end_cls=None):
         v = mode.split(" + ", 1)[1]
         return v.replace("东西", "")
     return mode.replace("：", "·")
+
+
+MODEL_SHORT = {"claude-opus-5-5": "Opus 5.5", "gemini-4-argon": "Gemini 4 Argon", "gemini-4-hydrogen": "Gemini 4 Hydrogen"}
+
+
+def model_short(m):
+    return MODEL_SHORT.get(m or "", m or "—")
+
+
+def planner_tag(e):
+    """回合的规划器短标签：模型 · 推理强度。"""
+    pl = e.get("planner") or {}
+    return f"{model_short(pl.get('model'))} · {pl.get('effort') or '—'}" if pl.get("model") else ""
+
+
+def dut_short_of(eps, default):
+    """被测方短名：各回合用到的模型（多个时并列，说明是混合批次）。"""
+    ms = []
+    for e in eps:
+        m = (e.get("planner") or {}).get("model")
+        if m and model_short(m) not in ms:
+            ms.append(model_short(m))
+    if not ms:
+        return default
+    return " / ".join(ms) + " + Agent2Act" + ("（混合，按回合标）" if len(ms) > 1 else "")

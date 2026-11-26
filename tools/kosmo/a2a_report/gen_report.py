@@ -145,6 +145,8 @@ if _cerr:
 o = []
 w = o.append
 DUT = META.get("dut_short", "被测方")
+from report_auto import planner_tag  # noqa: E402
+MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
 w(f'<title>{E(DUT)} 五层测评</title><meta name="claude:viewport-fit-sides" content="cover">')
 w('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">')
 w(f"<style>{CSS}</style><div class='wrap'>")
@@ -203,7 +205,8 @@ for k in TESTED:
         es = cells.get(f"L{i}")
         if not es:
             w("<td><span class='pill na'>无效 / 缺</span></td>"); continue
-        w("<td>" + "<br>".join(f"{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s</span>" for e in es) + "</td>")
+        w("<td>" + "<br>".join(f"{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s"
+                               + (f"<br>{E(planner_tag(e))}" if MIXED else "") + "</span>" for e in es) + "</td>")
     w("</tr>")
 w("</tbody></table></div><p class='note'>" + E(SAMPLE_TXT) + "。格子里是结束类别（做完 / 失败 / 未完成：被什么截断），同一布局的重复回合上下排列。单任务样本太少，只报区间、不单独排名。进度分 = 达成的检查点 ÷ 检查点数"
   + ("（K03 的两个推车检查点在 G2 版里不考，见下方说明）" if "K03" in TESTED else "") + "。</p>")
@@ -297,7 +300,15 @@ w(f"<tr><td>Task（链式）</td><td class='num'>{len(VALID)}</td><td class='num
 w("</tbody></table></div>")
 share = inf_total / wall_total if wall_total else None
 w(f"<p>墙钟里模型推理（{E(DUT)} 规划）占 <b>{pct(share)}</b>：共 {T.get('inference_calls', 0)} 次规划请求，累计 {inf_total/3600:.1f} h，平均每次 {(inf_total / max(1, T.get('inference_calls', 1))):.0f} s。"
-  f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机桥共 {bridge.get('calls', 0)} 次 claude -p 调用，出错 {bridge.get('errors', 0)} 次，折合 API 价 ${bridge.get('cost_usd_total', 0)}。</p>")
+  + (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。规划调用共 {bridge.get('calls', 0)} 次（"
+     + "、".join(f"{k} {v} 次" for k, v in (bridge.get('calls_by_model') or {}).items()) + f"），出错 {bridge.get('errors', 0)} 次；"
+     "Opus 经本机桥（claude -p），Gemini 经本机 Vertex 代理。</p>"
+     if len(bridge.get("calls_by_model") or {}) > 1 else "")
+  + ("" if len(bridge.get("calls_by_model") or {}) > 1 else
+  (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机 Vertex 代理共 {bridge.get('calls', 0)} 次 Gemini 调用（{', '.join(bridge.get('models') or [])}），出错 {bridge.get('errors', 0)} 次，"
+   f"输入 {bridge.get('in_tokens_total', 0):,} token、输出 {bridge.get('out_tokens_total', 0):,} token、思考 {bridge.get('thought_tokens_total', 0):,} token。</p>"
+   if bridge.get("backend") == "vertex" else
+   f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机桥共 {bridge.get('calls', 0)} 次 claude -p 调用，出错 {bridge.get('errors', 0)} 次，折合 API 价 ${bridge.get('cost_usd_total', 0)}。</p>")))
 w("<h3>任务用时：与时限对比（只统计成功回合）</h3>")
 succ = [e for e in VALID if e["success"]]
 if succ:
@@ -348,10 +359,10 @@ w(f"<tr><td>无效回合</td><td>{len(inval)} 个" + (": " + E("; ".join(f"{e['t
 w("</tbody></table></div></div></div></section>")
 
 # 附录
-w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
+w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>规划模型</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
 for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
     why = e.get("end_class_why")
-    w(f"<tr><td>{e['spec']} {e['layout']}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
+    w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='note'>{E(planner_tag(e) or '—')}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
       f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(CP_ZH.get(e.get('first_failed_step') or '', e.get('first_failed_step') or '—'))}</td>"
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")

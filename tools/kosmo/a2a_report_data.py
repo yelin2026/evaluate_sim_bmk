@@ -166,6 +166,44 @@ for run in RUNS:
         parts[ep.name].append((st0, run, ep))
 
 records, rows = [], []
+_PLANNER = {}
+
+
+def planner_actual(ep, fallback):
+    """回合实际发出的规划请求里的模型和推理强度（agent2act.trace 里第一份 *-llm-request.json）；
+    配置文件事后会改（11-26 opus55 high → medium），以请求为准，读不到再用配置。"""
+    info = dict(fallback)
+    reqs = sorted(ep.glob("agent2act.trace/*/*/*-llm-request.json"))
+    if reqs:
+        try:
+            b = json.load(open(reqs[0]))
+            if "contents" in b:                       # Gemini generateContent
+                lvl = ((b.get("generationConfig") or {}).get("thinkingConfig") or {}).get("thinkingLevel")
+                info.update(effort=(lvl or "").lower() or info.get("effort"), type="gemini")
+            else:                                     # Anthropic Messages
+                info.update(model=b.get("model") or info.get("model"),
+                            effort=(b.get("output_config") or {}).get("effort") or info.get("effort"), type="anthropic")
+        except Exception:
+            pass
+    return info
+
+
+def planner_of(run):
+    """回合用的规划器：run_config.json 的 a2a_config → configs/agent2act/<配置>.planner（模型、推理强度）。"""
+    if run.name not in _PLANNER:
+        info = {"model": None, "effort": None, "a2a_config": None}
+        rc = run / "run_config.json"
+        if rc.exists():
+            cfg = json.load(open(rc)).get("a2a_config")
+            info["a2a_config"] = cfg
+            f = CODE / "configs" / "agent2act" / (cfg or "")
+            if cfg and f.exists():
+                pl = json.load(open(f)).get("planner") or {}
+                info.update(model=pl.get("model"), effort=pl.get("reasoning_effort"), type=pl.get("type"))
+        _PLANNER[run.name] = info
+    return _PLANNER[run.name]
+
+
 for task, plist in sorted(parts.items()):
     plist.sort(key=lambda x: x[0])
     m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
@@ -257,6 +295,7 @@ for task, plist in sorted(parts.items()):
             "has_video": (bool(list(ep.glob("video/*/head.webm"))) and (hd / "frames.json").exists())
                          or (ep / "video" / "third.mp4").exists(),
             "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
+            "planner": planner_actual(ep, planner_of(run)),
         }
         rows.append(row)
         if judge:
@@ -342,12 +381,34 @@ for f in sorted({p for run in RUNS for p in run.parent.glob("*/bridge_calls.json
             continue
         if any(w0 - 60 <= (b.get("wall") or 0) <= w1 + 60 for w0, w1 in WIN):
             bridge.append(b)
-summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
-                     "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
-                     "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2),
-                     "out_tokens_avg": round(sum(b.get("out_tokens") or 0 for b in bridge) / len(bridge)) if bridge else 0,
-                     "models": sorted({b.get("model") for b in bridge if b.get("model")}),
-                     "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
+gem = []   # Vertex Gemini 代理（tools/gemini_vertex_proxy.py）：每个用 Gemini 的 run 目录里有 gemini_calls.jsonl
+for f in sorted({p for run in RUNS for p in run.parent.glob("*/gemini_calls.jsonl")}):
+    for l in open(f):
+        try:
+            b = json.loads(l)
+        except Exception:
+            continue
+        if "status" in b and any(w0 - 60 <= (b.get("wall") or 0) <= w1 + 60 for w0, w1 in WIN):
+            gem.append(b)
+if gem:   # G1 Gemini runs: only this run's own proxy log (machine-wide bridge_calls.jsonl may hold other batches' calls)
+    summary["bridge"] = {"backend": "vertex", "calls": len(gem), "errors": sum(1 for b in gem if b.get("status") != 200),
+                         "errors_by_status": dict(Counter(b.get("status") for b in gem if b.get("status") != 200)),
+                         "secs_total": round(sum(b.get("secs") or 0 for b in gem), 1), "cost_usd_total": None,
+                         "in_tokens_total": sum(b.get("in_tokens") or 0 for b in gem),
+                         "out_tokens_total": sum(b.get("out_tokens") or 0 for b in gem),
+                         "thought_tokens_total": sum(b.get("thought_tokens") or 0 for b in gem),
+                         "out_tokens_avg": round(sum((b.get("out_tokens") or 0) + (b.get("thought_tokens") or 0) for b in gem
+                                                     if b.get("status") == 200) / max(1, sum(b.get("status") == 200 for b in gem))),
+                         "models": sorted({b.get("model_version") or b.get("model") for b in gem if b.get("model")}),
+                         "efforts": {}}
+else:
+  summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
+                       "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
+                       "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2),
+                       "out_tokens_avg": round(sum(b.get("out_tokens") or 0 for b in bridge) / len(bridge)) if bridge else 0,
+                       "models": sorted({b.get("model") for b in bridge if b.get("model")}),
+                     "calls_by_model": dict(Counter(b.get("model") for b in bridge if b.get("model")).most_common()),
+                       "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
 # 运行信息（报告封面、链路报告用）：时间范围、各批次、批跑配置、代码版本、看门狗事件
 cfgs = {}
 for run in RUNS:

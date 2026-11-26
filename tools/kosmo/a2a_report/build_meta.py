@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import meta_static as MS                                   # noqa: E402
-from report_auto import short_err, five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt, END_ZH, end_class, class_counts   # noqa: E402
+from report_auto import short_err, five_cards, conclusions, progress, t_max, TASK_ZH, efforts_txt, END_ZH, end_class, class_counts, dut_short_of, model_short   # noqa: E402
 from report_spec import check_conclusions                  # noqa: E402
 
 D = Path(sys.argv[1])
@@ -41,6 +41,16 @@ pauses = [ev for ev in RUN.get("watchdog_events") or [] if "额度用完" in ev]
 
 cover = dict(MS.COVER)
 cover["评测时间"] = f"{ts(RUN.get('start_epoch'))} – {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}" + (f"（额度暂停 {len(pauses)} 次）" if pauses else "")
+_mods = {}
+for e in V:
+    pl = e.get("planner") or {}
+    if pl.get("model"):
+        _mods.setdefault(model_short(pl["model"]), set()).add(f"{e['spec']} {e['layout']}")
+if len(_mods) > 1:
+    cover["被测方"] = (cover["被测方"].replace("Claude Opus 5.5（规划）", " / ".join(_mods) + "（规划，按回合不同）")
+                    + "。各回合用的模型：" + "；".join(f"{m}：{'、'.join(sorted(v))}" for m, v in _mods.items()))
+elif len(_mods) == 1 and "Opus" not in next(iter(_mods)):
+    cover["被测方"] = cover["被测方"].replace("Claude Opus 5.5", next(iter(_mods)))
 cover["规划器设置"] = (f"模型 {'、'.join(B.get('models') or ['—'])}，推理强度 {efforts_txt(B) or '—'}"
                     + (f"；Agent2Act 配置 {'、'.join(a2a_cfgs)}" if a2a_cfgs else ""))
 versions = dict(MS.VERSIONS)
@@ -84,7 +94,7 @@ else:
 _d, _f, _u = class_counts(V)
 meta = {
     "end_class_counts": {"done": _d, "failed": _f, "unfinished": _u, "invalid": len(INV)},
-    "dut_short": MS.DUT_SHORT, "robot_short": MS.ROBOT_SHORT,
+    "dut_short": dut_short_of(V, MS.DUT_SHORT), "robot_short": MS.ROBOT_SHORT,
     "subtitle": f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，有效 {len(V)} 个（做完 {_d}、失败 {_f}、未完成 {_u}）；"
                 f"{RUN.get('runs') and len(RUN['runs']) or 1} 个批次，{ts(RUN.get('start_epoch'))} 至 {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}。",
     "deadline": "、".join(deadlines) or "—",
