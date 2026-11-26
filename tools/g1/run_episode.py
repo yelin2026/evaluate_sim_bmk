@@ -207,6 +207,7 @@ for root in ((OBJECTS_ROOT,) if os.environ.get("LOCO_NO_CONTACT") == "1" else (R
             if not prim.HasAPI(PhysxSchema.PhysxContactReportAPI):
                 PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(0.0)
             n_contact += 1
+OBJ_VEL_ITERS = int(os.environ.get("OBJ_VEL_ITERS", 4))   # floating base, see below
 if FLOATING:
     from tools.g1 import loco as loco_mod
     FOOT_PRIMS = loco_mod.configure_usd(stage, ROBOT_ROOT)
@@ -214,6 +215,21 @@ if FLOATING:
         from tools.g1 import sonic as sonic_mod
         sonic_mod.configure_usd(stage, ROBOT_ROOT)
     log(f"foot friction material (1.0 / 1.0, combine max) bound to {FOOT_PRIMS} only")
+    # Scene articulations at 200 Hz: the free-standing microwave (velocity iterations 1, the PhysX default) twists
+    # on the counter and swings its door to 32.7 deg during the 0.5 s settle, before the episode starts (K01 L0;
+    # fixed base at 200 Hz too, not the robot). 4 -> 1.0 deg (8 -> 0.02 deg, but PhysX warns that TGS changed how
+    # more than 4 velocity iterations behave; the kettles already use 4). Only raised, floating only:
+    # the fixed-base 120 Hz baseline stays as it is.
+    raised = []
+    rp = stage.GetPrimAtPath(OBJECTS_ROOT)
+    for prim in (Usd.PrimRange(rp) if rp and rp.IsValid() else []):
+        if prim.HasAPI(UsdPhysics.ArticulationRootAPI):
+            pa = PhysxSchema.PhysxArticulationAPI.Apply(prim)
+            v = pa.GetSolverVelocityIterationCountAttr().Get()
+            if v is None or v < OBJ_VEL_ITERS:
+                pa.CreateSolverVelocityIterationCountAttr().Set(OBJ_VEL_ITERS)
+                raised.append(f"{prim.GetPath()} {v}")
+    log(f"scene articulations: velocity iterations raised to {OBJ_VEL_ITERS}: {raised}")
     if os.environ.get("LOCO_DEBUG") == "1":
         log(f"[loco] scene floor colliders: {loco_mod.describe_colliders(stage)}")
     if os.environ.get("LOCO_FLAT_FLOOR"):    # debug (sub-test N): flat collider above the scanned floor
