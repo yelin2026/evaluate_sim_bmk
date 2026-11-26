@@ -8,7 +8,11 @@ refresh_token）。这个代理把同样的请求体转发到
 带 Bearer 令牌（refresh_token 换 access_token，过期前自动续）和 x-goog-user-project。请求体格式两边相同（contents、
 systemInstruction、generationConfig.thinkingConfig.thinkingLevel 等）。
 
-凭证只留在工作站：P110 经 Mac 的 ssh 隧道连到这里（tools/p110/tunnel_bridges.sh 的同一思路）。只监听 127.0.0.1。
+两种用法：
+- 工作站上用 ADC（--adc，缺省）：长期凭证 refresh_token 只在工作站。
+- P110 上用短期访问令牌（--token-file + --project）：tools/p110/push_vertex_token.sh 在 Mac 上每 45 分钟让工作站
+  换一个 1 小时有效的 access_token 推到 P110（refresh_token 不离开工作站）。11-26 实测经 Mac 隧道转 5 MB 请求
+  300 s 都传不完，所以代理放在 P110 上直连 Vertex。只监听 127.0.0.1。
 每个请求记一行到 --log（用时、token 用量、是否出错），汇总 / 报告的“含推理”口径用（字段和 claude_messages_bridge 的日志对齐）。
 
   python3 tools/vertex_gemini_proxy.py --port 19800 --log out/gemini_proxy/bridge_calls.jsonl
@@ -30,16 +34,22 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--port", type=int, default=19800)
 ap.add_argument("--adc", default="~/.config/gcloud/application_default_credentials.json")
+ap.add_argument("--token-file", default="", help="短期 access_token 文件（每次请求重读）；给了就不用 ADC")
+ap.add_argument("--project", default="", help="配 --token-file 用：Vertex 项目（ADC 里的 quota_project_id）")
 ap.add_argument("--location", default="global")
 ap.add_argument("--log", default="")
 ap.add_argument("--timeout", type=float, default=600)
 a = ap.parse_args()
 if a.port in (8999, 18998, 18999):
     raise SystemExit(f"端口 {a.port} 不能用")
-ADC = json.loads(Path(a.adc).expanduser().read_text())
-PROJECT = ADC.get("quota_project_id") or ""
+TOKEN_FILE = Path(a.token_file).expanduser() if a.token_file else None
+if TOKEN_FILE:
+    ADC, PROJECT = {}, a.project or (Path(str(TOKEN_FILE) + ".project").read_text().strip() if Path(str(TOKEN_FILE) + ".project").exists() else "")
+else:
+    ADC = json.loads(Path(a.adc).expanduser().read_text())
+    PROJECT = ADC.get("quota_project_id") or ""
 if not PROJECT:
-    raise SystemExit("ADC 文件里没有 quota_project_id")
+    raise SystemExit("没有 Vertex 项目（ADC 的 quota_project_id，或 --project / <token-file>.project）")
 HOST = "aiplatform.googleapis.com" if a.location == "global" else f"{a.location}-aiplatform.googleapis.com"
 LOCK = threading.Lock()
 TOK = {"token": "", "exp": 0.0}
@@ -52,6 +62,8 @@ def log(**kw):
 
 
 def access_token():
+    if TOKEN_FILE:
+        return TOKEN_FILE.read_text().strip()
     with LOCK:
         if TOK["token"] and time.time() < TOK["exp"] - 120:
             return TOK["token"]
