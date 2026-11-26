@@ -7,3 +7,4 @@ out/
 .venv_agent/
 .pytest_cache/
 ._*
+/third_party/

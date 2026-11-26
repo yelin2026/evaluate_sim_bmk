@@ -70,7 +70,7 @@ kosmo 移动版任务接入时：Agent2Act 配置名用 `g2crsb90d_opus55.json`�
 Agent2Act 代码不改，只换配置，再加一个协议转换桥（设计说明 `docs/g1_agent2act.md`，代码 `tools/g1/a2a/`）：
 
 - `g1_dex1_opus55.json`：以 `g2_opus55_v2.json` 为底（执行 45 步、规划耗尽不结束、推理强度 high、五候选）。改了：robot 换成 G1 的双臂 14 关节、腰 3 关节、夹爪 0..1；motion_backend 用 `g1_dex1_fixed.urdf`，末端 `{side}_ee_link`，腰转 `waist_yaw_joint`；codec 用 corobot；去掉 G2 专用的静态相机标定，改由桥在每帧图像里带标定。
-- `g1_dex1_fixed.urdf`：由 `tools/g1/a2a/make_g1_urdf.py` 从运行器用的 Dex1 USD 生成，FK 和仿真对比误差 0.0 mm（`tools/g1/a2a/fk_check_server.py`）。
+- `g1_dex1_fixed.urdf`：由 `make_g1_urdf.py`（已迁到 Agent2FootAct 的 `tools/`）从运行器用的 Dex1 USD 生成，FK 和仿真对比误差 0.0 mm（Agent2FootAct `tools/fk_check_server.py`）。2026-11-26 起，G1 的配置、URDF 和桥都放在 Agent2FootAct 仓库里（见 `docs/g1_agent2act.md`）；这里的几份留作固定底座预跑的记录。
 - `g1_dex1_embodiment.json`：Dex1 的 TCP（`ee_link` +z 0.12 m）和指垫几何。
 
 配置里的 URDF 路径是 P110 容器的 `/code/...`；`tools/g1/a2a/episode.sh` 每回合会按实际代码目录改写一份。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ON THE P110 HOST: Opus 5.5 + Agent2Act on the G1 (fixed base), several episodes in parallel.
+# ON THE P110 HOST: Agent2FootAct (Agent2Act on the G1, BASE=fixed | floating), several episodes in parallel.
 #   p110_batch.sh <run_id> <task> "<L0 L1 ...>" <reps> [max_parallel]
 # Code must already be in /mnt/data/yelin/sim/runs/<run_id>/code (tools/g1/a2a/p110_launch.sh does that from the Mac).
 # Each episode runs tools/g1/a2a/episode.sh in its own ctr container (same container setup as tools/p110/p110_gpu_run.sh)
@@ -24,21 +24,29 @@ MAX_USED_MB=${MAX_USED_MB:-70000}
 EP_TIMEOUT=${EP_TIMEOUT:-14400}    # wall seconds per episode (90 s of sim at ~1 decision / 1.5 sim s / 60-190 s)
 mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
 chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
+A2A_CFG=${A2A_CFG:-g1_dex1_gemini_argon.json}; BASE=${BASE:-fixed}
+A2F_HOST=$CODE_HOST/third_party/Agent2FootAct
+A2F_CFG=$A2F_HOST/src/agent2footact/robots/g1_dex1/$A2A_CFG
+[ -f "$A2F_CFG" ] || { echo "[g1batch] Agent2FootAct config $A2A_CFG not found under $A2F_HOST"; exit 3; }
+PTYPE=$(/usr/bin/python3.11 -c "import json;print(json.load(open('$A2F_CFG'))['planner']['type'])")
 RC=$OUTB/run_config.json; [ -e "$RC" ] && RC=$OUTB/run_config.rerun$(date +%s).json
 cat > "$RC" <<JSON
-{"run_id": "$RUN_ID", "policy": "a2a", "robot": "g1_dex1_base_fix", "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
- "a2a_config": "${A2A_CFG:-g1_dex1_opus55.json}", "planner": $(/usr/bin/python3.11 -c "import json;p=json.load(open('$CODE_HOST/configs/agent2act/${A2A_CFG:-g1_dex1_opus55.json}'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','reasoning_effort')}))"), "start_pose": "${START_POSE:-oracle}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
+{"run_id": "$RUN_ID", "policy": "a2a", "planner_stack": "Agent2FootAct", "agent2footact_commit": "$(cat "$A2F_HOST/COMMIT" 2>/dev/null)",
+ "robot": "$([ "$BASE" = floating ] && echo g1_dex1_floating || echo g1_dex1_base_fix)", "base": "$BASE",
+ "pre_run": $([ "$BASE" = fixed ] && echo true || echo false), "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
+ "a2a_config": "$A2A_CFG", "planner": $(/usr/bin/python3.11 -c "import json;p=json.load(open('$A2F_CFG'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','reasoning_effort')}))"),
+ "start_pose": "${START_POSE:-$([ "$BASE" = floating ] && echo layout || echo oracle)}", "control_hz": "${CONTROL_HZ:-default}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
  "max_s": ${MAX_S:-95}, "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": $PAR, "episode_timeout_s": $EP_TIMEOUT,
  "manifest": "configs/kosmo_g1/a2a_manifest.json", "only": "${ONLY:-}", "code_version": "$(cat "$CODE_HOST/CODE_VERSION" 2>/dev/null)", "started": $(date +%s)}
 JSON
-echo "[g1batch] run $RUN_ID: $TASK levels [$LEVELS] x $REPS, $PAR in parallel, GPUs $GPUS"
-PTYPE=$(/usr/bin/python3.11 -c "import json;print(json.load(open('$CODE_HOST/configs/agent2act/${A2A_CFG:-g1_dex1_opus55.json}'))['planner']['type'])")
+echo "[g1batch] run $RUN_ID: $TASK levels [$LEVELS] x $REPS, $PAR in parallel, GPUs $GPUS, base $BASE, Agent2FootAct $(cat "$A2F_HOST/COMMIT" 2>/dev/null | cut -c1-7)"
 if [ "$PTYPE" = gemini ]; then
   LLM_PORT=${LLM_PORT:-18990}
   if ! (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null; then
     # in a subshell so the proxy is not one of this shell's jobs (n_running below counts jobs as episodes)
     ( nohup /usr/bin/python3.11 "$CODE_HOST/tools/gemini_vertex_proxy.py" --port $LLM_PORT --log "$OUTB/gemini_calls.jsonl" \
-      > "$OUTB/gemini_proxy.log" 2>&1 < /dev/null & echo $! > "$OUTB/gemini_proxy.pid" ); sleep 4
+      > "$OUTB/gemini_proxy.log" 2>&1 < /dev/null & echo $! > "$OUTB/gemini_proxy.pid" )
+    for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null && break; sleep 1; done
   fi
   (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null || { echo "[g1batch] Gemini proxy not up"; cat "$OUTB/gemini_proxy.log"; exit 3; }
 else
@@ -70,7 +78,7 @@ run_one() {   # $1 level $2 rep
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
             --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
-            --env A2A_CFG="${A2A_CFG:-g1_dex1_opus55.json}" --env START_POSE="${START_POSE:-oracle}" --env CAMS="${CAMS:-head,left_wrist,right_wrist}" \
+            --env A2A_CFG="$A2A_CFG" --env BASE="$BASE" ${START_POSE:+--env START_POSE="$START_POSE"} ${CONTROL_HZ:+--env CONTROL_HZ="$CONTROL_HZ"} --env CAMS="${CAMS:-head,left_wrist,right_wrist}" \
             --env MAX_S="${MAX_S:-95}" --env VIDEO="${VIDEO:-1}" --env LLM_PORT="$LLM_PORT" \
             --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \

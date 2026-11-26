@@ -1,5 +1,13 @@
 # Opus 5.5 + Agent2Act 控制 Unitree G1（固定基座）
 
+> **2026-11-26 起迁到 Agent2FootAct。** 用户决定 G1 继续用 Agent2Act，并做腿式适配，名字叫 Agent2FootAct，有自己的仓库 `/home/yelin/codes/Agent2FootAct`（git，包名 `agent2footact`）。
+> 迁过去的内容：桥、G1 URDF、Dex1 embodiment、配置模板，以及 `make_g1_urdf.py` / `fk_check_server.py`。另外新增了腿式部分：`base_move` → `base_goal`、里程计回报、手臂限速、跌倒信号、按控制频率对齐 `dt_s`。
+> 本仓库只保留入口：`tools/g1/a2a/episode.sh`、`ws_episode.sh`、`p110_*.sh`，旧命令用的 `g1_a2a_bridge.py` 现在是薄包装。
+> 用到的 Agent2FootAct 提交号写在 `tools/g1/a2a/AGENT2FOOTACT_COMMIT`，`fetch_agent2footact.sh` 会把这个提交放到 `third_party/Agent2FootAct`。
+> 环境变量 `BASE=floating` 表示行走 G1：25 Hz，从任务文件里的过道起点出发。正式测试要等 G1 运控策略稳定后再跑。
+> `configs/agent2act/g1_dex1_*.json` 保留，是 11-25/26 固定底座预跑当时用的配置。
+> 下文是固定底座阶段的设计说明。
+
 日期：2026-11-25。被测方仍叫 **Opus 5.5 + Agent2Act**（genie_sim a3995e9 自带，**没改它的代码**），本体换成 Unitree G1 29 自由度 + Dex1 夹爪、固定基座，在 G1 运行器 `tools/g1/run_episode.py` 上跑 kosmo 任务。代码在 `tools/g1/a2a/`。
 
 ## 1. 为什么不改 Agent2Act
