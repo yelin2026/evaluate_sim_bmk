@@ -102,21 +102,31 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
     killed = any(f"杀掉还在跑的 a2a_{run}_{task}" in ev for ev in wd_events)
     if killed or not (ep / "end_epoch").exists():
         return "unfinished_quota", "额度暂停时被看门狗强行停掉" + ("" if killed else "（最后一段没有 end_epoch）")
+    sl = (ep / "sim.log").read_text(encoding="utf-8", errors="ignore") if (ep / "sim.log").exists() else ""
+    if (ep / "episode.json").exists():     # G1 运行器（tools/g1/a2a/episode.sh）：没有 Genie Sim 分段，回合由判定卡 / --max-s 结束
+        if (ep / "STOPPED_QUOTA_PAUSE.txt").exists():
+            return "unfinished_quota", "额度不足，按用户要求暂停时停掉"
+        brl = [json.loads(x) for x in (ep / "bridge.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines()
+               if x.strip()] if (ep / "bridge.jsonl").exists() else []
+        if (ep / "sim_rc").exists() and (ep / "sim_rc").read_text().strip() == "124":
+            return "unfinished_wall", "到回合墙钟上限（episode.sh timeout）"
+        if any(r.get("end") == "too_many_errors" for r in brl):
+            last = []      # the run of consecutive errors that ended the episode
+            for r in brl:
+                if "decision" in r and "end" not in r:
+                    last = last + [r] if r.get("error") else []
+            codes = Counter(r.get("error_code") or "?" for r in last)
+            backend = [r for r in last if r.get("error_code") == "transient_backend_exhausted"
+                       or re.search(r"HTTP status (429|5\d\d)|limit|quota|额度", str(r.get("error")), re.I)]
+            if last and len(backend) * 2 >= len(last):
+                return "unfinished_quota", f"桥连续收到模型后端错误后结束（{dict(codes)}，额度用完时 HTTP 502）"
+            msg = str(last[-1].get("error", ""))[:120] if last else ""
+            return "unfinished_planner", f"桥连续收到 Agent2Act 错误后结束（{dict(codes)}；最后一次：{msg}）"
+        m_end = re.search(r"\[g1\] done: ([^,]+)", sl)
+        return "unfinished_other", f"运行器结束：{m_end.group(1) if m_end else '—'}，判定 {er or '—'}"
     srv = (ep / "server.log").read_text(encoding="utf-8", errors="ignore") if (ep / "server.log").exists() else ""
     if re.search(r"\bplanning_exhausted\b", srv):
         return "unfinished_planner", "Agent2Act planning_exhausted"
-    sl = (ep / "sim.log").read_text(encoding="utf-8", errors="ignore") if (ep / "sim.log").exists() else ""
-    if (ep / "episode.json").exists():     # G1 运行器（tools/g1/a2a/episode.sh）：没有 Genie Sim 分段，回合由判定卡 / --max-s 结束
-        br = (ep / "bridge.jsonl").read_text(encoding="utf-8", errors="ignore") if (ep / "bridge.jsonl").exists() else ""
-        if (ep / "sim_rc").exists() and (ep / "sim_rc").read_text().strip() == "124":
-            return "unfinished_wall", "到回合墙钟上限（episode.sh timeout）"
-        if '"too_many_errors"' in br:
-            codes = Counter(re.findall(r'"error_code": "(\w+)"', br))
-            if re.search(r"limit|quota|额度|rate", br, re.I):
-                return "unfinished_quota", f"桥连续收到 Agent2Act 错误（{dict(codes)}，像是额度用完）"
-            return "unfinished_planner", f"桥连续收到 Agent2Act 错误后结束（{dict(codes)}）"
-        m_end = re.search(r"\[g1\] done: ([^,]+)", sl)
-        return "unfinished_other", f"运行器结束：{m_end.group(1) if m_end else '—'}，判定 {er or '—'}"
     if "[bmk] 墙钟到 BMK_WALL_DEADLINE" in sl:
         return "unfinished_wall", "墙钟到 BMK_WALL_DEADLINE"
     if "回合长度交给判定卡" not in sl:
