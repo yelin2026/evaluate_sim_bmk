@@ -32,6 +32,10 @@ With --base floating the robot is the floating-base Dex1 G1. Default --loco-ctrl
 "q" are its upper-body reference and the arms are PD-driven to them (--sonic-arms direct); see tools/g1/README_sonic.md.
 --loco-ctrl policy1: Unitree's lower-body policy (tools/g1/loco.py, README_loco.md); leg / waist entries are ignored.
 Obs then adds ee_pose (palm poses, pelvis frame) and ee_ik; a fall (tilt > 60 deg, 0.4 s) ends the episode.
+Floating base also: action "base_goal" [dx, dy, dyaw] relative to the pelvis pose when it arrives (genie_sim wheels
+POSE_DELTA semantics; closed loop until reached, then held; an explicit base_vel cancels it), obs goal_active,
+goal_done, goal_err (goal - pose, current pelvis frame), odom (pose relative to the last goal's anchor or the start),
+tilt_deg, fall_risk (tools/g1/base_goal.py).
 With --policy none the robot holds its initial pose (the "robot does nothing" failure case).
 
 Hook configuration is the usual BMK_* environment (BMK_SPEC, BMK_BINDINGS, BMK_SELFTEST, BMK_OUT, ...);
@@ -536,6 +540,13 @@ def grip_norm(side, q):
 
 
 ARMKIN, EE_IK = None, {}
+GOAL = None                  # tools/g1/base_goal.py BaseGoal (floating base)
+
+
+def base_pose2d():
+    p, q = robot.get_world_pose()
+    w, x, y, z = (float(v) for v in q)
+    return (float(p[0]), float(p[1]), math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
 def armkin():
@@ -589,6 +600,19 @@ def observe(step, frames):
            "base_vel": [float(v_b[0]), float(v_b[1]), float(w_b[2])],
            "imu": {"quat": [*map(float, q)], "gyro": [*map(float, w_b)]},
            "gripper": {s: grip_norm(s, qj) for s in ("left", "right")}}
+    if FLOATING:             # tilt / fall risk, base goal status, odometry since the last base_goal (or the start)
+        from tools.g1.base_goal import fall_risk
+        tilt = math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (x * x + y * y)))))
+        obs["tilt_deg"] = round(tilt, 2)
+        obs["fall_risk"] = round(fall_risk(tilt, math.hypot(w_b[0], w_b[1])), 3)
+        if GOAL is not None:
+            pose2 = base_pose2d()
+            obs["odom"] = [round(v, 4) for v in GOAL.odom(pose2)]
+            obs["goal_active"] = bool(GOAL.active)
+            obs["goal_done"] = bool(GOAL.done) if GOAL.goal is not None else None
+            if GOAL.goal is not None:
+                from tools.g1.base_goal import rel
+                obs["goal_err"] = [round(v, 4) for v in rel(pose2, GOAL.goal)]
     try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
         from tools.g1.arm_ik import T_to_pose7
         qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
@@ -638,6 +662,10 @@ def save_video(frames):
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 fall_steps = 0
+if FLOATING:
+    from tools.g1.base_goal import BaseGoal
+    GOAL = BaseGoal([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")], [BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
+    GOAL.start(base_pose2d())
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
     while step < n_ctrl_max and not done:
@@ -645,6 +673,7 @@ try:
         if video_dir and frames and step % vid_every == 0:
             save_video(frames)
         rows = [target]
+        explicit_bv = False
         if client is not None:
             client.send(msgpack.packb(observe(step, frames), use_bin_type=True))
             act = msgpack.unpackb(client.recv(), raw=False)
@@ -659,6 +688,14 @@ try:
                 fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
                 if not FLOATING:
                     fields.pop("base_vel")          # base-fix: ignored
+            if FLOATING and GOAL is not None:
+                if act.get("base_goal") is not None and len(act["base_goal"]):
+                    GOAL.set(base_pose2d(), act["base_goal"])
+                    log(f"base_goal {np.round(np.asarray(act['base_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
+                        f"from {np.round(GOAL.anchor, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}")
+                elif "base_vel" in fields:
+                    GOAL.cancel()                   # an explicit velocity overrides the goal
+            explicit_bv = "base_vel" in fields
             ee = ee_targets(act, target) if act.get("ee") else {}
             n_rows = max([len(v) for v in fields.values()] + [len(v) for v in ee.values()], default=0)
             if n_rows:
@@ -690,6 +727,8 @@ try:
             bv_rows = [ctrl["base_vel"]]
         for row, bvel in zip(rows, bv_rows):
             target = row
+            if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
+                bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
             elif FLOATING:           # legs / waist stay with the walking policy
