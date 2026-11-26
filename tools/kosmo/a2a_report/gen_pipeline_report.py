@@ -63,7 +63,7 @@ TESTS = [
     ("场景与任务加载", "每个任务起一次仿真，看有没有状态记录",
      pf(not INV, n_valid > 0), f"{n_valid}/{n_launch} 有状态记录" + (f"；无效：{'、'.join(short(e['task']) + '（' + str(e.get('invalid_reason')) + '）' for e in INV)}" if INV else "")),
     ("判定与重判", "钩子在线判定，离线按判定卡重判", pf(n_valid > 0), f"{n_valid} 个回合重判出结果（检查点、违规、连续指标）"),
-    ("规划器接入", "Agent2Act → 本机桥 → claude -p", pf(a2a_err == 0 and B.get("calls", 0) > 0, B.get("calls", 0) > 0),
+    ("规划器接入", "Agent2Act → 本机 Vertex 代理 → Vertex AI Gemini" if B.get("backend") == "vertex" else "Agent2Act → 本机桥 → claude -p", pf(a2a_err == 0 and B.get("calls", 0) > 0, B.get("calls", 0) > 0),
      f"{B.get('calls', 0):,} 次调用，桥报错 {B.get('errors', 0)} 次（{100 * err_rate:.1f}%），Agent2Act 侧最终失败 {a2a_err} 次"),
     ("运动执行", "Agent2Act 下发末端位姿，genie_sim IK 执行", pf(True), f"记录 IK 异常 {ik} 次"),
     ("回合正常收尾", "到时限 / 截止时回合自己结束，返回码 0", pf(len(rc0) == n_valid, bool(rc0)),
@@ -140,8 +140,10 @@ w("</ul></div><div class='kpi'>"
   f"<div><span class='k'>规划调用</span><span class='v'>{B.get('calls', 0):,}</span><span class='note'>报错 {B.get('errors', 0)} 次，重试后失败 {a2a_err} 次</span></div>"
   f"<div><span class='k'>每次决策</span><span class='v'>{dec_s:.1f} s</span><span class='note'>推理强度 {E(efforts_txt(B) or '—')}，平均输出 {B.get('out_tokens_avg', 0):,} token</span></div>"
   f"<div><span class='k'>仿真 / 墙钟</span><span class='v'>{sim_total:.0f} s / {wall_total / 3600:.1f} h</span><span class='note'>推理期间物理暂停</span></div>"
-  f"<div><span class='k'>API 等价费用</span><span class='v'>${B.get('cost_usd_total', 0):.0f}</span><span class='note'>按 claude -p 报的价折算</span></div>"
-  "</div></section>")
+  + (f"<div><span class='k'>Gemini token</span><span class='v'>{(B.get('in_tokens_total', 0) + B.get('out_tokens_total', 0) + B.get('thought_tokens_total', 0)) / 1e6:.1f} M</span><span class='note'>输入 + 输出 + 思考，Vertex AI 计费</span></div>"
+     if B.get("backend") == "vertex" else
+     f"<div><span class='k'>API 等价费用</span><span class='v'>${B.get('cost_usd_total', 0):.0f}</span><span class='note'>按 claude -p 报的价折算</span></div>")
+  + "</div></section>")
 
 # 02 链路组成
 w("<section id='chain'><h2><span class='sec-n'>02</span>链路组成</h2>")

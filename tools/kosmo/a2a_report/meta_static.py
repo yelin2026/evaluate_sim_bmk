@@ -94,3 +94,13 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
         ("episode.sh", "每回合一个 ctr 容器：起 Agent2Act + G1 桥 + G1 运行器，录像转 mp4"),
         ("收尾", "p110_report.sh：a2a_report_data.py 重判 → make_reports.sh 出两份报告"),
     ]
+    _m = _os.environ.get("A2A_MODEL", "claude-opus-5-5")
+    if _m.startswith("gemini"):     # G1 + Gemini（2026-11-26 起实验不用 Claude Code token）：规划器经 P110 本机 Vertex 代理
+        COVER["被测方"] = (f"Google {_m}（Vertex AI，规划）+ genie_sim 自带 Agent2Act（motion 模式，末端位姿动作，控双臂、腰转、夹爪），"
+                         "经 G1 桥接入")
+        VERSIONS["Agent2Act"] = VERSIONS["Agent2Act"].replace("g1_dex1_opus55.json", _os.environ.get("A2A_CFG", "g1_dex1_gemini_argon.json"))
+        VERSIONS["推理硬件"] = f"P110：8 × RTX PRO 6000 96 GB，规划器经本机代理 tools/gemini_vertex_proxy.py 调 Vertex AI {_m}（location global）"
+        VERSIONS["复现"] = ("Mac 上：CODE_FROM=head A2A_CFG=" + _os.environ.get("A2A_CFG", "g1_dex1_gemini_argon.json")
+                          + " bash tools/g1/a2a/p110_launch.sh open_microwave 'L0 L1 L2 L3 L4' 2 3；跑完 bash tools/g1/a2a/p110_report.sh <run_id>")
+        CHAIN = CHAIN[:-2] + [("Vertex 代理", "tools/gemini_vertex_proxy.py，P110 本机 18990，gcloud ADC 换 token，记每次调用（gemini_calls.jsonl）"),
+                              ("Vertex AI", f"{_m}，location global，项目取凭据的 quota_project_id")]
