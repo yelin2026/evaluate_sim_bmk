@@ -27,14 +27,18 @@ cat > "$OUTB/run_config.json" <<JSON
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
-if [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
+# A2A 配置里规划器 endpoint 的端口：18996 = Claude Read 桥（缺省），18995 = Claude 内联桥，19800 = Vertex Gemini 代理（工作站，经隧道）
+EP_PORT=$(/usr/bin/python3.11 -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+if [ "${POLICY:-a2a}" != ref ] && [ "$EP_PORT" = 19800 ]; then
+  (exec 3<>/dev/tcp/127.0.0.1/19800) 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:19800 不通（工作站 tools/vertex_gemini_proxy.py + Mac 隧道）"; exit 3; }
+elif [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
   mkdir -p "$OUTB/bridge"
   nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
     --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
   echo $! > "$OUTB/bridge.pid"
   sleep 2
 fi
-[ "${POLICY:-a2a}" = ref ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
+[ "${POLICY:-a2a}" = ref ] || [ "$EP_PORT" = 19800 ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
 # 内联版本机桥（图片直接放进消息，一轮完成，省额度）：A2A 配置的规划器 endpoint 指到 18995 时用。整机共用一个，
 # 日志放 out/a2a_bridge_inline/bridge_calls.jsonl（看门狗、a2a_report_data 按 out/*/bridge_calls.jsonl 扫）
 if [ "${POLICY:-a2a}" != ref ] && grep -q '127.0.0.1:18995' "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
