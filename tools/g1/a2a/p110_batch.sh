@@ -5,7 +5,10 @@
 # Each episode runs tools/g1/a2a/episode.sh in its own ctr container (same container setup as tools/p110/p110_gpu_run.sh)
 # on GPUs P110_GPUS (default 0 2 3 6 7; 1/4/5 are other people's), SLOTS_PER_GPU (3) slots per GPU; ports
 # 18800 + 20*GPU + 2*slot (Agent2Act) and +1 (bridge). The planner calls the Claude Messages bridge on this host
-# 127.0.0.1:18996 (tools/claude_messages_bridge.py with this host's Claude Code token), started here if not running.
+# 127.0.0.1:18996 (tools/claude_messages_bridge.py with this host's Claude Code token), started here if not running;
+# with a Gemini config (planner type gemini, e.g. A2A_CFG=g1_dex1_gemini_argon.json) it calls the Vertex AI proxy
+# tools/gemini_vertex_proxy.py on 127.0.0.1:18990 instead (gcloud application-default credentials of this host),
+# started here if not running, calls logged to <run>/gemini_calls.jsonl.
 # Outputs: /mnt/data/yelin/sim/out/<run_id>/g1a2a_<task>_<l>_r<k>/ (see episode.sh), batch.log, run_config.json.
 # Rerun some episodes of an existing run: ONLY="l1_r2 l3_r2" (episodes not listed are skipped; an existing output
 # dir of a listed episode is moved to <run>/quota_truncated/ first); run_config goes to run_config.rerun<epoch>.json.
@@ -24,18 +27,31 @@ chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
 RC=$OUTB/run_config.json; [ -e "$RC" ] && RC=$OUTB/run_config.rerun$(date +%s).json
 cat > "$RC" <<JSON
 {"run_id": "$RUN_ID", "policy": "a2a", "robot": "g1_dex1_base_fix", "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
- "a2a_config": "${A2A_CFG:-g1_dex1_opus55.json}", "start_pose": "${START_POSE:-oracle}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
+ "a2a_config": "${A2A_CFG:-g1_dex1_opus55.json}", "planner": $(/usr/bin/python3.11 -c "import json;p=json.load(open('$CODE_HOST/configs/agent2act/${A2A_CFG:-g1_dex1_opus55.json}'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','reasoning_effort')}))"), "start_pose": "${START_POSE:-oracle}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
  "max_s": ${MAX_S:-95}, "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": $PAR, "episode_timeout_s": $EP_TIMEOUT,
  "manifest": "configs/kosmo_g1/a2a_manifest.json", "only": "${ONLY:-}", "code_version": "$(cat "$CODE_HOST/CODE_VERSION" 2>/dev/null)", "started": $(date +%s)}
 JSON
 echo "[g1batch] run $RUN_ID: $TASK levels [$LEVELS] x $REPS, $PAR in parallel, GPUs $GPUS"
-if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
-  mkdir -p "$OUTB/bridge"
-  nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
-    --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
-  echo $! > "$OUTB/bridge.pid"; sleep 2
+PTYPE=$(/usr/bin/python3.11 -c "import json;print(json.load(open('$CODE_HOST/configs/agent2act/${A2A_CFG:-g1_dex1_opus55.json}'))['planner']['type'])")
+if [ "$PTYPE" = gemini ]; then
+  LLM_PORT=${LLM_PORT:-18990}
+  if ! (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null; then
+    nohup /usr/bin/python3.11 "$CODE_HOST/tools/gemini_vertex_proxy.py" --port $LLM_PORT --log "$OUTB/gemini_calls.jsonl" \
+      > "$OUTB/gemini_proxy.log" 2>&1 &
+    echo $! > "$OUTB/gemini_proxy.pid"; sleep 4
+  fi
+  (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null || { echo "[g1batch] Gemini proxy not up"; cat "$OUTB/gemini_proxy.log"; exit 3; }
+else
+  LLM_PORT=${LLM_PORT:-18996}
+  if ! (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null; then
+    mkdir -p "$OUTB/bridge"
+    nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port $LLM_PORT --work "$OUTB/bridge" \
+      --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
+    echo $! > "$OUTB/bridge.pid"; sleep 2
+  fi
+  (exec 3<>/dev/tcp/127.0.0.1/$LLM_PORT) 2>/dev/null || { echo "[g1batch] Messages bridge not up"; exit 3; }
 fi
-(exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[g1batch] Messages bridge not up"; exit 3; }
+echo "[g1batch] planner $PTYPE via 127.0.0.1:$LLM_PORT"
 
 run_one() {   # $1 level $2 rep
   local lv=$1 rep=$2 name
@@ -56,7 +72,7 @@ run_one() {   # $1 level $2 rep
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
             --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
             --env A2A_CFG="${A2A_CFG:-g1_dex1_opus55.json}" --env START_POSE="${START_POSE:-oracle}" --env CAMS="${CAMS:-head,left_wrist,right_wrist}" \
-            --env MAX_S="${MAX_S:-95}" --env VIDEO="${VIDEO:-1}" \
+            --env MAX_S="${MAX_S:-95}" --env VIDEO="${VIDEO:-1}" --env LLM_PORT="$LLM_PORT" \
             --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \

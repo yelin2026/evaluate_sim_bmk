@@ -3,7 +3,8 @@
 # Runs INSIDE the geniesim4 environment (workstation container or a P110 ctr container):
 #   episode.sh <task> <level> <out_dir> <port_base> [deadline_epoch]
 #   env: CODE (repo root), KOSMO (kosmo_appliances dir), A2A_CFG (default g1_dex1_opus55.json),
-#        LLM_PORT (Messages bridge on this host, default 18996), CAMS (default head,left_wrist,right_wrist),
+#        LLM_PORT (LLM endpoint on this host: Claude Messages bridge 18996 for planner type anthropic, the Vertex
+#        Gemini proxy tools/gemini_vertex_proxy.py 18990 for type gemini; default by planner type), CAMS (default head,left_wrist,right_wrist),
 #        MAX_S (default 65), VIDEO=1 (save third-person + head frames), START_POSE ("x,y,yaw" or "oracle" = BMK2
 #        reference stance from kosmo/oracle_plans/mw_<L>.json, default; "layout" = the task file's pose)
 # Processes: Agent2Act serve_llm.py on port_base (CoRobot), tools/g1/a2a/g1_a2a_bridge.py on port_base+1
@@ -14,7 +15,7 @@
 set -uo pipefail
 TASK=$1; LEVEL=$2; W=$3; PB=$4; DEADLINE=${5:-0}
 CODE=${CODE:?}; KOSMO=${KOSMO:-/geniesim_assets/background/kosmo_appliances}
-A2A_CFG=${A2A_CFG:-g1_dex1_opus55.json}; LLM_PORT=${LLM_PORT:-18996}
+A2A_CFG=${A2A_CFG:-g1_dex1_opus55.json}; LLM_PORT=${LLM_PORT:-}
 CAMS=${CAMS:-head,left_wrist,right_wrist}; MAX_S=${MAX_S:-95}; START_POSE=${START_POSE:-oracle}
 SPEC=${SPEC:-specs/tasks/K01.yaml}
 A2A_DIR=${A2A_DIR:-/workspace/source/agent2act}
@@ -34,7 +35,11 @@ code, cfg, w, llm = sys.argv[1:5]
 c = json.load(open(f"{code}/configs/agent2act/{cfg}"))
 c["motion_backend"]["path"] = f"{code}/configs/agent2act/g1_dex1_fixed.urdf"
 c["embodiment"]["path"] = f"{code}/configs/agent2act/{c['embodiment']['path']}"
-c["planner"]["endpoint"] = f"http://127.0.0.1:{llm}/v1/messages"
+p = c["planner"]
+if p["type"] == "gemini":
+    p["endpoint"] = f"http://127.0.0.1:{llm or 18990}/v1beta/models/{p['model']}:generateContent"
+else:
+    p["endpoint"] = f"http://127.0.0.1:{llm or 18996}/v1/messages"
 json.dump(c, open(f"{w}/a2a_config.json", "w"), indent=1, ensure_ascii=False)
 PY
 python3 -m bmk.kosmo_layout bindings --only "$KOSMO/tasks/$TASK/$LEVEL.usda" > "$W/bindings.json" || { echo "bindings failed" > "$W/preflight_failed"; exit 3; }
@@ -46,6 +51,7 @@ elif [ "$START_POSE" != layout ]; then
 fi
 cat > "$W/episode.json" <<JSON
 {"task": "$TASK", "level": "$LEVEL", "robot": "g1_dex1_base_fix", "policy": "agent2act", "a2a_config": "$A2A_CFG",
+ "planner": $(python3 -c "import json;p=json.load(open('$W/a2a_config.json'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','endpoint','reasoning_effort')}))"),
  "cams": "$CAMS", "max_s": $MAX_S, "start_pose": "$SP", "start_pose_source": "$START_POSE", "spec": "$SPEC",
  "port_base": $PB, "host": "$(hostname)", "gpu": "${P110_GPU:-}"}
 JSON
