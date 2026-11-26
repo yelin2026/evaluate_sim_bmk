@@ -65,7 +65,7 @@ G1 运行器（「仿真测评代码迁移方案」）、接口（bmk5）、判�
 | 原地不动 | K03 | 基准 | 0/5 | [0, 0.43] | 0.018 | `first_fail:cart_held`、`not_all_in_cart` ×5，`cart_not_at_counter` ×4（旧 L2 车起点已算到吧台；0236acc 后 L0–L2 重跑 0/3，进度 0，三个都有 `cart_not_at_counter`） |
 | BMK2 参考解只开 40°（`--target 40`） | K01 | L0、L3 | 0/2 | — | 0.5 | `first_fail:door_45`、`insufficient_opening` ×2（门停在 28° / 39°），另有 `blocked_by_robot`（手放开后停在门边） |
 | 乱挥手臂（`--mode flail`） | K01 / K03 | L0 | 0/1 · 0/1 | — | 0 · 0.18 | `never_touched` · `not_all_in_cart`、`cart_hit_counter` |
-| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 0/10 | [0, 0.28] | — | `never_touched` ×4，`door_20` 没到 + `blocked_by_robot` ×4（含第 10 回合 timeout），`insufficient_opening` ×2；全部自己结束 |
+| Opus 5.5 + Agent2Act（固定底盘 `--start-pose`） | K01 | 基准 L0–L4 ×2 | 待定（重跑中） | — | — | 上一批 0/10 作废：9 回合被配额 502 打断（显示为 `episode_ended`）；修复 1af7e7a（502 暂停重试）、77bdc06（关节越限导致候选动作全被拒） |
 
 结论：K01 参考解 100%、弱策略 0%，判定链路和失败标签都对得上；K01 评测划分对参考解不比基准难。K03 评测划分参考解 15/20，上限比基准低，失败集中在第三瓶抓取；G1 推车行走未就绪，K03 没跑 Agent2Act。
 
