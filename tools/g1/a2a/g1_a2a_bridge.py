@@ -24,6 +24,9 @@ action (CoRobot result -> g1-bmk/0.1 action)
   queued and handed out <= 50 per observation; the planner is called again only when the queue is empty.
 errors (planning exhausted, transient backend, invalid action) -> hold the current targets for --hold-steps rows
   and ask again; after --max-errors consecutive errors the bridge sends done (the judge still decides).
+  LLM backend errors (HTTP 429/5xx from the Messages bridge, e.g. the usage quota is used up) are different: the
+  bridge waits (60 s .. 10 min backoff, up to --backend-wait-s) and re-asks with the same observation, so the
+  episode pauses instead of ending (2026-11-25: 9 of 10 episodes ended early on 502s during a quota outage).
 
 Every decision is logged to --log (jsonl): t, step, rows, error, Agent2Act metadata summary, wall time.
 Runs with the Agent2Act python (genie_sim container: /usr/bin/python3.12, A2A_SRC=/workspace/source/agent2act/src).
@@ -31,6 +34,7 @@ Runs with the Agent2Act python (genie_sim container: /usr/bin/python3.12, A2A_SR
 import argparse
 import io
 import json
+import re
 import math
 import os
 import sys
@@ -54,6 +58,10 @@ ap.add_argument("--log", default="")
 ap.add_argument("--max-rows", type=int, default=50, help="runner chunk limit (g1-bmk/0.1)")
 ap.add_argument("--hold-steps", type=int, default=15, help="rows held after an Agent2Act error before asking again")
 ap.add_argument("--max-errors", type=int, default=8, help="consecutive Agent2Act errors before the bridge sends done")
+ap.add_argument("--backend-wait-s", type=float, default=8 * 3600,
+                help="LLM backend errors (HTTP 429/5xx, e.g. usage quota used up): keep re-asking the same observation for "
+                     "up to this many wall seconds (sim time does not move: the runner waits for the reply); they do not "
+                     "count toward --max-errors")
 ap.add_argument("--jpeg-quality", type=int, default=95)
 args = ap.parse_args()
 
@@ -173,6 +181,9 @@ def summary(meta):
     return out
 
 
+BACKEND_ERR = re.compile(r"LLM HTTP status (429|5\d\d)|overloaded|rate.?limit", re.I)
+
+
 def handler(ws):
     a2a = connect(f"ws://{args.a2a}", max_size=None, open_timeout=60, close_timeout=5, ping_interval=None)
     queue, names, errors, done_after, n_dec = [], None, 0, False, 0
@@ -183,10 +194,21 @@ def handler(ws):
             if not queue and not done_after:
                 t0 = time.time()
                 req = to_request(obs, 0)
-                a2a.send(msgpack.packb(req, use_bin_type=True))
-                resp = msgpack.unpackb(a2a.recv(), raw=False)
+                waited, backoff = 0.0, 60.0
+                while True:
+                    a2a.send(msgpack.packb(req, use_bin_type=True))
+                    resp = msgpack.unpackb(a2a.recv(), raw=False)
+                    err = str(resp.get("error") or "") if (resp.get("error") or "result" not in resp) else ""
+                    if not BACKEND_ERR.search(err) or waited >= args.backend_wait_s:
+                        break
+                    log({"backend_wait": round(backoff), "waited_s": round(waited), "t": obs.get("t"), "error": err[:200]})
+                    time.sleep(backoff)
+                    waited += backoff
+                    backoff = min(600.0, backoff * 2)
                 n_dec += 1
                 rec = {"decision": n_dec, "t": obs.get("t"), "step": obs.get("step"), "wall_s": round(time.time() - t0, 1)}
+                if waited:
+                    rec["backend_waited_s"] = round(waited)
                 if resp.get("error") or "result" not in resp:
                     errors += 1
                     rec.update(error=str(resp.get("error"))[:500], error_code=resp.get("error_code"), consecutive=errors)

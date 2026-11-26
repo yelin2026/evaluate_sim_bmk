@@ -7,6 +7,8 @@
 # 18800 + 20*GPU + 2*slot (Agent2Act) and +1 (bridge). The planner calls the Claude Messages bridge on this host
 # 127.0.0.1:18996 (tools/claude_messages_bridge.py with this host's Claude Code token), started here if not running.
 # Outputs: /mnt/data/yelin/sim/out/<run_id>/g1a2a_<task>_<l>_r<k>/ (see episode.sh), batch.log, run_config.json.
+# Rerun some episodes of an existing run: ONLY="l1_r2 l3_r2" (episodes not listed are skipped; an existing output
+# dir of a listed episode is moved to <run>/quota_truncated/ first); run_config goes to run_config.rerun<epoch>.json.
 set -uo pipefail
 RUN_ID=$1; TASK=$2; LEVELS=$3; REPS=$4; PAR=${5:-${MAX_PARALLEL:-3}}
 SIM=/mnt/data/yelin/sim
@@ -19,11 +21,12 @@ MAX_USED_MB=${MAX_USED_MB:-70000}
 EP_TIMEOUT=${EP_TIMEOUT:-14400}    # wall seconds per episode (90 s of sim at ~1 decision / 1.5 sim s / 60-190 s)
 mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
 chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
-cat > "$OUTB/run_config.json" <<JSON
+RC=$OUTB/run_config.json; [ -e "$RC" ] && RC=$OUTB/run_config.rerun$(date +%s).json
+cat > "$RC" <<JSON
 {"run_id": "$RUN_ID", "policy": "a2a", "robot": "g1_dex1_base_fix", "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
  "a2a_config": "${A2A_CFG:-g1_dex1_opus55.json}", "start_pose": "${START_POSE:-oracle}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
  "max_s": ${MAX_S:-95}, "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": $PAR, "episode_timeout_s": $EP_TIMEOUT,
- "manifest": "configs/kosmo_g1/a2a_manifest.json", "started": $(date +%s)}
+ "manifest": "configs/kosmo_g1/a2a_manifest.json", "only": "${ONLY:-}", "code_version": "$(cat "$CODE_HOST/CODE_VERSION" 2>/dev/null)", "started": $(date +%s)}
 JSON
 echo "[g1batch] run $RUN_ID: $TASK levels [$LEVELS] x $REPS, $PAR in parallel, GPUs $GPUS"
 if ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
@@ -78,6 +81,12 @@ run_one() {   # $1 level $2 rep
 # interleave: L0 r1, L1 r1, ..., L4 r1, L0 r2, ... so every layout has a result early
 for ((r = 1; r <= REPS; r++)); do
   for lv in $LEVELS; do
+    ep=$(echo "$lv" | tr 'L' 'l')_r$r
+    if [ -n "${ONLY:-}" ]; then
+      case " $ONLY " in *" $ep "*) ;; *) continue ;; esac
+      d=$OUTB/g1a2a_${TASK}_$ep
+      if [ -e "$d" ]; then mkdir -p "$OUTB/quota_truncated"; mv "$d" "$OUTB/quota_truncated/"; mv "$d.ctr.log" "$OUTB/quota_truncated/" 2>/dev/null; fi
+    fi
     while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
     run_one "$lv" "$r" < /dev/null &
     sleep 30
