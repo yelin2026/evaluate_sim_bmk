@@ -557,6 +557,34 @@ def grip_norm(side, q):
 
 ARMKIN, EE_IK = None, {}
 GOAL = None                  # tools/g1/base_goal.py BaseGoal (floating base)
+# Waist guard (SONIC): SONIC walks / turns only with a straight torso. Agent2Act "looked around" with the waist
+# (waist yaw 1.3 -> 2.25 rad, K01 a2f_walk_float_L0_r2): a base_goal [0, 0, 0.85] then swung the robot around and
+# 1.3 m away; goal probe: waist yaw 2.25 -> all turn goals fail (0.5-1.4 m drift), 1.0 -> turns fine, 0.5 -> a
+# 0.5 m walk drifts 25 deg. So while the base is commanded to move, the waist targets are straight (0) and the base
+# waits until the measured waist is within WAIST_MOVE_OK; standing, waist yaw is limited to +-WAIST_YAW_STAND.
+WAIST_YAW_STAND = float(os.environ.get("WAIST_YAW_STAND", 1.0))
+WAIST_MOVE_OK = 0.25
+WAIST_STATE = {"limited": False, "base_waiting": False}
+
+
+def waist_guard(target, bvel):
+    iw = [idx[n] for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
+    t = target.copy()
+    # an unfinished base_goal counts as moving even while its command is small (near the goal): letting the waist
+    # swing back there turned the pelvis and the goal never settled (probe, waist 2.25: 0.5 m goal 19 deg off)
+    moving = float(np.abs(bvel).max()) > 0.01 or (GOAL is not None and GOAL.active and not GOAL.done)
+    waiting = False
+    if moving:
+        t[iw] = 0.0
+        if float(np.abs(robot.get_joint_positions()[iw]).max()) > WAIST_MOVE_OK:
+            waiting, bvel = True, np.zeros(3)
+            if GOAL is not None:
+                GOAL.cmd[:] = 0.0        # the goal command ramps up again once the torso is straight
+    else:
+        t[iw[0]] = float(np.clip(t[iw[0]], -WAIST_YAW_STAND, WAIST_YAW_STAND))
+    WAIST_STATE["limited"] = bool(np.abs(t[iw] - target[iw]).max() > 1e-6)
+    WAIST_STATE["base_waiting"] = waiting
+    return t, bvel
 
 
 def base_pose2d():
@@ -629,6 +657,9 @@ def observe(step, frames):
             if GOAL.goal is not None:
                 from tools.g1.base_goal import rel
                 obs["goal_err"] = [round(v, 4) for v in rel(pose2, GOAL.goal)]
+        if SONIC:
+            obs["waist_limited"] = WAIST_STATE["limited"]          # waist target changed by the waist guard
+            obs["base_waiting_waist"] = WAIST_STATE["base_waiting"]
     try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
         from tools.g1.arm_ik import T_to_pose7
         qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
@@ -746,7 +777,8 @@ try:
             if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
-                ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
+                target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
+                ctrl["target"], ctrl["base_vel"] = target, bvel
             elif FLOATING:           # legs / waist stay with the walking policy
                 target[loco.i_leg] = ctrl["target"][loco.i_leg]
                 target[loco.i_waist] = ctrl["target"][loco.i_waist]
