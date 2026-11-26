@@ -20,7 +20,11 @@ import numpy as np
 POS_TOL, YAW_TOL = 0.06, math.radians(6)
 HOLD_BAND = 2.5              # once reached, the goal counts as done until the pose drifts past HOLD_BAND x the tolerance
 W_ALIGN_MIN = 0.4            # rad/s: SONIC barely turns for smaller in-place commands (run goal1: stuck at 6-8 deg)
-NEAR = 0.25
+V_NEAR_MIN = 0.12            # m/s, smallest forward / backward command near the goal
+LAT_MAX = 0.10               # a mostly-sideways offset above this is walked as turn / walk / turn even when near
+                             # (run g1g: 0.15-0.2 m side offsets never closed with vy)
+NEAR = 0.6                   # within this, no turning towards the goal: body-frame vx / vy at the final heading.
+                             # (turn-walk-turn for a 0.4 m side step swung the robot into the counter: run g1d)
 TURN_ENTER, TURN_EXIT = math.radians(35), math.radians(12)
 V_FAR, W_SPOT = 0.35, 0.5
 ACC, WACC = 0.5, 1.0                     # command rate limits (m/s^2, rad/s^2)
@@ -77,18 +81,21 @@ class BaseGoal:
             self.mode, self.done = "walk", False
         if self.mode in ("walk", "spot") and d <= POS_TOL:
             self.mode = "align"
-        if self.mode == "walk" and d > NEAR and abs(bearing) > TURN_ENTER:
+        lateral = abs(ey) > LAT_MAX and abs(ey) > 0.7 * abs(ex)     # mostly sideways: SONIC side steps barely move
+        if self.mode == "walk" and (d > NEAR or lateral) and abs(bearing) > TURN_ENTER:
             self.mode = "spot"
         if self.mode == "spot":
-            if abs(bearing) < TURN_EXIT or d <= NEAR:
+            if abs(bearing) < TURN_EXIT or (d <= NEAR and not lateral):
                 self.mode = "walk"
             else:
                 want = np.array([0.0, 0.0, math.copysign(W_SPOT, bearing)])
         if self.mode == "walk":
-            if d > NEAR:
+            if d > NEAR or (lateral and abs(bearing) < TURN_ENTER):
                 want = np.array([float(np.clip(0.8 * d, 0.25, V_FAR)), 0.0, float(np.clip(1.5 * bearing, -0.5, 0.5))])
             else:   # near: body-frame corrections, heading towards the final yaw
-                want = np.array([float(np.clip(1.2 * ex, -0.2, 0.3)) if abs(ex) > 0.02 else 0.0,
+                # at least V_NEAR_MIN: SONIC does not step for ~0.06 m/s (run g1i: a 5 cm gap never closed)
+                want = np.array([float(np.clip(math.copysign(max(V_NEAR_MIN, 1.2 * abs(ex)), ex), -0.2, 0.3))
+                                 if abs(ex) > 0.02 else 0.0,
                                  float(np.clip(1.5 * ey, -0.2, 0.2)) if abs(ey) > 0.02 else 0.0,
                                  float(np.clip(1.5 * eyaw, -0.5, 0.5))])
         if self.mode == "align":

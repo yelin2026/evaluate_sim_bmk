@@ -420,7 +420,9 @@ class SonicLoco:
 
 # ---------------------------------------------------------------- Isaac setup helpers
 def configure_usd(stage, root_path):
-    """Before physics starts: solver iterations, self-collisions off (HumanoidArena G1 wholebody config)."""
+    """Before physics starts: solver iterations, self-collisions off (HumanoidArena G1 wholebody config).
+    (A cap on the links' depenetration speed was tried against counter contacts and removed: it broke the grip on
+    the cart bar, runs k03d / k03e.)"""
     from pxr import PhysxSchema
     prim = stage.GetPrimAtPath(f"{root_path}/pelvis")
     api = PhysxSchema.PhysxArticulationAPI.Apply(prim)

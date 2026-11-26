@@ -15,6 +15,10 @@ Prints [CART] lines with the phase, the cart centre and the robot pose.
 import argparse
 import json
 import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # repo root: tools.g1.arm_ik
 
 import msgpack
 import numpy as np
@@ -30,7 +34,26 @@ HANDLE = np.array([0.385, 0.385, 0.0])          # cart entity local
 HAND_SPREAD = 0.15
 GRIP_CENTRE = np.array([0.095, 0.0, 0.014])     # bar position in the palm frame when gripped
 PRE_BACK = 0.09
-STOP_EARLY = 0.30                               # stop commanding this far before the parking point (coasting)
+# drinks (K03 second half): right hand, palm yaw searched online with the same IK as the runner (tools/g1/arm_ik.py);
+# drop into the basket from DROP_Z (BMK1 cart_test: drops from ~15 cm above the rim land inside)
+ROBOT_USD = "/geniesim_assets/robot/unitree_g1/g1-29dof_wholebody_dex1/g1_29dof_with_dex1_rev_1_0.usd"
+DRINK_ORDER = ["GrapeJuice", "OrangeJuice", "Cola"]
+DRINK_PRE_BACK, DRINK_LIFT = 0.10, 0.12
+PLACE_WAIST = math.radians(-30)
+SERVO_PHASES = ("d_raise", "d_pre", "d_grasp", "d_close", "d_lift", "d_putback", "d_place", "d_release", "d_up")
+GRASP_WAISTS = [0.0, math.radians(15), math.radians(-15)]
+SERVO_GAIN = 0.0              # --servo-gain: integral palm correction per control step (0.1 with --sonic-arms sonic)
+RAISE_X, RAISE_UP = 0.06, 0.06    # via point before the pre-grasp: at most this far forward, this much higher
+BACK_OFF = 0.15              # m: step back from the counter before a side move between drinks
+RIGHT_SHIFT = 0.12           # stand this far to the left of the drink (right shoulder in front of it)
+DRINK_AHEAD = 0.40           # stand point: drink centre this far ahead (0.36 put the hand under the counter overhang: run g2a)
+MAX_IK_COST = 0.015          # grasp plan residual above this: skip the drink (k03b: 3-4 cm -> missed / fell)
+DROP_Z = 0.97
+# drop slots (along the push direction, along its left normal) from the cart centre (kosmo/reach_probe.py SLOT_AB)
+SLOT_AB = [(-0.16, 0.03), (-0.08, -0.07), (-0.04, 0.05)]
+SEEDS = [dict(shoulder_pitch_joint=0.2, shoulder_roll_joint=-0.2, elbow_joint=0.6),
+         dict(shoulder_pitch_joint=-0.6, shoulder_roll_joint=-0.3, shoulder_yaw_joint=0.3, elbow_joint=0.0)]
+STOP_EARLY = 0.12                               # stop commanding this far before the parking point (coasting)
 PUSH_MIN_V = 0.25
 CLEAR_UP = 0.14                                 # via point above the bar (pre-grasp height + this)
 
@@ -51,11 +74,15 @@ def wrap(a):
 
 
 class Cart:
-    def __init__(self, level, vx, z_off, stop_after=""):
-        self.stop_after = stop_after
+    def __init__(self, level, vx, z_off, stop_after="", drinks=True, start="open", grasp_only=False):
+        self.stop_after, self.grasp_only = stop_after, grasp_only
+        self.drinks, self.kin, self.plan_k, self.k, self.skip = drinks, None, None, 0, False
+        self.servo = None
+        self.base_stop = False
+        self.base_tries = 0
         self.L = LAYOUTS[level]
         self.vx, self.z_off = vx, z_off
-        self.phase, self.t_phase, self.lane_x, self.cmd = "open", None, None, np.zeros(3)
+        self.phase, self.t_phase, self.lane_x, self.cmd = start, None, None, np.zeros(3)
         self.lane_dir = None
         self.offset = {"left": np.zeros(3), "right": np.zeros(3)}   # palm sag correction (measured at pre-grasp)
         self.sent = {}
@@ -83,6 +110,254 @@ class Cart:
         p = bar_pel - R @ GRIP_CENTRE - np.array([back, 0.0, 0.0]) + np.array([0, 0, self.z_off]) + self.offset[side]
         self.sent[side] = p - self.offset[side]          # the pose we want (before the sag correction)
         return [*map(float, p), *q]
+
+    # ------------------------------------------------------------ drinks (K03 second half)
+    def pelvis(self, obs, pw):
+        bp = obs["base_pose"]
+        return qmat(*bp[3:7]).T @ (np.asarray(pw, dtype=float) - np.asarray(bp[:3]))
+
+    @staticmethod
+    def base_T(obs):
+        bp = obs["base_pose"]
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = qmat(*bp[3:7]), bp[:3]
+        return T
+
+    def servo_to(self, obs, pose7_pel, dur, Tb_plan=None):
+        """move the right palm to a pose given in the CURRENT pelvis frame, but servo it as a WORLD-fixed target:
+        every control step the interpolated world pose is re-expressed in the moving pelvis frame (the robot
+        steps back ~0.1 m when the arm reaches forward; pelvis-frame targets then miss: run k03c, sub-test G1)"""
+        from tools.g1.arm_ik import pose7_to_T
+        Tb = self.base_T(obs)
+        self.servo = {"T0": Tb @ pose7_to_T(np.asarray(obs["ee_pose"]["right"], dtype=float)),
+                      "T1": (Tb if Tb_plan is None else Tb_plan) @ pose7_to_T(np.asarray(pose7_pel, dtype=float)), "dur": max(dur, 0.04), "t0": float(obs["t"])}
+        return self.servo_cmd(obs)
+
+    def servo_cmd(self, obs):
+        """interpolated world target; with --servo-gain > 0 the measured palm error (world, FK of the measured joints)
+        is integrated into the command, so a controller that tracks the arm only approximately (SONIC arms) still
+        puts the palm on the target"""
+        from tools.g1.arm_ik import T_to_pose7, interp_T, pose7_to_T
+        sv = self.servo
+        a = min(1.0, (float(obs["t"]) - sv["t0"]) / sv["dur"])
+        Tw = interp_T(sv["T0"], sv["T1"], a)
+        Tb = self.base_T(obs)
+        if SERVO_GAIN > 0 and a > 0.3:
+            meas = Tb @ pose7_to_T(np.asarray(obs["ee_pose"]["right"], dtype=float))
+            prev = sv.get("cmd", Tw)
+            sv["corr"] = np.clip(sv.get("corr", np.zeros(3)) + SERVO_GAIN * (prev[:3, 3] - meas[:3, 3]), -0.08, 0.08)
+        Tc = Tw.copy()
+        Tc[:3, 3] += sv.get("corr", np.zeros(3))
+        sv["cmd"] = Tw
+        return {"ee": {"right": [T_to_pose7(np.linalg.inv(Tb) @ Tc)]}}
+
+    def ik_best(self, T_list, waist, yaws):
+        """pick the palm yaw whose targets (built by T_list(yaw)) all solve best (right arm, waist fixed)"""
+        from tools.g1.arm_ik import ArmKin
+        if self.kin is None:
+            from pxr import Usd
+            st = Usd.Stage.Open(ROBOT_USD)
+            self.kin = ArmKin(st, str(st.GetDefaultPrim().GetPath()))
+        best = None
+        for yw in yaws:
+            Ts, cost = T_list(yw), 0.0
+            for T in Ts:
+                res = None
+                for sd in SEEDS:
+                    q = {j: 0.0 for j in self.kin.jp}
+                    q["waist_yaw_joint"] = waist
+                    q.update({f"right_{k}": v for k, v in sd.items()})
+                    for _ in range(4):
+                        q, pe, re = self.kin.ik("right", T, q, iters=60, max_step=0.6)
+                    if res is None or pe + re / 300 < res:
+                        res = pe + re / 300
+                cost = max(cost, res)
+            if best is None or cost < best[0]:
+                best = (cost, yw, Ts)
+        return best
+
+    def grasp_targets(self, c):
+        """best over waist yaw GRASP_WAISTS (prefer 0) and palm yaw; returns (cost, (waist, yaw), Ts)"""
+        best = None
+        for w in GRASP_WAISTS:
+            b = self.grasp_targets_w(c, w)
+            if best is None or b[0] < best[0] - 0.008:      # a waist turn must buy > 8 mm
+                best = (b[0], (w, b[1]), b[2])
+            if best[0] < 0.005:
+                break
+        return best
+
+    def grasp_targets_w(self, c, waist):
+        from scipy.spatial.transform import Rotation as Rot
+
+        def T_list(yw):
+            R = Rot.from_euler("z", yw, degrees=True).as_matrix()
+            Tg = np.eye(4)
+            Tg[:3, :3], Tg[:3, 3] = R, c - R @ GRIP_CENTRE
+            Tp = Tg.copy()
+            Tp[:3, 3] += -R @ np.array([DRINK_PRE_BACK, 0, 0]) + np.array([0, 0, 0.04])
+            Tl = Tg.copy()
+            Tl[:3, 3] += [0, 0, DRINK_LIFT]
+            return [Tg, Tp, Tl]
+        return self.ik_best(T_list, waist, range(-60, 41, 10))
+
+    def place_targets(self, c):
+        from scipy.spatial.transform import Rotation as Rot
+
+        def T_list(yw):
+            R = Rot.from_euler("z", yw, degrees=True).as_matrix()
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = R, c - R @ GRIP_CENTRE
+            return [T]
+        return self.ik_best(T_list, PLACE_WAIST, range(-180, 1, 15))
+
+    def drink_cmd(self, obs, phase, back=0.0):
+        from tools.g1.arm_ik import T_to_pose7
+        objs = obs["truth"]["objects"]
+        name = DRINK_ORDER[self.k]
+        if phase == "d_side":     # same as d_base, BACK_OFF further from the counter
+            r = self.drink_cmd(obs, "d_base", back=BACK_OFF)
+            return r
+        if phase == "d_base":
+            self.base_stop = False
+            # stand so the drink is DRINK_AHEAD in front, facing the counter: closed-loop runner base_goal
+            bp = obs["base_pose"]
+            yaw = math.atan2(2 * (bp[3] * bp[6] + bp[4] * bp[5]), 1 - 2 * (bp[5] ** 2 + bp[6] ** 2))
+            fy = math.radians(self.L["face"])
+            d = np.asarray(objs[name][:2])
+            # the drink straight ahead of the RIGHT shoulder: pelvis = drink - AHEAD * facing + RIGHT_SHIFT * left-normal
+            # (one fixed stand point made the outer drinks 0.2-0.4 m to the side: extreme arm + waist poses, the
+            # robot stepped 0.16 m and fell; sub-test G1)
+            gx = d[0] - (DRINK_AHEAD + back) * math.cos(fy) - RIGHT_SHIFT * math.sin(fy)
+            gy = d[1] - (DRINK_AHEAD + back) * math.sin(fy) + RIGHT_SHIFT * math.cos(fy)
+            dx, dy = gx - bp[0], gy - bp[1]
+            delta = [math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy, wrap(fy - yaw)]
+            print(f"[DRINK] {name}: base_goal {np.round(delta, 3).tolist()} -> stand ({gx:.3f}, {gy:.3f})", flush=True)
+            return {"base_goal": [float(v) for v in delta]}
+        if phase == "d_gwaist":
+            # stand still while the arm works: an explicit zero base_vel cancels the base goal (a goal still being
+            # walked to moved the robot 0.13 m during the grasp and it fell; sub-test G1b)
+            self.base_stop = True
+            c = self.pelvis(obs, objs[name][:3])
+            cost, (w, yw), Ts = self.grasp_targets(c)
+            self.plan_k = {"grasp": T_to_pose7(Ts[0]), "pre": T_to_pose7(Ts[1]), "lift": T_to_pose7(Ts[2]),
+                           "waist": w, "cost": cost, "Tb": self.base_T(obs)}
+            print(f"[DRINK] {name}: centre (pelvis) {np.round(c, 3).tolist()} waist {math.degrees(w):.0f} palm yaw {yw} "
+                  f"IK cost {cost:.3f}", flush=True)
+            n = 30
+            return {"joint_names": ["waist_yaw_joint"], "q": [[w * (i + 1) / n] for i in range(n)]}
+        if phase == "d_raise":
+            if self.plan_k["cost"] > MAX_IK_COST:      # out of reach: skip this drink rather than ram the counter
+                print(f"[DRINK] {name}: IK cost {self.plan_k['cost']:.3f} > {MAX_IK_COST}, skipped", flush=True)
+                self.skip = True
+                return {}
+            # via point: palm straight up near the body to above the pre-grasp height, then forward (a straight line
+            # from the low default arm pose to the pre-grasp crossed the counter edge and knocked the drink over;
+            # sub-test G1c)
+            from tools.g1.arm_ik import pose7_to_T, T_to_pose7 as t2p
+            Tv = pose7_to_T(np.asarray(self.plan_k["pre"], dtype=float))
+            Tv[0, 3] = min(Tv[0, 3], RAISE_X)
+            Tv[2, 3] += RAISE_UP
+            return {**self.servo_to(obs, t2p(Tv), 1.2, self.plan_k["Tb"]), "gripper": [[0.0, 0.0]]}
+        if phase == "d_pre":
+            return {**self.servo_to(obs, self.plan_k["pre"], 1.5, self.plan_k["Tb"]), "gripper": [[0.0, 0.0]]}
+        if phase in ("d_grasp", "d_lift"):
+            return self.servo_to(obs, self.plan_k[phase[2:]], 1.0 if phase == "d_grasp" else 1.2, self.plan_k["Tb"])
+        if phase == "d_close":
+            # G1 evidence: palm (world) vs the planned grasp pose (world) at the moment the gripper closes
+            from tools.g1.arm_ik import pose7_to_T
+            Tw_meas = self.base_T(obs) @ pose7_to_T(np.asarray(obs["ee_pose"]["right"], dtype=float))
+            Tw_plan = self.plan_k["Tb"] @ pose7_to_T(np.asarray(self.plan_k["grasp"], dtype=float))
+            d = obs["truth"]["objects"][DRINK_ORDER[self.k]][:3]
+            gc = Tw_meas[:3, :3] @ GRIP_CENTRE + Tw_meas[:3, 3]
+            print(f"[G1] {DRINK_ORDER[self.k]}: palm vs planned (world) {np.round(Tw_meas[:3, 3] - Tw_plan[:3, 3], 3).tolist()} "
+                  f"grip centre vs drink {np.round(gc - np.asarray(d), 3).tolist()} base moved "
+                  f"{np.round(self.base_T(obs)[:2, 3] - self.plan_k['Tb'][:2, 3], 3).tolist()}", flush=True)
+            return {"gripper": [[0.0, 1.0]]}
+        if phase in ("d_waist", "d_waist_back", "d_home", "d_base", "d_gwaist"):
+            self.servo = None
+        if phase in ("d_waist", "d_waist_back"):
+            a, b = (self.plan_k["waist"], PLACE_WAIST) if phase == "d_waist" else (PLACE_WAIST, 0.0)
+            n = 40
+            return {"joint_names": ["waist_yaw_joint"], "q": [[a + (b - a) * (i + 1) / n] for i in range(n)]}
+        if phase == "d_place":
+            cart = objs[next(k for k in objs if "cart" in k.lower())]
+            u = np.array([0.0, self.lane_dir, 0.0])
+            v = np.array([-u[1], u[0], 0.0])
+            a_, b_ = SLOT_AB[self.k]
+            slot = np.asarray(cart[:3]) + a_ * u + b_ * v
+            slot[2] = DROP_Z
+            c = self.pelvis(obs, slot)
+            cost, yw, Ts = self.place_targets(c)
+            self.plan_k["place"] = T_to_pose7(Ts[0])
+            up = Ts[0].copy()
+            up[2, 3] += 0.08
+            self.plan_k["up"] = T_to_pose7(up)
+            print(f"[DRINK] {name}: slot (pelvis) {np.round(c, 3).tolist()} palm yaw {yw} IK cost {cost:.3f}", flush=True)
+            return self.servo_to(obs, self.plan_k["place"], 1.6)
+        if phase == "d_putback":
+            from tools.g1.arm_ik import pose7_to_T, T_to_pose7 as t2p
+            up = pose7_to_T(np.asarray(self.plan_k["grasp"], dtype=float))
+            up[2, 3] += 0.005
+            self.plan_k["up"] = self.plan_k["pre"]
+            return self.servo_to(obs, t2p(up), 1.2, self.plan_k["Tb"])
+        if phase == "d_release":
+            return {"gripper": [[0.0, 0.0]]}
+        if phase == "d_up":
+            return self.servo_to(obs, self.plan_k["up"], 0.6)
+        if phase == "d_home":
+            names = [f"right_{j}" for j in ("shoulder_pitch_joint", "shoulder_roll_joint", "shoulder_yaw_joint",
+                                            "elbow_joint", "wrist_roll_joint", "wrist_pitch_joint", "wrist_yaw_joint")]
+            return {"joint_names": names, "q": [[0.2, -0.2, 0.0, 0.6, 0.0, 0.0, 0.0]]}
+        return {}
+
+    def drink_step(self, obs, el, nxt):
+        seq = [("d_base", 0.0), ("d_gwaist", 1.4), ("d_raise", 1.5), ("d_pre", 2.0), ("d_grasp", 1.5), ("d_close", 1.2), ("d_lift", 1.6), ("d_waist", 1.9), ("d_place", 2.2),
+               ("d_release", 1.2), ("d_up", 0.9), ("d_waist_back", 1.9), ("d_home", 1.6)]
+        if self.grasp_only:     # sub-test G1: grasp + lift, put it back where it was, no cart
+            seq = [("d_base", 0.0), ("d_gwaist", 1.4), ("d_raise", 1.5), ("d_pre", 2.0), ("d_grasp", 1.5), ("d_close", 1.2), ("d_lift", 1.6),
+                   ("d_putback", 1.6), ("d_release", 1.2), ("d_up", 0.9), ("d_waist_back", 1.9), ("d_home", 1.6)]
+        names = [p for p, _ in seq]
+        i = names.index(self.phase) if self.phase in names else -1
+        if self.phase == "d_back":
+            if (obs.get("goal_done") and el > 0.5) or el > 8.0:
+                nxt("d_side")
+                return self.drink_cmd(obs, "d_side")
+            return {}
+        if self.phase == "d_side":
+            if (obs.get("goal_done") and el > 0.5) or el > 15.0:
+                nxt("d_base")
+                return self.drink_cmd(obs, "d_base")
+            return {}
+        if self.phase == "d_base":
+            if not (obs.get("goal_done") and el > 0.5) and el < 15.0:
+                return {}
+            # the runner's goal counts as done within its hold band (0.15 m / 15 deg); manipulation needs the stand
+            # point within 3 cm / 4 deg (run g1f: 6 cm short sideways -> the drink at the reach limit, missed): re-send
+            e = obs.get("goal_err") or [0, 0, 0]
+            if (math.hypot(e[0], e[1]) > 0.03 or abs(e[2]) > math.radians(4)) and self.base_tries < 3:
+                self.base_tries += 1
+                self.t_phase = float(obs["t"])
+                print(f"[DRINK] stand point off by {np.round(e, 3).tolist()}, base_goal again ({self.base_tries})", flush=True)
+                return self.drink_cmd(obs, "d_base")
+            self.base_tries = 0
+        elif el < seq[i][1]:
+            return {}
+        if self.phase == "d_raise" and self.skip:        # skipped drink: waist back, next one
+            self.skip = False
+            i = names.index("d_up")
+        if i + 1 < len(seq):
+            nxt(names[i + 1])
+            return self.drink_cmd(obs, names[i + 1])
+        self.k += 1
+        if self.k < len(DRINK_ORDER):
+            # side moves happen away from the counter: back off first (turning / walking next to it put a limb into
+            # the counter collider and the robot was launched; run g1h)
+            nxt("d_back")
+            print(f"[DRINK] back off {BACK_OFF} m before moving to {DRINK_ORDER[self.k]}", flush=True)
+            return {"base_goal": [-BACK_OFF, 0.0, 0.0]}
+        nxt("d_end")
+        return {}
 
     def act(self, obs):
         t = float(obs["t"])
@@ -175,7 +450,7 @@ class Cart:
             remain = (park[1] - y) * self.lane_dir
             # slow down into the parking point: the cart + robot coast ~0.3 m from 0.4 m/s (run d4a), and the
             # cart must stay under 0.3 m/s along the counter (K03 tag cart_hit_counter)
-            v = float(np.clip(0.5 * remain, PUSH_MIN_V, self.vx))   # below ~0.2 the gripped cart stalls (run cart5)
+            v = self.vx      # no slow-down: at <= 0.25 m/s the gripped cart stalls (runs cart5, k03a); coast instead
             want = np.array([v, 0.0, np.clip(1.2 * e, -0.3, 0.3)])
             if remain <= STOP_EARLY:
                 nxt("hold")
@@ -185,16 +460,20 @@ class Cart:
                 out["gripper"] = [[0.0, 0.0]]
         elif self.phase == "release":
             if el > 1.0:
+                # straight back off the bar along the fingers, then to a fixed pose in front of the hips: the old
+                # "back + up over the bar" pose was unreachable this close to the cart and the tuck from it hit the
+                # cart (run k03a, robot spun 45 deg in 0.1 s)
                 nxt("retract")
-                out["ee"] = {s: [self.palm(bars[s], s, PRE_BACK + 0.06)] for s in ("left", "right")}
-                out["ee_duration_s"] = 1.0
+                out["ee"] = {s: [self.palm(bars[s], s, 0.08)] for s in ("left", "right")}
+                out["ee_duration_s"] = 0.8
         elif self.phase == "retract":
-            if el > 1.4:
+            if el > 1.1:
                 nxt("lift")
-                out["ee"] = {s: [self.palm(bars[s] + np.array([0, 0, 0.10]), s, PRE_BACK + 0.12)] for s in ("left", "right")}
-                out["ee_duration_s"] = 1.0
+                out["ee"] = {s: [[0.12, 0.20 if s == "left" else -0.20, -0.05, *roll_quat(90.0 if s == "left" else -90.0)]]
+                             for s in ("left", "right")}
+                out["ee_duration_s"] = 1.2
         elif self.phase == "lift":
-            if el > 1.4:
+            if el > 1.6:
                 nxt("tuck")
                 # arms back to SONIC's default pose (shoulder pitch / roll 0.2, elbow 0.6)
                 names = [f"{s}_{j}" for s in ("left", "right") for j in
@@ -212,22 +491,52 @@ class Cart:
                 nxt("step")
         elif self.phase == "step":
             st = self.L["stand"]
-            d = math.hypot(st[0] - x, st[1] - y)
+            dx, dy = st[0] - x, st[1] - y
+            d = math.hypot(dx, dy)
+            ex, ey = math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy   # body frame
             e = wrap(math.radians(self.L["face"]) - yaw)
-            want = np.array([float(np.clip(1.5 * d, 0.15, 0.3)), 0.0, np.clip(1.2 * e, -0.3, 0.3)])
-            if d < 0.05 or el > 4.0:
+            want = np.array([float(np.clip(1.5 * ex, -0.2, 0.3)) if abs(ex) > 0.03 else 0.0,
+                             float(np.clip(1.5 * ey, -0.2, 0.2)) if abs(ey) > 0.03 else 0.0, np.clip(1.2 * e, -0.3, 0.3)])
+            if d < 0.05 or el > 8.0:
                 nxt("final")
         elif self.phase == "final":
+            if not getattr(self, "tucked", False) and self.grasp_only:   # G1 starts in the task's arms-forward pose
+                self.tucked = True
+                out["joint_names"] = [f"{sd}_{j}" for sd in ("left", "right") for j in
+                                      ("shoulder_pitch_joint", "shoulder_roll_joint", "shoulder_yaw_joint", "elbow_joint",
+                                       "wrist_roll_joint", "wrist_pitch_joint", "wrist_yaw_joint")]
+                out["q"] = [[0.2, 0.2, 0, 0.6, 0, 0, 0, 0.2, -0.2, 0, 0.6, 0, 0, 0]]
             e = wrap(math.radians(self.L["face"]) - yaw)
             if abs(e) > math.radians(6):
                 want = np.array([0.0, 0.0, 0.5 if e > 0 else -0.5])
-            if el > 4.0:
+            if el > 2.0:
+                if self.drinks:
+                    self.k = 0
+                    nxt("d_back")       # also before the first drink (run k03f: side move at the counter -> fell)
+                    out["base_goal"] = [-BACK_OFF, 0.0, 0.0]
+                else:
+                    nxt("done")
+                    out["done"] = True
+        elif self.phase == "d_end":
+            if el > 3.0:
                 nxt("done")
                 out["done"] = True
+        elif self.phase.startswith("d_"):
+            r = self.drink_step(obs, el, nxt)
+            out.update(r)
+        if self.base_stop and self.phase.startswith("d_") and self.phase not in ("d_base", "d_back", "d_side"):
+            want = np.zeros(3)
+        if self.servo is not None and self.phase in SERVO_PHASES and "ee" not in out:
+            out.update(self.servo_cmd(obs))
         # command rate limit
         lim = np.array([0.5, 0.5, 1.0]) * 0.04
         self.cmd = self.cmd + np.clip(want - self.cmd, -lim, lim)
-        out["base_vel"] = [float(v) for v in self.cmd]
+        if self.phase in ("d_base", "d_back", "d_side"):
+            # the runner's base_goal is walking: an explicit base_vel would cancel it (bug in runs k03c / g1a-b:
+            # the goal was cancelled one step after it was sent and the robot never moved to the stand point)
+            self.cmd = np.zeros(3)
+        else:
+            out["base_vel"] = [float(v) for v in self.cmd]
         if obs["step"] % 25 == 0:
             print(f"t={t:6.2f} {self.phase:8s} robot=({x:.3f},{y:.3f},{math.degrees(yaw):6.1f}) cart=({cart_c[0]:.3f},"
                   f"{cart_c[1]:.3f}) cmd={np.round(self.cmd, 2).tolist()} grip={obs.get('gripper')}", flush=True)
@@ -241,10 +550,15 @@ def main():
     ap.add_argument("--vx", type=float, default=0.4)
     ap.add_argument("--z-off", type=float, default=0.0, help="palm height correction (m)")
     ap.add_argument("--stop-after", default="", help="close: end after the grasp (sub-test D2)")
+    ap.add_argument("--start", default="open", help="first phase: open (push first) | final (at the stand point, drinks)")
+    ap.add_argument("--grasp-only", action="store_true", help="sub-test G1: grasp, lift, put back (no cart)")
+    ap.add_argument("--servo-gain", type=float, default=0.0, help="integral palm correction (use with --sonic-arms sonic)")
     a = ap.parse_args()
+    global SERVO_GAIN
+    SERVO_GAIN = a.servo_gain
 
     def handler(ws):
-        c = Cart(a.level, a.vx, a.z_off, a.stop_after)
+        c = Cart(a.level, a.vx, a.z_off, a.stop_after, start=a.start, grasp_only=a.grasp_only)
         for msg in ws:
             ws.send(msgpack.packb(c.act(msgpack.unpackb(msg, raw=False)), use_bin_type=True))
 
