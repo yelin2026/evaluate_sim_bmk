@@ -35,6 +35,7 @@ import argparse
 import io
 import json
 import re
+import xml.etree.ElementTree as ET
 import math
 import os
 import sys
@@ -63,6 +64,10 @@ ap.add_argument("--backend-wait-s", type=float, default=8 * 3600,
                      "up to this many wall seconds (sim time does not move: the runner waits for the reply); they do not "
                      "count toward --max-errors")
 ap.add_argument("--jpeg-quality", type=int, default=95)
+ap.add_argument("--limit-tol", type=float, default=0.02,
+                help="measured joints at most this far (rad) past a URDF limit are reported at the limit: PhysX lets a "
+                     "joint driven into its limit overshoot slightly (2026-11-26: right elbow 2.0950 vs 2.0944), and "
+                     "Agent2Act then rejects every motion ('local IK start is outside joint bounds')")
 args = ap.parse_args()
 
 sys.path.insert(0, os.environ.get("A2A_SRC", "/workspace/source/agent2act/src"))
@@ -78,6 +83,8 @@ SPEC = RobotSpec(robot_type=args.robot_type, left_joints=ARM["left"], right_join
                  body_limits=[[-2.618, 2.618], [-0.52, 0.52], [-0.52, 0.52]], body_speed_limits=[1.0, 1.0, 1.0])
 FK = UrdfKinematics(SPEC, {"path": args.urdf, "frame": "base_link", "left_link": "left_ee_link",
                            "right_link": "right_ee_link"})
+LIMITS = {j.get("name"): (float(j.find("limit").get("lower")), float(j.find("limit").get("upper")))
+          for j in ET.parse(args.urdf).getroot().iter("joint") if j.find("limit") is not None}
 LOG = open(args.log, "a", encoding="utf-8") if args.log else None
 
 
@@ -102,11 +109,23 @@ def jpeg(img):
     return out.getvalue()
 
 
+CLAMPED = {}
+
+
+def clamp(name, v):
+    lo, hi = LIMITS.get(name, (-math.inf, math.inf))
+    if lo - args.limit_tol <= v < lo or hi < v <= hi + args.limit_tol:
+        CLAMPED[name] = round(v, 4)
+        return min(hi, max(lo, v))
+    return v
+
+
 def to_request(obs, episode_idx):
+    CLAMPED.clear()
     idx = {n: i for i, n in enumerate(obs["joint_names"])}
     q = obs["q"]
-    arms = [float(q[idx[n]]) for n in ARM["left"] + ARM["right"]]
-    waist = [float(q[idx[n]]) for n in WAIST]
+    arms = [clamp(n, float(q[idx[n]])) for n in ARM["left"] + ARM["right"]]
+    waist = [clamp(n, float(q[idx[n]])) for n in WAIST]
     fk = FK.poses(arms, waist)
     end_pose = {"base_link": {f"{s}_arm": {"position": fk[s][:3], "orientation": fk[s][3:]} for s in ("left", "right")}}
     snap = uuid.uuid4().hex
@@ -209,6 +228,8 @@ def handler(ws):
                 rec = {"decision": n_dec, "t": obs.get("t"), "step": obs.get("step"), "wall_s": round(time.time() - t0, 1)}
                 if waited:
                     rec["backend_waited_s"] = round(waited)
+                if CLAMPED:
+                    rec["clamped_to_limit"] = dict(CLAMPED)
                 if resp.get("error") or "result" not in resp:
                     errors += 1
                     rec.update(error=str(resp.get("error"))[:500], error_code=resp.get("error_code"), consecutive=errors)
