@@ -28,6 +28,50 @@ MOD_DEF = {
 }
 MOD_COLOR = {"perception": "#4338ca", "stance": "#a16207", "grasp_plan": "#0f6e64", "control": "#be123c", "whole_body": "#9a3412",
              "planning": "#7c3aed", "efficiency": "#0369a1", "monitoring": "#64748b"}
+# 时间线的标记：图里和图例用同一份定义（形状 + 颜色），保证上下一致；每种事件颜色不同
+MARK = {
+    "decision": ("规划决策", "var(--accent)", "tick"),
+    "reject": ("执行器拒绝", "#d97706", "circle"),
+    "hold": ("物体在手里", "var(--ok)", "bar"),
+    "empty": ("合爪抓空", "var(--bad)", "cross"),
+    "slip": ("滑脱", "var(--bad)", "diamond"),
+    "release": ("主动张开夹爪松手", "#7c3aed", "diamond"),
+    "fall": ("跌倒", "var(--bad)", "fall"),
+    "checkpoint": ("检查点达成", "#2563eb", "triangle"),
+    "door": ("门角度", "#0891b2", "line"),
+}
+
+
+def mark_svg(kind, cx, cy, title=None):
+    """在 (cx, cy) 画一个标记；图例用同一函数画小图标。"""
+    _, c, shape = MARK[kind]
+    t = f"<title>{E(title)}</title>" if title else ""
+    if shape == "tick":
+        return f"<line x1='{cx:.1f}' x2='{cx:.1f}' y1='{cy - 7:.1f}' y2='{cy + 7:.1f}' stroke='{c}' stroke-width='1.6'>{t}</line>"
+    if shape == "circle":
+        return f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='3.5' fill='{c}'>{t}</circle>"
+    if shape == "bar":
+        return f"<rect x='{cx - 7:.1f}' y='{cy - 5:.1f}' width='14' height='10' rx='2' fill='{c}' opacity='.75'>{t}</rect>"
+    if shape == "cross":
+        return f"<path d='M{cx - 4:.1f},{cy - 4:.1f} l8,8 m0,-8 l-8,8' stroke='{c}' stroke-width='1.8'>{t}</path>"
+    if shape == "diamond":
+        return f"<path d='M{cx:.1f},{cy - 6:.1f} l5,6 l-5,6 l-5,-6 z' fill='{c}'>{t}</path>"
+    if shape == "triangle":
+        return f"<path d='M{cx:.1f},{cy - 5:.1f} l5,9 l-10,0 z' fill='{c}'>{t}</path>"
+    if shape == "fall":
+        return (f"<g>{t}<rect x='{cx - 6:.1f}' y='{cy - 6:.1f}' width='12' height='12' rx='2' fill='{c}'/>"
+                f"<path d='M{cx - 3:.1f},{cy - 3:.1f} l6,6 m0,-6 l-6,6' stroke='#fff' stroke-width='1.6'/></g>")
+    if shape == "line":
+        return f"<line x1='{cx - 8:.1f}' x2='{cx + 8:.1f}' y1='{cy:.1f}' y2='{cy:.1f}' stroke='{c}' stroke-width='2'/>"
+    return ""
+
+
+def legend(kinds):
+    return "<div class='lg'>" + "".join(
+        f"<span><svg width='18' height='16' viewBox='0 0 18 16' aria-hidden='true' style='vertical-align:-3px;margin-right:4px'>"
+        f"{mark_svg(k, 9, 8)}</svg>{E(MARK[k][0])}</span>" for k in kinds) + "</div>"
+
+
 EXTRA_CSS = """
 .dcards{display:grid;gap:10px}.dcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0}
 .dcard>summary{cursor:pointer;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;list-style:none}
@@ -94,26 +138,26 @@ def timeline_svg(e, d, stages_order):
     yr = lambda name: top + rows.index(name) * H_row
     for t in d.get("decision_times") or []:
         if t is not None:
-            o.append(f"<line x1='{x(t):.1f}' x2='{x(t):.1f}' y1='{yr('规划决策') + 3}' y2='{yr('规划决策') + 17}' stroke='var(--accent)' stroke-width='1.2'/>")
+            o.append(mark_svg("decision", x(t), yr('规划决策') + 10))
     for t in d.get("reject_times") or []:
         if t is not None:
-            o.append(f"<circle cx='{x(t):.1f}' cy='{yr('执行器拒绝') + 10}' r='3' fill='var(--warn)'/>")
+            o.append(mark_svg("reject", x(t), yr('执行器拒绝') + 10, f"执行器拒绝 {t:.0f} s"))
     for k in objs:
         hk = "h" + k[1:]
         for a, b in _intervals(d["series"], hk):
-            o.append(f"<rect x='{x(a):.1f}' y='{yr(obj_names[k]) + 4}' width='{max(2, x(b) - x(a)):.1f}' height='12' rx='2' fill='var(--ok)' opacity='.75'/>")
+            o.append(f"<rect x='{x(a):.1f}' y='{yr(obj_names[k]) + 4}' width='{max(2, x(b) - x(a)):.1f}' height='12' rx='2' fill='{MARK['hold'][1]}' opacity='.75'/>")
     for c in d.get("empty_closes") or []:
-        o.append(f"<path d='M{x(c['t']) - 4:.1f},{yr('合爪抓空') + 6} l8,8 m0,-8 l-8,8' stroke='var(--bad)' stroke-width='1.6'/>")
+        o.append(mark_svg("empty", x(c['t']), yr('合爪抓空') + 10, f"合爪抓空 {c['t']:.0f} s"))
     for ev in d.get("events") or []:
         if ev["type"] in ("slip", "release"):
-            col = "var(--bad)" if ev["type"] == "slip" else "var(--warn)"
-            o.append(f"<path d='M{x(ev['t']):.1f},{yr('丢失 / 跌倒') + 3} l5,8 l-5,8 l-5,-8 z' fill='{col}'><title>{'滑脱' if ev['type'] == 'slip' else '张开夹爪松手'} {ev['t']:.0f} s</title></path>")
+            o.append(mark_svg(ev["type"], x(ev['t']), yr('丢失 / 跌倒') + 10,
+                              f"{'滑脱' if ev['type'] == 'slip' else '张开夹爪松手'} {ev['t']:.0f} s"))
     if d.get("first_fall_t") is not None:
         ft = d["first_fall_t"]
-        o.append(f"<text x='{x(ft):.1f}' y='{yr('丢失 / 跌倒') + 15}' font-size='13' text-anchor='middle' fill='var(--bad)' font-weight='700'>✕跌倒</text>")
+        o.append(mark_svg("fall", x(ft), yr('丢失 / 跌倒') + 10, f"跌倒 {ft:.0f} s"))
     for name, t in (d.get("stages") or {}).items():
         if t is not None:
-            o.append(f"<circle cx='{x(t):.1f}' cy='{yr('检查点') + 10}' r='4' fill='var(--l-sub)'><title>{E(name)} {t:.0f} s</title></circle>")
+            o.append(mark_svg("checkpoint", x(t), yr('检查点') + 10, f"{name} {t:.0f} s"))
     yb = top + H_row * len(rows)
     if door:
         y0, hh = yb + 8, 78
@@ -122,7 +166,7 @@ def timeline_svg(e, d, stages_order):
         o.append(f"<line x1='{L}' x2='{W - Rm}' y1='{yd(60):.1f}' y2='{yd(60):.1f}' stroke='var(--bad)' stroke-dasharray='4 3'/>"
                  f"<text x='{W - Rm}' y='{yd(60) - 3:.1f}' text-anchor='end' font-size='10.5' fill='var(--bad)'>60° 目标</text>")
         pts = " ".join(f"{x(r['t']):.1f},{yd(r.get('door')):.1f}" for r in d.get("series") or [] if r.get("door") is not None)
-        o.append(f"<polyline points='{pts}' fill='none' stroke='var(--l-cap)' stroke-width='1.8'/>")
+        o.append(f"<polyline points='{pts}' fill='none' stroke='{MARK['door'][1]}' stroke-width='1.8'/>")
         yb = y0 + hh
     for i in range(6):
         t = T * i / 5
@@ -231,9 +275,8 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc):
 
     # 7.4 逐回合溯因卡
     w(f"<h3>7.4 逐回合溯因（{len(fails)} 个没成功的回合）</h3>")
-    w("<div class='lg'><span><i style='background:var(--accent)'></i>规划决策</span><span><i style='background:var(--warn)'></i>执行器拒绝 / 主动松手</span>"
-      "<span><i style='background:var(--ok)'></i>物体在手里</span><span><i style='background:var(--bad)'></i>合爪抓空 ✕ / 滑脱 ◆ / 跌倒</span>"
-      "<span><i style='background:var(--l-sub)'></i>检查点达成</span></div>")
+    w(legend(["decision", "reject", "hold", "empty", "slip", "release", "fall", "checkpoint", "door"]))
+    w("<p class='note'>门角度曲线只在开微波炉的回合出现；鼠标停在标记上能看到时刻。</p>")
     w("<div class='dcards'>")
     for i, e in enumerate(sorted(fails, key=lambda e: (e["spec"], e["layout"]))):
         d = D[e["task"]]
