@@ -12,5 +12,8 @@ python3 "$HERE/gen_pipeline_report.py" "$D" "$OUT/pipeline/index.html"
 mkdir -p "$OUT/five_layer/clips"   # 只拷报告里引用的片段（pick_clips.py 出的 _fail / _success；旧数据是 _last11s），不拷全长视频
 rm -f "$OUT/five_layer/clips/"*.mp4   # 清掉上次留下的片段（选片变了不残留）
 cp -f "$D"/clips/*_fail.mp4 "$D"/clips/*_success.mp4 "$D"/clips/*_last11s.mp4 "$OUT/five_layer/clips/" 2>/dev/null || true
+# 单文件版（视频内嵌）：发给打不开 claude.ai 链接的人
+python3 "$HERE/standalone.py" "$OUT/five_layer/index.html" "$OUT/five_layer_standalone.html"
+python3 "$HERE/standalone.py" "$OUT/pipeline/index.html" "$OUT/pipeline_standalone.html"
 echo "五层测评报告：$OUT/five_layer/index.html（视频在 clips/）"
 echo "仿真链路测试报告：$OUT/pipeline/index.html"
