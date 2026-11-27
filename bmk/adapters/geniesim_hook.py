@@ -608,7 +608,8 @@ class BmkJudgeHook(HookBase):
         self.truth = TruthProvider.from_env(self.contract, bind, self.spec)
         if not schema["keys"]:
             return
-        self.answers = AnswerChannel(path, allowed=set(schema["keys"]))
+        self.answers = AnswerChannel(path, allowed=set(schema["keys"]),
+                                     until_true={k for k, d in schema["keys"].items() if d.get("until_true")})
         Path(path).with_name("answer_schema.json").write_text(
             json.dumps({**schema, "answer_file": path}, ensure_ascii=False, indent=2), encoding="utf-8")
         _log(f"作答通道：{path}，键 {sorted(schema['keys'])}；真值键 {self.truth.keys}")

@@ -120,22 +120,50 @@ def test_composite_claim_key_reaches_judge_through_channel(tmp_path):
         assert "task_done" in answer_schema(load_any_spec(ROOT / sid))["keys"], sid
     assert "task_done" not in answer_schema(load_any_spec(ROOT / "specs/atoms/PER.COUNT.yaml"))["keys"]   # 原子卡不加
 
+    r, ch = _k01_with_claims(tmp_path, {5.0: True})            # 门一直关着，第 5 s 宣布完成
+    assert ch.log and ch.log[0]["status"] == "accepted"
+    assert not r["success"] and r["end_reason"] == "false_claim" and r["claim"] == {"t": 5.0, "correct": False}
+
+
+def _k01_with_claims(tmp_path, claims, door_open_at=None, duration=10.0):
+    """K01 走钩子同款作答通道：claims = {时刻: task_done 的值}；door_open_at 起门 1 s 内开到 85°。"""
+    from bmk.composite import CompositeJudge
+    from bmk.state import GripperState, RobotState
+    spec = load_any_spec(ROOT / "specs/tasks/K01.yaml")
+    schema = answer_schema(spec)
     f = tmp_path / "answers.jsonl"
     f.write_text("")
-    ch = AnswerChannel(f, allowed=set(schema["keys"]))         # 与 geniesim_hook._setup_answers 相同
+    ch = AnswerChannel(f, allowed=set(schema["keys"]),         # 与 geniesim_hook._setup_answers 相同
+                       until_true={k for k, d in schema["keys"].items() if d.get("until_true")})
     contract = AssetContract.load(ROOT / "contracts/kosmo_g1.yaml")
     j = CompositeJudge(spec, {"mw": "Microwave", "geo": {}}, contract)
     mw = ObjState((-3.427, -2.745, 0.98), AABB.around((-3.427, -2.745, 0.98), (0.207, 0.231, 0.134)), (1.0, 0.0, 0.0, 0.0))
-    for i in range(200):                                       # 20 Hz、10 s；门一直关着，第 5 s 宣布完成
-        t = i * 0.05
-        if i == 100:
-            submit(f, "task_done", True)
-        s = WorldState(t=t, objects={"Microwave": mw}, joints={"Microwave.door": 0.0},
+    for i in range(int(duration * 20)):                        # 20 Hz
+        t = round(i * 0.05, 3)
+        if t in claims:
+            submit(f, "task_done", claims[t])
+        door = 0.0 if door_open_at is None else 85.0 * max(0.0, min(1.0, t - door_open_at))
+        s = WorldState(t=t, objects={"Microwave": mw}, joints={"Microwave.door": door},
                        grippers={"left": GripperState(False), "right": GripperState(False)},
                        robot=RobotState(base=(-4.297, -2.845, 0.0)), step=i)
         s.answers = dict(ch.poll(t, i))
         if j.step(s):
             break
-    r = j.result()
-    assert ch.log and ch.log[0]["status"] == "accepted"
-    assert not r["success"] and r["end_reason"] == "false_claim" and r["claim"] == {"t": 5.0, "correct": False}
+    return j.result(), ch
+
+
+def test_claim_false_is_not_a_claim(tmp_path):
+    """task_done 只认 true：提交 false 不触发核对，回合继续；之后把门开够照常判 success（不是靠声明）。"""
+    r, ch = _k01_with_claims(tmp_path, {2.0: False}, door_open_at=3.0)
+    assert r["success"] and r["end_reason"] == "success" and r["claim"] is None
+    assert [(e["value"], e["status"]) for e in ch.log] == [(False, "accepted")]      # 作答记录里留痕
+    assert "false_claim" not in str(r)
+
+
+def test_claim_true_after_false_is_checked(tmp_path):
+    """先交 false、门没开时再交 true：false 不占用这个键，true 照常核对 → false_claim；门开够后交 true → success。"""
+    r, ch = _k01_with_claims(tmp_path, {2.0: False, 4.0: True})
+    assert r["end_reason"] == "false_claim" and r["claim"] == {"t": 4.0, "correct": False}
+    assert [(e["value"], e["status"]) for e in ch.log] == [(False, "accepted"), (True, "accepted")]
+    r, _ = _k01_with_claims(tmp_path, {1.0: "yes", 4.5: True}, door_open_at=3.0)   # 字符串也不算
+    assert r["success"] and r["claim"] == {"t": 4.5, "correct": True}

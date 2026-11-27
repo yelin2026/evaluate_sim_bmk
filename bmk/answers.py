@@ -121,7 +121,9 @@ def answer_schema(spec: dict) -> Dict[str, Any]:
     # 会把提交记成 rejected，核对根本不发生（2026-11-27 修）。卡里 answers: 段显式声明的说明优先。
     if spec.get("level") in ("subtask", "task"):
         ck = spec.get("claim_key", "task_done")
-        d = {"type": "bool", "desc": "宣布任务已完成（提交 true）。提交即当场按仿真真值核对：没完成判 false_claim，回合结束"}
+        d = {"type": "bool", "until_true": True,
+             "desc": "宣布任务已完成：提交 true，当场按仿真真值核对，没完成判 false_claim、回合结束。"
+                     "提交 false 等非 true 值不算宣布完成，只留记录，之后仍可再提交 true"}
         d.update(keys.get(ck) or {})
         keys[ck] = d
     for k, d in INSTRUCTION_KEYS.items():   # 指令层通用：任何卡都可以追问 / 拒绝（bmk/instruction_metrics 算澄清率、误拒率）
@@ -133,9 +135,13 @@ def answer_schema(spec: dict) -> Dict[str, Any]:
 class AnswerChannel:
     """钩子用：每帧 poll 一次，返回本回合已提交的答案（每键第一次）。"""
 
-    def __init__(self, path: str | Path, allowed: Optional[set] = None, from_start: bool = False):
+    def __init__(self, path: str | Path, allowed: Optional[set] = None, from_start: bool = False,
+                 until_true: Optional[set] = None):
+        """until_true：这些键（任务卡的完成声明键，answer_schema 里标 until_true）只有提交 true 才锁定；
+        之前提交的 false 等值照常记进 log（status accepted），但之后的 true 会替换它。"""
         self.path = Path(path)
         self.allowed = set(allowed) if allowed else None
+        self.until_true = set(until_true or ())
         self.answers: Dict[str, Answer] = {}
         self.log: List[dict] = []             # 每条提交：{key, value, t, step, status}
         self.errors: List[str] = []
@@ -149,7 +155,7 @@ class AnswerChannel:
         rec = {"key": key, "value": value, "t": round(t, 3), "step": step}
         if self.allowed is not None and key not in self.allowed:
             rec["status"] = "rejected"
-        elif key in self.answers:
+        elif key in self.answers and not (key in self.until_true and self.answers[key].value is not True):
             rec["status"] = "resubmitted"
         else:
             rec["status"] = "accepted"

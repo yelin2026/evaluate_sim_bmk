@@ -26,7 +26,8 @@ violations 完全一样（初始化、回合采样直接复用），另有：
   goal: 表达式           子目标 / 任务目标谓词，在本卡参数命名空间求值；可用 step_ok / step_done / step_lost
   t_max / t_hold         goal 的时限与保持（J2 / J3）
   order: sequential | any   子任务缺省 sequential（前一个必需检查点达成后，后一个才开始算），任务缺省 any
-  claim_key: task_done   被测系统用这个答案键宣布完成：当场按仿真真值核对，不以自报为准
+  claim_key: task_done   被测系统用这个答案键宣布完成（只认 true）：当场按仿真真值核对，不以自报为准；
+                         提交 false 等非 true 值不算宣布完成，只在作答记录里留痕
   keep_grace_s: 1.0      持续检查的宽限：松手后接着就开始下一步（放进去、落稳）不算丢失
 
 判定：
@@ -443,7 +444,7 @@ class CompositeJudge:
 
         # 宣布完成：当场按仿真真值核对
         a = s.answers.get(self.claim_key)
-        if a is not None and self.claim is None:
+        if a is not None and a.value is True and self.claim is None:      # 只认 true（2026-11-27）
             ok = raw and self._requirements_met(now=True)
             self.claim = {"t": a.t, "correct": ok}
             return self._finish(ok, "success" if ok else "false_claim")
