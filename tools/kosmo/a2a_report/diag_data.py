@@ -125,7 +125,7 @@ def _door_deg(st, mw):
     return None if v is None else abs(v)
 
 
-def state_series(raw, kid, bindings, dt=0.5):
+def state_series(raw, kid, bindings, dt=1.0):
     """按 dt 秒取样的时间序列（报告画图、写证据用）+ 逐帧扫出的事件。"""
     objs = {"K01": [], "K02": [bindings.get("orange") or bindings.get("thermos")],
             "K03": [bindings.get("d1"), bindings.get("d2"), bindings.get("d3")]}.get(kid, [])
@@ -307,6 +307,9 @@ def episode_diag(segs, raw, row, bindings):
            "moving_s": S["moving_s"], "carry_move_s": S["carry_move_s"], "dist_m": S["dist_m"], "carry_dist_m": S["carry_dist_m"],
            "series": S["series"], "losses": losses, "recoveries": on.get("recoveries"),
            "decision_times": [d["t"] for d in issued], "reject_times": [d["t"] for d in rej]}
+    if S["first_fall_t"] is not None:
+        pb = dec_before(S["first_fall_t"], 1)
+        out["last_instruction_before_fall"] = pb[0]["instruction"] if pb else None
     out.update(attribute(kid, row, out, S, issued, rej, dec_before, dec_after, end_t, bindings))
     return out
 

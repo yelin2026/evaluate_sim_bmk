@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS, generator_note  # noqa: E402
+import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
@@ -149,7 +150,7 @@ from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
 w(f'<title>{E(DUT)} 五层测评</title><meta name="claude:viewport-fit-sides" content="cover">')
 w('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">')
-w(f"<style>{CSS}</style><div class='wrap'>")
+w(f"<style>{CSS}{diag_report.EXTRA_CSS}</style><div class='wrap'>")
 w("<div class='eyebrow'>商超具身 BMK · kosmo 家电店 · 五层测评报告</div>")
 w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：kosmo 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
@@ -281,12 +282,9 @@ w("</section>")
 
 # 07 Diagnosis
 w(head("diagnosis"))
-w("<h3>没成功回合的归因分布（按首个没达成的检查点；未完成的回合按被停时做到的位置）</h3><div class='tbl'><table><thead><tr><th>归因</th><th>回合</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
-for a, n in attr.most_common():
-    w(f"<tr><td>{E(a)}</td><td class='num'>{n}</td><td class='num'>{n - attr_unf[a]} / {attr_unf[a]}</td><td>{bar(n / nfail if nfail else 0, color='var(--l-dia)')}<span class='note'>{pct(n / nfail if nfail else None)}</span></td></tr>")
-w(f"</tbody></table></div><p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
+w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail))
+w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
-w("<div class='na-box'>能力上限增益（打开感知 / 抓取等真值开关后救回的回合比例）与能力边界（成功率跌到 50% 的难度位置）本轮未测：需要额外的真值开关回合和难度扫描回合。</div>")
 w("<div class='callout concl'><b>本次结论</b><ol>" + "".join(
     f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
     for c in META.get("conclusions", [])) + "</ol></div></section>")
@@ -312,11 +310,16 @@ w(f"<p>墙钟里模型推理（{E(DUT)} 规划）占 <b>{pct(share)}</b>：共 {
 w("<h3>任务用时：与时限对比（只统计成功回合）</h3>")
 succ = [e for e in VALID if e["success"]]
 if succ:
-    w("<div class='tbl'><table><thead><tr><th>回合</th><th>用时（仿真 s）</th><th>时限</th></tr></thead><tbody>")
+    # 时限按控制步计（判定卡 clock = control_steps，30 Hz）；推理期间物理暂停、执行时实测控制频率低于 30 Hz，
+    # 仿真秒会比“控制步 ÷ 30”长，不能拿仿真秒和时限比（11-27 前的版本写成了 607 s 对 300 s）
+    w("<div class='tbl'><table><thead><tr><th>回合</th><th>用掉的控制步 / 时限</th><th>折合时限内用时</th><th>仿真时钟</th></tr></thead><tbody>")
     for e in succ:
         lim = int(META.get("t_max", {}).get(e["spec"]) or 0)
-        w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='num'>{e['sim_s']:.1f}</td><td class='num'>{lim} s</td></tr>")
-    w("</tbody></table></div>")
+        su, tm, hz = e.get("steps_used"), e.get("t_max_steps"), e.get("control_hz") or 30
+        used = f"{su} / {tm}（{100 * su / tm:.0f}%）" if su and tm else "—"
+        w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='num'>{used}</td><td class='num'>{(su / hz if su else 0):.1f} s / {lim} s</td>"
+          f"<td class='num'>{e['sim_s']:.1f} s</td></tr>")
+    w("</tbody></table></div><p class='note'>时限按控制步计（30 Hz）。仿真时钟更长，因为每次规划时物理暂停、执行时实测控制频率低于 30 Hz。</p>")
 else:
     w("<div class='na-box'>本轮没有成功回合，任务用时对比无数据。遥操作人类基线本轮也没有。</div>")
 w("</section>")

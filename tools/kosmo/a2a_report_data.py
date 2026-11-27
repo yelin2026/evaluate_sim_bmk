@@ -19,6 +19,8 @@ from bmk.kosmo_metrics import score_episode   # noqa: E402
 from bmk.contract import AssetContract        # noqa: E402
 from bmk.state import state_from_dict         # noqa: E402
 from bmk import scoring, capability           # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent / "a2a_report"))
+from diag_data import episode_diag            # noqa: E402  Diagnosis 层逐回合溯因（阶段、责任模块、证据）
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 RUNS = [Path(p) for p in sys.argv[2:]]
@@ -209,7 +211,7 @@ for task, plist in sorted(parts.items()):
     m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
     if m is None:
         continue
-    merged, segs = [], []
+    merged, segs, seg_dirs = [], [], []
     for st0, run, ep in plist:
         hooks = sorted((ep / "hook").glob("*/states.jsonl"))
         if not hooks:
@@ -225,9 +227,11 @@ for task, plist in sorted(parts.items()):
                 if "step" in d and d["step"] is not None:
                     d["step"] = d["step"] + step_off
             segs.append({"run": run.name, "restore_at_s": t_r})
+            seg_dirs.append((ep, step_off))
         else:
             merged = []
             segs = [{"run": run.name, "restore_at_s": None}]
+            seg_dirs = [(ep, 0)]
         merged += raw
     run, ep = plist[-1][1], plist[-1][2]
     if True:
@@ -297,6 +301,10 @@ for task, plist in sorted(parts.items()):
             "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
             "planner": planner_actual(ep, planner_of(run)),
         }
+        try:     # 溯因要用整段原始状态（物体位姿、夹爪接触、底盘速度、门角度）和决策记录
+            row["diag"] = episode_diag(seg_dirs, merged, row, m["bindings"])
+        except Exception as ex:
+            row["diag"] = {"error": repr(ex)}
         rows.append(row)
         if judge:
             records.append({**judge, "id": kid, "level": "task"})
@@ -332,12 +340,14 @@ summary["by_layout"] = {k: {r["layout"]: {"success": r["success"], "progress": r
 sub = {}
 for k, rs in by_task.items():
     keys = list((rs[0].get("subtasks") or {}).keys())
-    rates, prev_n = [], len(rs)
+    # 条件成功率 = 前一个检查点和这个都达成的回合 ÷ 前一个达成的回合（K03 三瓶不限顺序，只按个数比会超过 100%）
+    rates, prev = [], None
     for key in keys:
-        n = sum(1 for r in rs if (r.get("subtasks") or {}).get(key) is not None)
-        rates.append({"checkpoint": key, "achieved": n, "n": len(rs), "rate": n / len(rs),
-                      "chain_cond": (n / prev_n) if prev_n else None})
-        prev_n = n
+        got = {i for i, r in enumerate(rs) if (r.get("subtasks") or {}).get(key) is not None}
+        base = set(range(len(rs))) if prev is None else prev
+        rates.append({"checkpoint": key, "achieved": len(got), "n": len(rs), "rate": len(got) / len(rs),
+                      "chain_cond": (len(got & base) / len(base)) if base else None, "chain_base": len(base)})
+        prev = got
     sub[k] = rates
 summary["subtask_layer"] = sub
 # Capability 层
