@@ -106,3 +106,36 @@ def test_per_count_judged_from_answers():
     assert over["success"] is False and "overcount" in over["failure_tags"]
     none = _judge_count(None)
     assert none["success"] is False and "no_answer" in none["failure_tags"]
+
+
+def test_composite_claim_key_reaches_judge_through_channel(tmp_path):
+    """任务卡 / 子任务卡的完成声明键（缺省 task_done）在作答说明里，钩子的作答通道收下它，判定器当场核对：
+    微波炉门没开就宣布完成 → false_claim。以前通道只认判据里的答案键，task_done 被记成 rejected。"""
+    from bmk.composite import CompositeJudge
+    from bmk.state import GripperState, RobotState
+    spec = load_any_spec(ROOT / "specs/tasks/K01.yaml")
+    schema = answer_schema(spec)
+    assert schema["keys"]["task_done"]["type"] == "bool"
+    for sid in ("specs/tasks/K02.yaml", "specs/tasks/K03.yaml", "specs/subtasks/ST07.yaml"):
+        assert "task_done" in answer_schema(load_any_spec(ROOT / sid))["keys"], sid
+    assert "task_done" not in answer_schema(load_any_spec(ROOT / "specs/atoms/PER.COUNT.yaml"))["keys"]   # 原子卡不加
+
+    f = tmp_path / "answers.jsonl"
+    f.write_text("")
+    ch = AnswerChannel(f, allowed=set(schema["keys"]))         # 与 geniesim_hook._setup_answers 相同
+    contract = AssetContract.load(ROOT / "contracts/kosmo_g1.yaml")
+    j = CompositeJudge(spec, {"mw": "Microwave", "geo": {}}, contract)
+    mw = ObjState((-3.427, -2.745, 0.98), AABB.around((-3.427, -2.745, 0.98), (0.207, 0.231, 0.134)), (1.0, 0.0, 0.0, 0.0))
+    for i in range(200):                                       # 20 Hz、10 s；门一直关着，第 5 s 宣布完成
+        t = i * 0.05
+        if i == 100:
+            submit(f, "task_done", True)
+        s = WorldState(t=t, objects={"Microwave": mw}, joints={"Microwave.door": 0.0},
+                       grippers={"left": GripperState(False), "right": GripperState(False)},
+                       robot=RobotState(base=(-4.297, -2.845, 0.0)), step=i)
+        s.answers = dict(ch.poll(t, i))
+        if j.step(s):
+            break
+    r = j.result()
+    assert ch.log and ch.log[0]["status"] == "accepted"
+    assert not r["success"] and r["end_reason"] == "false_claim" and r["claim"] == {"t": 5.0, "correct": False}

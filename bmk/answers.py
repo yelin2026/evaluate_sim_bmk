@@ -116,6 +116,14 @@ def answer_schema(spec: dict) -> Dict[str, Any]:
         if "fields" in d and "type" not in d:
             d["type"] = "list[object]"
         keys[k] = d
+    # 子任务卡 / 任务卡（CompositeJudge）的完成声明键（claim_key，缺省 task_done）：判定器收到就当场按仿真真值核对，
+    # 不对以 false_claim 结束。它不出现在判据里，以前 answer_keys 收不到，钩子的作答通道（allowed = 这里的键）
+    # 会把提交记成 rejected，核对根本不发生（2026-11-27 修）。卡里 answers: 段显式声明的说明优先。
+    if spec.get("level") in ("subtask", "task"):
+        ck = spec.get("claim_key", "task_done")
+        d = {"type": "bool", "desc": "宣布任务已完成（提交 true）。提交即当场按仿真真值核对：没完成判 false_claim，回合结束"}
+        d.update(keys.get(ck) or {})
+        keys[ck] = d
     for k, d in INSTRUCTION_KEYS.items():   # 指令层通用：任何卡都可以追问 / 拒绝（bmk/instruction_metrics 算澄清率、误拒率）
         keys.setdefault(k, dict(d))
     return {"atom": spec.get("id"), "keys": keys,
