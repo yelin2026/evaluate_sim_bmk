@@ -209,6 +209,7 @@ class SonicWBC:
         self.dec = ort.InferenceSession(f"{model_dir}/model_decoder.onnx", opts, providers=prov)
         self.plan = ort.InferenceSession(f"{model_dir}/planner_sonic.onnx", opts, providers=prov)
         self.plan_inputs = {i.name for i in self.plan.get_inputs()}
+        self.posture = (IDLE, -1.0)          # set_posture()
         self.encoder_fill = encoder_fill      # "cpp": zero the blocks mode 0 does not use; "rax": also fill
         self.walk_mode = walk_mode            # motion_anchor_orientation and the wrist block like RAX does
         self.n_plans, self.plan_s = 0, 0.0
@@ -219,7 +220,8 @@ class SonicWBC:
         feed = dict(context_mujoco_qpos=context[None].astype(np.float32),
                     target_vel=np.array([speed], np.float32), mode=np.array([mode], np.int64),
                     movement_direction=np.array([move_dir], np.float32),
-                    facing_direction=np.array([facing], np.float32), height=np.array([-1.0], np.float32),
+                    facing_direction=np.array([facing], np.float32),
+                    height=np.array([self.posture[1] if mode == self.posture[0] else -1.0], np.float32),
                     random_seed=np.array([1234], np.int64), has_specific_target=np.zeros((1, 1), np.int64),
                     specific_target_positions=np.zeros((1, 4, 3), np.float32),
                     specific_target_headings=np.zeros((1, 4), np.float32),
@@ -261,7 +263,7 @@ class SonicWBC:
         fa = self.facing_angle
         facing = (math.cos(fa), math.sin(fa), 0.0)
         if v < 0.05:
-            return (IDLE, -1.0, (0.0, 0.0, 0.0), facing)
+            return (self.posture[0], -1.0, (0.0, 0.0, 0.0), facing)
         d = math.atan2(vy, vx) + fa
         speed = min(max(v, 0.2), 0.8) if self.walk_mode in (SLOW_WALK, OBJECT_CARRYING) else -1.0
         return (self.walk_mode, speed, (math.cos(d), math.sin(d), 0.0), facing)
@@ -282,6 +284,12 @@ class SonicWBC:
         gen = self._run_planner(self._context(fgen), *st)
         self._blend_in(gen, fgen)
         self.last_state = st
+
+    def set_posture(self, mode=IDLE, height=-1.0):
+        """Standing posture (planner V2 static mode: 0 idle, 4 squat, 5 / 6 kneel ...) and its planner height
+        (-1 = the planner's default). Used while the base command is zero; forces a replan."""
+        self.posture = (int(mode), float(height))
+        self.last_state = None
 
     # ------------------------------------------------------------ episode
     def reset(self, base_quat, q29):
