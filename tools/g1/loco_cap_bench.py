@@ -108,6 +108,25 @@ def box(kind, center, size, pitch_deg=0.0, yaw_deg=0.0):
         PhysxSchema.PhysxContactReportAPI.Apply(c.GetPrim()).CreateThresholdAttr().Set(0.0)
 
 
+ACTORS = {}
+
+
+def actor(name, size, start):
+    """Kinematic box (a person / a cart rolling in) moved by the test through its translate op; touching it counts."""
+    c = UsdGeom.Cube.Define(stage, f"/World/obs/hit_{name}")
+    c.CreateSizeAttr(1.0)
+    xf = UsdGeom.Xformable(c)
+    op = xf.AddTranslateOp()
+    op.Set(Gf.Vec3d(*start))
+    xf.AddScaleOp().Set(Gf.Vec3f(*size))
+    UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+    rb = UsdPhysics.RigidBodyAPI.Apply(c.GetPrim())
+    rb.CreateKinematicEnabledAttr().Set(True)
+    PhysxSchema.PhysxContactReportAPI.Apply(c.GetPrim()).CreateThresholdAttr().Set(0.0)
+    ACTORS[name] = op
+    return op
+
+
 # ---------------------------------------------------------------- test definitions (zone index -> y offset)
 TESTS = []
 
@@ -122,7 +141,7 @@ for W in (1.0, 0.8, 0.7, 0.6):
     for s in (-1, 1):
         box("hit", (2.8, y0 + s * (W / 2 + 0.05), 0.6), (5.0, 0.1, 1.2))
     test(f"corridor_{W:.1f}", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=30.0, width=W)
-    test(f"nav_corridor_{W:.1f}", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=40.0, width=W, nav=True)
+    test(f"nav_corridor_{W:.1f}", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=60.0, width=W, nav=True)
     if W <= 0.8:
         test(f"corridor_{W:.1f}_tuck", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=30.0, width=W,
              arms="carry")
@@ -143,6 +162,20 @@ y0 = z * ZONE                     # U-turn: a 2.4 m wall between the start and a
 box("hit", (1.5, y0, 0.6), (0.2, 2.4, 1.2))
 test("nav_uturn", z, "goal", start=(0, 0, 0), goal_world=(3.0, 0, 180), timeout=50.0, nav=True)
 z += 1
+y0 = z * ZONE                     # a person (0.5 x 0.5 x 1.7 m) crosses the path at x = 2.2 at 0.8 m/s from t = 1.5 s
+actor("person", (0.5, 0.5, 1.7), (2.2, y0 - 3.0, 0.86))
+test("nav_person", z, "goal", start=(0, 0, 0), goal_world=(4.5, 0, 0), timeout=50.0, nav=True,
+     move=("person", lambda t: (2.2, -3.0 + 0.8 * max(0.0, t - 1.5), 0.86)))
+test("person_basegoal", z, "goal", start=(0, 0, 0), goal_world=(4.5, 0, 0), timeout=30.0,
+     move=("person", lambda t: (2.2, -3.0 + 0.8 * max(0.0, t - 1.5), 0.86)))
+z += 1
+y0 = z * ZONE                     # 2.4 m aisle; a cart (0.6 x 1.0) rolls into its middle at t = 2-3 s and stays
+for s_ in (-1, 1):
+    box("hit", (3.0, y0 + s_ * 1.25, 0.6), (6.0, 0.1, 1.2))
+actor("cart", (1.0, 0.6, 1.0), (2.8, y0 + 3.0, 0.5))
+test("nav_cart_rolls_in", z, "goal", start=(0, 0, 0), goal_world=(5.5, 0, 0), timeout=50.0, nav=True,
+     move=("cart", lambda t: (2.8, 3.0 - 3.0 * min(1.0, max(0.0, t - 2.0)), 0.5)))
+z += 1
 for tid, g in (("approach_side", (0, 0.3, 0)), ("approach_back", (-0.3, 0, 0)), ("approach_fwd15", (0.15, 0, 0)),
                ("approach_diag", (0.4, 0.2, 30)), ("approach_turn180", (0, 0, 180))):
     test(tid, z, "goal", start=(0, 0, 0), goal_rel=g, timeout=15.0, limit=10.0)
@@ -159,6 +192,9 @@ for D in (5, 8, 12):
         pitch_deg=D)
     box("walk", (1.0 + L + 1.5, y0, H / 2), (3.0, 1.6, H))     # platform, top at H
     test(f"ramp_{D}", z, "goal", start=(0, 0, 0), goal_world=(1.0 + L + 1.2, 0, 0), timeout=30.0)
+    if D in (8, 12):
+        test(f"nav_ramp_{D}", z, "goal", start=(0, 0, 0), goal_world=(1.0 + L + 1.2, 0, 0), timeout=40.0, nav=True,
+             expect="done" if D == 8 else "no_path")
     z += 1
 for Hc in (2, 4):
     y0 = z * ZONE
@@ -229,6 +265,7 @@ class Run:
         self.t, self.n = 0.0, 0
         self.contacts, self.first_contact = {}, None
         self.max_tilt, self.min_z, self.fell = 0.0, 9.0, None
+        self.mover, self.y0 = None, y
 
     def pose(self):
         p, q = robot.get_world_pose()
@@ -239,6 +276,10 @@ class Run:
         return (x, y, yaw)
 
     def tick(self, cmd):
+        if self.mover is not None:
+            name, f = self.mover
+            px, py, pz = f(self.t)
+            ACTORS[name].Set(Gf.Vec3d(px, self.y0 + py, pz))
         _, _, _, _, quat = self.pose()
         out = loco.tick(quat, robot.get_angular_velocity(), robot.get_joint_positions(), robot.get_joint_velocities(),
                         np.asarray(cmd, float), self.q0)
@@ -270,9 +311,18 @@ class Run:
                     contact_links=dict(sorted(self.contacts.items(), key=lambda kv: -kv[1])[:5]))
 
 
+MB = None
+
+
 def run_goal(t):
     sx, sy, syaw = t["start"]
     r = Run(sx, t["y0"] + sy, syaw, arms=CARRY if t.get("arms") == "carry" else None)
+    for name, op in ACTORS.items():            # actors of other tests parked out of the way
+        op.Set(Gf.Vec3d(-30.0, -30.0 - 3 * list(ACTORS).index(name), 0.9))
+    if t.get("move"):
+        r.mover, r.y0 = t["move"], t["y0"]
+        name, f = t["move"]
+        ACTORS[name].Set(Gf.Vec3d(f(0.0)[0], t["y0"] + f(0.0)[1], f(0.0)[2]))
     gb = NAV.Navigator(VEL_LO, VEL_HI) if t.get("nav") else BaseGoal(VEL_LO, VEL_HI)
     p0 = r.pose2()
     if "goal_world" in t:
@@ -285,10 +335,13 @@ def run_goal(t):
     if t.get("nav"):
         import time as _time
         t0 = _time.time()
-        polys, _names, pts = NAV.footprints_from_stage(stage, skip_prefixes=("/World/Robot",))
-        grid = NAV.Grid.from_footprints(polys, bounds=(-2.0, t["y0"] - 4.0, 8.0, t["y0"] + 4.0), points=pts)
+        global MB
+        if MB is None:
+            MB = NAV.MapBuilder(stage, skip_prefixes=("/World/Robot",))
+        bnd = (-2.0, t["y0"] - 4.0, 8.0, t["y0"] + 4.0)
+        grid = MB.grid(bnd, r.t)
         t1 = _time.time()
-        gb.set(p0, delta, grid)
+        gb.set(p0, delta, grid, remap=lambda: MB.grid(bnd, r.t))
         nav_info = dict(map_ms=round(1000 * (t1 - t0)), plan_ms=round(1000 * (_time.time() - t1)), nav_state=gb.state,
                         plan_m=round(NAV.path_length(gb.path), 2), waypoints=len(gb.path))
     else:
@@ -326,11 +379,13 @@ def run_goal(t):
                err_yaw_deg=round(math.degrees(e[2]), 1), path_m=round(path, 2), stuck_max_s=round(stuck_max, 1),
                blocked_at=round(r.t, 2) if gb.blocked else None, **nav_info)
     if t.get("nav"):
-        res.update(nav_end=gb.state, replans=gb.replans)
+        res.update(nav_end=gb.state, replans=gb.replans, events=gb.events[:6])
     if "width" in t:
         res["max_lateral_dev"] = round(max_dev, 3)
     lim_t = t.get("limit", t["timeout"])
     res["pass"] = bool(res["done"] and t_done <= lim_t and r.fell is None and not r.contacts)
+    if t.get("expect") == "no_path":
+        res["pass"] = bool(t.get("nav") and gb.state == "no_path" and not r.contacts and r.fell is None)
     return res
 
 

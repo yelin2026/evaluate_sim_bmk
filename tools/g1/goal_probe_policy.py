@@ -70,15 +70,20 @@ class Probe:
                 return {"done": True}
             g = self.goals[self.i]
             self.t_sent, self.t_done = t, None
+            kind = "nav_goal" if self.nav else "base_goal"
+            world = self.world
+            if isinstance(g, dict):  # mixed list: {"nav": [x, y, yaw_deg]} (world) or {"base": [dx, dy, dyaw_deg]} (relative)
+                kind, world = ("nav_goal", True) if "nav" in g else ("base_goal", False)
+                g = g.get("nav") or g.get("base")
             d = [g[0], g[1], math.radians(g[2])]
-            if self.world:          # goal given in the world frame: convert to the pelvis frame now
+            if world:          # goal given in the world frame: convert to the pelvis frame now
                 bp = obs["base_pose"]
                 qw, qx, qy, qz = bp[3:7]
                 yaw = math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
                 dx, dy = g[0] - bp[0], g[1] - bp[1]
                 d = [math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy,
                      (math.radians(g[2]) - yaw + math.pi) % (2 * math.pi) - math.pi]
-            return {("nav_goal" if self.nav else "base_goal"): d}
+            return {kind: d}
         return {}
 
 

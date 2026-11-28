@@ -1,0 +1,69 @@
+#usda 1.0
+(
+    customLayerData = {
+        string layout_json = "{\"name\": \"L0\", \"note\": \"便利店巡店：理货台 -> 面包货架 -> 饮料货架 -> 收银台 -> 日用品货架；左过道停一辆推车（挡住最短路线，必须绕行中间过道）\"}"
+    }
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @/geniesim_assets/background/open_world_daily_store_revision_v1/store/scene_full.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    def PhysicsScene "physicsScene"
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    def Scope "Task" (
+        customData = {
+            dictionary task = {
+                string instruction_en = "Store patrol: walk from the restock counter to the bakery shelf, the drinks shelf, the checkout and the daily goods shelf, without touching shelves or obstacles."
+                string instruction_zh = "巡店：从理货台出发，依次走到面包零食货架、饮料货架、收银台、日用品货架，途中不碰货架和障碍物"
+                string layout = "L0"
+                string layout_note = "G1 移动与避障 BMK（单 layout 快速验证）"
+                string robot_xy = "(-1.55, -1.85)"
+                double robot_yaw_deg = 90
+                string success = "all four stand points reached (nav goal_done, <= 0.15 m), robot never fell, no contact with shelves / obstacles (NAV_CONTACTS)"
+                string waypoints = "[[-0.97, 2.7, 90], [0.55, 2.7, 90], [2.6, -1.3, -134], [-1.75, -0.7, 0]]"
+            }
+        }
+    )
+    {
+    }
+
+    def Xform "Robot"
+    {
+        matrix4d xformOp:transform:pose = ( (0, 1, 0, 0), (-1, 0, 0, 0), (0, 0, 1, 0), (-1.55, -1.85, 0.8, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform:pose"]
+    }
+
+    def Scope "NavBmk"
+    {
+        def Cube "Ground" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1
+            float3 xformOp:scale = (20, 20, 0.1)
+            double3 xformOp:translate = (0, 0, -0.05)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            token visibility = "invisible"
+        }
+
+        def Cube "ParkedCart" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double size = 1
+            color3f[] primvars:displayColor = [(0.75, 0.1, 0.1)]
+            float3 xformOp:scale = (0.55, 0.9, 1.0)
+            double3 xformOp:translate = (-1.65, 1.0, 0.5)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+}

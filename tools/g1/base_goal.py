@@ -19,6 +19,9 @@ import math
 import numpy as np
 
 POS_TOL, YAW_TOL = 0.06, math.radians(6)
+FLIP_TOL, MAX_FLIPS = math.radians(18), 2   # align: the heading error changed sign this often within FLIP_TOL ->
+                                         # accept it (SONIC overshoots in-place turns; the 0.4 rad/s minimum then
+                                         # swung a robot at a counter +-15 deg for good: K01 nav test B, 11-28)
 HOLD_BAND = 2.5              # once reached, the goal counts as done until the pose drifts past HOLD_BAND x the tolerance
 W_ALIGN_MIN = 0.4            # rad/s: SONIC barely turns for smaller in-place commands (run goal1: stuck at 6-8 deg)
 V_NEAR_MIN = 0.12            # m/s, smallest forward / backward command near the goal
@@ -68,8 +71,10 @@ class BaseGoal:
         self.mode = "walk"            # walk | spot (turn on the spot towards the goal) | align | hold
         self.err = [0.0, 0.0, 0.0]
         self.settle_t, self.coarse, self.hold_pos = 0.0, False, HOLD_BAND * POS_TOL
+        self.flips, self.last_sign = 0, 0
         self.far = False              # goal set more than NEAR away: the SETTLE rule applies (long walks only)
         self.blocked, self.t, self.prog = False, 0.0, []
+        self.check_stuck = getattr(self, "check_stuck", True)
 
     def start(self, pose):
         if self.anchor is None:
@@ -82,14 +87,16 @@ class BaseGoal:
         self.active, self.done, self.mode = True, False, "walk"
         self.settle_t, self.coarse = 0.0, False
         self.far = math.hypot(d[0], d[1]) > NEAR
+        self.flips, self.last_sign = 0, 0
         self.blocked, self.t, self.prog = False, 0.0, []
 
     def cancel(self):
         self.active = False
 
     def _stuck(self, d):
-        """True after STUCK_S of walking towards a goal > SETTLE_TOL away without getting STUCK_DIST closer."""
-        if self.mode != "walk" or d <= SETTLE_TOL or float(np.abs(self.cmd[:2]).max()) < 0.08:
+        """True after STUCK_S of walking towards a goal > SETTLE_TOL away without getting STUCK_DIST closer.
+        check_stuck = False: the owner watches progress itself (nav.Navigator's final approach)."""
+        if not self.check_stuck or self.mode != "walk" or d <= SETTLE_TOL or float(np.abs(self.cmd[:2]).max()) < 0.08:
             self.prog = []
             return False
         self.prog.append((self.t, d))
@@ -108,7 +115,7 @@ class BaseGoal:
         d = math.hypot(ex, ey)
         bearing = math.atan2(ey, ex)
         want = np.zeros(3)
-        if self.mode == "hold" and (d > self.hold_pos or abs(eyaw) > HOLD_BAND * YAW_TOL):
+        if self.mode == "hold" and (d > self.hold_pos or (abs(eyaw) > HOLD_BAND * YAW_TOL and self.flips < MAX_FLIPS)):
             self.mode, self.done, self.settle_t, self.coarse = "walk", False, 0.0, False
         self.t += dt
         if self._stuck(d):
@@ -142,7 +149,11 @@ class BaseGoal:
         if self.mode == "align":
             if d > (1.5 * SETTLE_TOL if self.coarse else 2 * POS_TOL):
                 self.mode, self.settle_t, self.coarse = "walk", 0.0, False
-            elif abs(eyaw) > YAW_TOL:
+            elif abs(eyaw) > YAW_TOL and self.flips < MAX_FLIPS:
+                sg = 1 if eyaw > 0 else -1
+                if self.last_sign and sg != self.last_sign and abs(eyaw) < FLIP_TOL:
+                    self.flips += 1
+                self.last_sign = sg
                 want = np.array([0.0, 0.0, math.copysign(max(W_ALIGN_MIN, min(W_SPOT, 1.5 * abs(eyaw))), eyaw)])
             else:
                 self.mode, self.done = "hold", True

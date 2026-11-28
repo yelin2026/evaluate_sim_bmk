@@ -245,6 +245,31 @@ if SIM_SETTINGS is not None:
 sim.initialize_physics()
 sim.play()
 robot = SingleArticulation(ROBOT_ROOT)
+# NAV_CONTACTS=1: every contact between a robot link and anything else above ENV_CONTACT_Z (feet on the floor do not
+# count): shelves, walls, obstacles. Summary in result.json runner.env_contacts (nav / obstacle benchmarks).
+ENV_CONTACTS, ENV_CONTACT_Z = {}, 0.08
+if os.environ.get("NAV_CONTACTS") == "1":
+    from omni.physx import get_physx_simulation_interface as _gpsi
+    from pxr import PhysicsSchemaTools as _PST
+
+    def _on_env_contacts(headers, data):
+        for h in headers:
+            a, b = str(_PST.intToSdfPath(h.actor0)), str(_PST.intToSdfPath(h.actor1))
+            ra, rb = a.startswith(ROBOT_ROOT), b.startswith(ROBOT_ROOT)
+            if ra == rb:
+                continue
+            zs = [float(data[k].position[2]) for k in range(h.contact_data_offset,
+                                                            h.contact_data_offset + h.num_contact_data)]
+            if not zs or max(zs) < ENV_CONTACT_Z:
+                continue
+            other, link = (b, a) if ra else (a, b)
+            rec = ENV_CONTACTS.setdefault(other, {"n": 0, "first_t": round(sim_time, 2), "z_max": 0.0, "links": []})
+            rec["n"] += 1
+            rec["z_max"] = round(max(rec["z_max"], max(zs)), 3)
+            ln = link.split("/")[-1]
+            if ln not in rec["links"] and len(rec["links"]) < 6:
+                rec["links"].append(ln)
+    _ENV_SUB = _gpsi().subscribe_contact_report_events(_on_env_contacts)
 robot.initialize()
 names = list(robot.dof_names)
 idx = {n: i for i, n in enumerate(names)}
@@ -659,7 +684,7 @@ def observe(step, frames):
             obs["goal_blocked"] = bool(GOAL.blocked) if GOAL.goal is not None else None
             if GOAL is NAVG and GOAL.goal is not None:
                 obs["nav"] = {"state": GOAL.state, "path_m": round(nav_mod.path_length(GOAL.path), 3),
-                              "replans": GOAL.replans}
+                              "replans": GOAL.replans, "events": GOAL.events[-3:]}
             if GOAL.goal is not None:
                 from tools.g1.base_goal import rel
                 obs["goal_err"] = [round(v, 4) for v in rel(pose2, GOAL.goal)]
@@ -721,6 +746,10 @@ if FLOATING:
     GOAL.start(base_pose2d())
     BGOAL = GOAL             # base_goal: straight closed loop; nav_goal: tools/g1/nav.py Navigator (path around obstacles)
     from tools.g1 import nav as nav_mod
+    NAV_MB = [None]          # nav.MapBuilder of this episode (built on the first nav_goal)
+    # debug: NAV_DUMP_T="2,40" -> at those sim times build the map around the robot, save NAV_DUMP_DIR/map_<t>.png and
+    # log every moving body's map position against its physics and USD position
+    NAV_DUMP_T = sorted(float(v) for v in os.environ.get("NAV_DUMP_T", "").split(",") if v.strip())
     NAVG = nav_mod.Navigator([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")], [BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
@@ -749,14 +778,16 @@ try:
                     t_map = time.time()
                     pose_now = base_pose2d()
                     gx, gy, _ = nav_mod.compose(pose_now, list(np.asarray(act["nav_goal"], dtype=float).reshape(-1, 3)[-1]))
-                    polys, _names, pts = nav_mod.footprints_from_stage(stage, skip_prefixes=(ROBOT_ROOT,))
+                    if NAV_MB[0] is None:      # colliders listed and the static layer sampled once per episode
+                        NAV_MB[0] = nav_mod.MapBuilder(stage, skip_prefixes=(ROBOT_ROOT,))
                     span = nav_mod.NAV_MARGIN
-                    grid = nav_mod.Grid.from_footprints(polys, points=pts, bounds=(
-                        min(pose_now[0], gx) - span, min(pose_now[1], gy) - span,
-                        max(pose_now[0], gx) + span, max(pose_now[1], gy) + span))
+                    nav_bounds = (min(pose_now[0], gx) - span, min(pose_now[1], gy) - span,
+                                  max(pose_now[0], gx) + span, max(pose_now[1], gy) + span)
+                    grid = NAV_MB[0].grid(nav_bounds, sim_time)
                     GOAL.cancel()
                     GOAL = NAVG
-                    GOAL.set(pose_now, act["nav_goal"], grid)
+                    GOAL.set(pose_now, act["nav_goal"], grid,
+                             remap=lambda b=nav_bounds: NAV_MB[0].grid(b, sim_time))
                     log(f"nav_goal {np.round(np.asarray(act['nav_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
                         f"from {np.round(pose_now, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}: {GOAL.state}, "
                         f"path {nav_mod.path_length(GOAL.path):.2f} m / {len(GOAL.path)} waypoints, start clearance "
@@ -801,6 +832,20 @@ try:
             bv_rows = [ctrl["base_vel"]]
         for row, bvel in zip(rows, bv_rows):
             target = row
+            if FLOATING and NAV_DUMP_T and sim_time >= NAV_DUMP_T[0]:
+                td = NAV_DUMP_T.pop(0)
+                if NAV_MB[0] is None:
+                    NAV_MB[0] = nav_mod.MapBuilder(stage, skip_prefixes=(ROBOT_ROOT,))
+                pz = base_pose2d()
+                gd = NAV_MB[0].grid((pz[0] - 5, pz[1] - 5, pz[0] + 5, pz[1] + 5), sim_time)
+                marks = [(pz[0], pz[1], (0, 160, 0))]
+                for b, kind, c, ph, us in nav_mod.body_report(NAV_MB[0]):
+                    log(f"[navmap] t={sim_time:.2f} {b} ({kind}): map centre {np.round(c, 3).tolist()}, physics "
+                        f"{None if ph is None else np.round(ph, 3).tolist()}, usd {np.round(us, 3).tolist()}")
+                    marks.append((c[0], c[1], (220, 0, 0)))
+                d = Path(os.environ.get("NAV_DUMP_DIR", "/tmp"))
+                d.mkdir(parents=True, exist_ok=True)
+                nav_mod.grid_png(gd, str(d / f"map_{td:g}.png"), marks)
             if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
                 if GOAL.blocked:
@@ -853,13 +898,16 @@ finally:
                      "loco": (args.sonic_models + "/planner_sonic.onnx" if SONIC else args.loco) if FLOATING else None,
                      "loco_ctrl": args.loco_ctrl if FLOATING else None,
                      "foot_material_prims": FOOT_PRIMS if FLOATING else None,
-                     "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report}
+                     "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report,
+                     "env_contacts": ENV_CONTACTS if os.environ.get("NAV_CONTACTS") == "1" else None}
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     if video_dir:
         (video_dir / "frames.json").write_text(json.dumps({"t": frame_log, "fps": args.video_fps}), encoding="utf-8")
     r = res.get("result") or {}
     log(f"done: {end_reason}, {step} control steps, sim {sim_time:.2f} s; judge success={r.get('success')} "
         f"end_reason={r.get('end_reason')} tags={r.get('failure_tags')}; errors={res.get('errors', [])[:3]}")
+    if os.environ.get("NAV_CONTACTS") == "1":
+        log(f"env contacts (robot vs anything above {ENV_CONTACT_Z} m): " + (json.dumps(ENV_CONTACTS)[:600] or "none"))
     log(f"RESULT_DIR {hook.out_dir}")
     if client is not None:
         client.close()
