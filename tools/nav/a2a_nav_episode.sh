@@ -3,10 +3,14 @@
 # 由 tools/nav/ws_a2a_episode.sh（工作站 docker）和 tools/nav/p110_a2a_nav.sh（P110 ctr）调用。
 #   a2a_nav_episode.sh <任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 配置文件> <端口> <输出目录> [墙钟截止 epoch]
 # env：CODE（仓库）、GF（夹爪 maxForce，缺省 4）、SETTLE（BMK_SETTLE_TIMEOUT）、NAV_TUCK、NAV_PARAMS、NAV_MAP、NAV_PLACES、
+#      EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（1 缺省：导航期间仿真不取图不等落稳；0 关）、
 #      NAV_OFF=1（对照组：不加导航技能，原样 serve_llm.py）
 # 输出：hook/、video/、geniesim/、agent2act.jsonl、agent2act.trace/、nav_log.jsonl、server.log、sim.log、sim_rc
 set -uo pipefail
 TASK=$1; SPEC=$2; BIND_FILE=$3; CFGF=$4; PORT=$5; W=$6; DEADLINE=${7:-$(( $(date +%s) + 3600 ))}
+# 每回合墙钟上限 EP_WALL 秒（缺省 2700 = 45 分钟）：卡住的回合（模型反复同一个动作、导航一直无路）不拖满整批的截止时间
+EPD=$(( $(date +%s) + ${EP_WALL:-2700} ))
+[ "$EPD" -lt "$DEADLINE" ] && DEADLINE=$EPD
 mkdir -p "$W"
 date +%s > "$W/start_epoch"
 cd /workspace/source/agent2act
@@ -15,8 +19,10 @@ SERVE=$CODE/tools/nav/a2a_nav_serve.py
 [ "${NAV_OFF:-0}" = 1 ] && SERVE=scripts/serve_llm.py
 export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/kosmo_teahouse} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/kosmo_teahouse.json}
 export BMK_TARGET_FILE=$W/targets.json NAV_LOG=$W/nav_log.jsonl NAV_TUCK=${NAV_TUCK:-1}
+# 导航加速（缺省开）：导航进行中仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）
+if [ "${NAV_FAST:-1}" = 1 ]; then export NAV_FAST_FILE=$W/nav_active BMK_NAV_FAST_FILE=$W/nav_active; rm -f "$W/nav_active"; fi
 # kosmo：水吧台和岛台之间的过道只比底盘宽 5 cm；Agent2Act 回合每段都要等底盘停稳、走一遍完整请求，小段拉长到 1.2 s 减少往返
-export NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 1.2}'}
+export NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
 PYTHONPATH=src nohup /usr/bin/python3.12 "$SERVE" --config "$CFGF" --port "$PORT" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 A=$!

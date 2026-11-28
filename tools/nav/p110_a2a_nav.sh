@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 在 Mac / 工作站上跑：P110 上并行跑 Agent2Act + 导航技能的移动版 G2 kosmo 回合（每回合一个 ctr 容器、一张卡）。
 #   bash tools/nav/p110_a2a_nav.sh <Agent2Act 配置名> <清单 JSON> <任务正则> [墙钟上限秒，缺省 5400]
-#   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "2 3 6 7"）、NAV_OFF=1（对照：不加导航技能）、GF、SETTLE、NAV_TUCK、NAV_PARAMS
+#   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "2 3 6 7"）、SLOTS（每卡同时几个回合，缺省 1）、NAV_OFF=1（对照：不加导航技能）、
+#        GF、SETTLE、NAV_TUCK、NAV_PARAMS、EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（缺省 1）、
+#        BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL（底盘运控外挂优化，见 bmk/adapters/geniesim_chassis_tune.py）
 # 例：bash tools/nav/p110_a2a_nav.sh g2crsb90d_nav_check.json configs/kosmo_g2m/move_orange.json 'move_orange_l1$'
 #     bash tools/nav/p110_a2a_nav.sh g2crsb90d_gemini4argon.json configs/kosmo_g2m/move_orange.json 'move_orange_l[0-4]$'
 # 做的事：工作站仓库 → P110 runs/<RUN>/code；工作站 genie_sim 的 source/agent2act 本地改动（底盘控制补丁）→ P110 genie_sim；
@@ -39,15 +41,16 @@ ENVS=()
 while IFS= read -r e; do ENVS+=(--env "\$e"); done < <(/usr/bin/python3.11 -c "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
 run_one() {   # \$1 任务 \$2 判定卡
   while true; do
-    for g in $GPUS; do
-      exec {fd}>"\$SIM/locks/nav_gpu\${g}.lock"
+    for k in \$(seq 0 $(( ${SLOTS:-1} - 1 ))); do for g in $GPUS; do
+      exec {fd}>"\$SIM/locks/nav_gpu\${g}\$( [ \$k -gt 0 ] && echo _\$k ).lock"
       if flock -n \$fd; then
-        local port=\$((18600 + 10 * g + 5))
+        local port=\$((18600 + 10 * g + 5 + 2 * k))
         echo "[a2anav] \$1 → GPU \$g 端口 \$port \$(date +%T)"
         chown 1234:1234 \$SIM/out/\$RUN/\$1.bind.json
         ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \\
-          "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$g --env NVIDIA_DRIVER_CAPABILITIES=all --env ROS_DOMAIN_ID=\$((60 + g)) \\
-          --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' \\
+          "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$g --env NVIDIA_DRIVER_CAPABILITIES=all \\
+          --env ROS_DOMAIN_ID=\$((60 + g + 10 * k)) --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' --env EP_WALL=${EP_WALL:-2700} --env NAV_FAST=${NAV_FAST:-1} \\
+          --env BMK_CHASSIS_TUNE='${BMK_CHASSIS_TUNE:-}' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' \\
           --mount "type=bind,src=\$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \\
           --mount "type=bind,src=\$SIM/genie_sim,dst=/workspace,options=rbind:rw" \\
           --mount "type=bind,src=\$SIM/runs/\$RUN/code,dst=/code,options=rbind:ro" \\
@@ -63,7 +66,7 @@ run_one() {   # \$1 任务 \$2 判定卡
         return
       fi
       exec {fd}>&-
-    done
+    done; done
     sleep 10
   done
 }
