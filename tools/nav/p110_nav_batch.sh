@@ -8,12 +8,13 @@
 # 输出 P110 /mnt/data/yelin/sim/out/<RUN>/<用例>/（同 run_case.py），汇总 summary.json，拷回工作站 out/nav/<RUN>/（不含视频）。
 set -euo pipefail
 WS=${WS_HOST:-yelin@100.124.45.126}; P=${P110_HOST:-P110}
+PW=${P110_FROM_WS:-root@47.85.126.110}   # 工作站直连 P110（工作站自己的钥匙）：大块数据不经 Mac 中转（经 Mac 时常超时）
 RUN=${RUN:-nav_$(date +%Y%m%d_%H%M%S)}
 GPUS=${GPUS:-"2 3 6 7"}; PAR=${PAR:-4}
 SIM=/mnt/data/yelin/sim
 REPO=/home/yelin/codes/maxinsights_sim_self
-ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
-  | ssh "$P" "mkdir -p $SIM/runs/$RUN/code && tar -C $SIM/runs/$RUN/code -xf - && mkdir -p $SIM/out/$RUN && chown 1234:1234 $SIM/out/$RUN"
+ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . \
+  | ssh -o ConnectTimeout=10 $PW 'mkdir -p $SIM/runs/$RUN/code && tar -C $SIM/runs/$RUN/code -xf - && mkdir -p $SIM/out/$RUN && chown 1234:1234 $SIM/out/$RUN'"
 IDS=("$@")
 if [ ${#IDS[@]} -eq 0 ]; then
   IDS=($(ssh "$P" "/usr/bin/python3.11 -c \"import json;[print(c['id']) for c in json.load(open('$SIM/runs/$RUN/code/${CASES:-configs/nav/store_cases.json}'))['cases']]\""))   # Mac 的 bash 3 没有 mapfile

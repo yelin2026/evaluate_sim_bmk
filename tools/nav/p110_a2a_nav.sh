@@ -10,14 +10,15 @@
 set -euo pipefail
 CFG=${1:?Agent2Act 配置名}; MAN=${2:?清单}; FILTER=${3:?任务正则}; WALL=${4:-5400}
 WS=${WS_HOST:-yelin@100.124.45.126}; P=${P110_HOST:-P110}
+PW=${P110_FROM_WS:-root@47.85.126.110}   # 工作站直连 P110（工作站自己的钥匙）：大块数据不经 Mac 中转（经 Mac 时常超时）
 RUN=${RUN:-a2anav_$(date +%Y%m%d_%H%M%S)}
 GPUS=${GPUS:-"2 3 6 7"}
 SIM=/mnt/data/yelin/sim
 REPO=/home/yelin/codes/maxinsights_sim_self
-ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
-  | ssh "$P" "mkdir -p $SIM/runs/$RUN/code && tar -C $SIM/runs/$RUN/code -xf - && mkdir -p $SIM/out/$RUN && chown 1234:1234 $SIM/out/$RUN"
-ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source/agent2act | grep -v __pycache__ | tar -cf - -T -" \
-  | ssh "$P" "tar -C $SIM/genie_sim -xf - && chown -R 1234:1234 $SIM/genie_sim/source/agent2act"
+ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . \
+  | ssh -o ConnectTimeout=10 $PW 'mkdir -p $SIM/runs/$RUN/code && tar -C $SIM/runs/$RUN/code -xf - && mkdir -p $SIM/out/$RUN && chown 1234:1234 $SIM/out/$RUN'"
+ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source/agent2act | grep -v __pycache__ | tar -cf - -T - \
+  | ssh -o ConnectTimeout=10 $PW 'tar -C $SIM/genie_sim -xf - && chown -R 1234:1234 $SIM/genie_sim/source/agent2act'"
 ssh "$P" "/usr/bin/python3.11 - $SIM/runs/$RUN/code '$MAN' '$FILTER' $SIM/out/$RUN" <<'PY'
 import json, re, sys
 code, man, flt, out = sys.argv[1:]

@@ -15,7 +15,8 @@ SERVE=$CODE/tools/nav/a2a_nav_serve.py
 [ "${NAV_OFF:-0}" = 1 ] && SERVE=scripts/serve_llm.py
 export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/kosmo_teahouse} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/kosmo_teahouse.json}
 export BMK_TARGET_FILE=$W/targets.json NAV_LOG=$W/nav_log.jsonl NAV_TUCK=${NAV_TUCK:-1}
-export NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true}'}     # kosmo：水吧台和岛台之间的过道只比底盘宽 5 cm
+# kosmo：水吧台和岛台之间的过道只比底盘宽 5 cm；Agent2Act 回合每段都要等底盘停稳、走一遍完整请求，小段拉长到 1.2 s 减少往返
+export NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 1.2}'}
 PYTHONPATH=src nohup /usr/bin/python3.12 "$SERVE" --config "$CFGF" --port "$PORT" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 A=$!
