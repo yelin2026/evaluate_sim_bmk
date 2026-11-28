@@ -57,7 +57,16 @@ R_SWING = 0.45                # m: an in-place turn closer than this to furnitur
                               # spot, first shift along the heading (forward / back, what SONIC can do) to the point with
                               # the most clearance; arriving, come in straight along the final heading (APPROACH)
 SHIFT_MAX, SHIFT_S = 0.3, 4.0
+R_STAND, STAND_MOVE_MAX = 0.36, 0.25  # a stand point closer than R_STAND to furniture is moved forward along its heading
+                                       # to the nearest point with R_SWING clearance, at most STAND_MOVE_MAX (store
+                                       # BMK: the bakery stand point sat 0.30 m from the island behind it, the aisle
+                                       # centre 0.25 m further forward has 0.55 m; turning there hit the island)
 APPROACH = 0.45               # m: the path ends with a straight approach of this length along the final heading
+HANDOVER_DIST = 0.0           # m straight-line to the goal: BaseGoal takes over whatever the path says (0 = off:
+                              # at 0.5 m BaseGoal stepped sideways / back into a shelf, tilt 36 deg: store BMK v6)
+PIN_S, PIN_DIST = 3.0, 0.02   # final approach: translating for PIN_S without moving PIN_DIST -> blocked (stop instead
+                              # of pushing into furniture)
+APPROACH_DETOUR = 0.3         # m: ... unless that makes the path longer than this compared with going straight there
 NAV_MARGIN = 6.0              # m around start and goal covered by the runner's map
 ACC, WACC = 0.5, 1.0
 
@@ -267,6 +276,7 @@ class Navigator:
         self.lo, self.hi = np.asarray(lim_lo, float), np.asarray(lim_hi, float)
         self.final = BaseGoal(lim_lo, lim_hi)
         self.final.check_stuck = False   # the last FINAL_HANDOVER m are slow small steps, not a blocked path
+        self.final.final_check = True    # settle + re-check the heading before done (stepped alignment)
         self.anchor, self.goal, self.active, self.done, self.blocked = None, None, False, False, False
         self.cmd = np.zeros(3)
         self.mode, self.err = "idle", [0.0, 0.0, 0.0]
@@ -290,6 +300,24 @@ class Navigator:
         self.anchor = tuple(pose)
         self.goal = compose(self.anchor, d)
         self.grid, self.remap, self.replans, self.events = grid, remap, 0, []
+        if grid is not None and grid.clearance(*self.goal[:2]) < R_STAND:
+            gx, gy, gyaw = self.goal
+            c0 = grid.clearance(gx, gy)
+            best = None
+            # forward only (towards what the robot will face): furniture right in front of a stand point is meant
+            # to be reached (K01 counter stand points); only a crowded back / side is moved away from
+            for b in np.arange(0.01, STAND_MOVE_MAX + 1e-9, 0.01):
+                c = grid.clearance(gx + b * math.cos(gyaw), gy + b * math.sin(gyaw))
+                if c >= R_SWING:
+                    best = (c, float(b))
+                    break
+                if c > c0 + 0.02 and (best is None or c > best[0] + 0.02):
+                    best = (c, float(b))
+            if best is not None:
+                c, b = best
+                self.goal = (gx + b * math.cos(gyaw), gy + b * math.sin(gyaw), gyaw)
+                self.events.append(f"stand point {c0:.2f} m from furniture: moved {b:+.2f} m along its heading "
+                                   f"(now {c:.2f} m)")
         self.active, self.done, self.blocked = True, False, False
         self.cmd = np.zeros(3)
         self.t_map = self.t_wait = 0.0
@@ -302,14 +330,21 @@ class Navigator:
             gx, gy, gyaw = self.goal
             P = (gx - APPROACH * math.cos(gyaw), gy - APPROACH * math.sin(gyaw))
             far = math.hypot(pose[0] - gx, pose[1] - gy) > APPROACH + 0.2
-            if far and self.grid.clearance(*P) >= R_BLOCK and \
+            # the approach start P is where the robot turns to the final heading: it needs R_SWING (store BMK: P at
+            # the island corner -> the turn put the right hand and knee into the shelf)
+            if far and self.grid.clearance(*P) >= R_SWING and \
                     min(self.grid.clearance(P[0] + u * (gx - P[0]), P[1] + u * (gy - P[1]))
                         for u in np.linspace(0, 1, 10)) >= R_TOUCH:
                 q = self.grid.plan(pose[:2], P)
                 if q is not None:
                     p = q + [(gx, gy)]
+            direct = self.grid.plan(pose[:2], self.goal[:2])
+            # the straight approach only when P is on the way: coming in from the side it walked past the goal and
+            # turned around in a gap between two shelves to reach P (store BMK leg 1: hand and knee on the shelf)
+            if p is not None and direct is not None and path_length(p) > path_length(direct) + APPROACH_DETOUR:
+                p = None
             if p is None:
-                p = self.grid.plan(pose[:2], self.goal[:2])
+                p = direct
         if p is None:
             if first or self.remap is None:
                 self.state, self.path, self.active, self.blocked = "no_path", [], False, True
@@ -329,7 +364,7 @@ class Navigator:
                 self.events.append(f"close to furniture: shift {d:+.2f} m before turning")
 
     def _handover(self, pose):
-        self.state = "final"
+        self.state, self.pin = "final", []
         self.final.set(pose, rel(pose, self.goal))
         self.final.cmd = self.cmd.copy()
 
@@ -447,6 +482,18 @@ class Navigator:
                     self._plan(pose)
         if self.state == "final":
             c = self.final.step(pose, dt)
+            self.t += dt
+            if float(np.abs(c[:2]).max()) > 0.08:
+                self.pin.append((self.t, pose[0], pose[1]))
+                while self.pin and self.pin[0][0] < self.t - PIN_S - 1e-9:
+                    self.pin.pop(0)
+                if self.t - self.pin[0][0] >= PIN_S - 0.05 and max(
+                        math.hypot(x - self.pin[0][1], y - self.pin[0][2]) for _, x, y in self.pin) < PIN_DIST:
+                    self.events.append("final approach pinned (not moving): stop")
+                    self.state, self.active, self.blocked = "blocked", False, True
+                    return self._stop()
+            else:
+                self.pin = []
             self.cmd, self.mode = c, "final:" + self.final.mode
             self.done = self.final.done
             if self.final.blocked:
@@ -460,7 +507,10 @@ class Navigator:
             return self._stop()
         self.t += dt
         rem = self.remaining(pose)
-        if rem <= FINAL_HANDOVER:
+        # also hand over when the goal itself is close: a robot that overshot the path end turned ~120 deg on the spot
+        # between two shelves to face the look-ahead point behind it (store BMK leg 1: hand and knee on the shelf);
+        # BaseGoal steps back / sideways there instead of turning
+        if rem <= FINAL_HANDOVER or math.hypot(pose[0] - self.goal[0], pose[1] - self.goal[1]) < HANDOVER_DIST:
             self._handover(pose)
             return self.step(pose, 0.0)
         # blocked / lost: no progress along the path for STUCK_S while walking -> replan from here (MAX_REPLANS)
@@ -634,13 +684,35 @@ class MapBuilder:
                 per_body.setdefault(str(body.GetPath()), []).append(S[:, :2])
         return np.concatenate(out) if out else np.zeros((0, 4))
 
+    def _static_window(self, bounds):
+        """static cells of the requested window, cut out of one scene-wide grid built on the first call (the store
+        BMK spent 5-8 s per nav_goal re-binning ~12 M static samples for every new window)"""
+        if not hasattr(self, "_G"):
+            S = self.static
+            if len(S):
+                lo = np.floor(S[:, :2].min(0) / RES) * RES - 1.0
+                hi = S[:, :2].max(0) + 1.0
+            else:
+                lo, hi = np.array([-1.0, -1.0]), np.array([1.0, 1.0])
+            gx0, gy0, gnx, gny = _frame((lo[0], lo[1], hi[0], hi[1]))
+            self._G = (gx0, gy0, gnx, gny) + cells_from_samples(S, gx0, gy0, gnx, gny)
+        gx0, gy0, gnx, gny, gsteep, gtop = self._G
+        i0 = int(round((bounds[0] - gx0) / RES))          # window snapped to the scene grid's lattice
+        j0 = int(round((bounds[1] - gy0) / RES))
+        x0, y0 = gx0 + i0 * RES, gy0 + j0 * RES
+        nx = int(math.ceil((bounds[2] - x0) / RES)) + 1
+        ny = int(math.ceil((bounds[3] - y0) / RES)) + 1
+        steepz, top = np.full((nx, ny), -np.inf), np.zeros((nx, ny))
+        a0, a1 = max(i0, 0), min(i0 + nx, gnx)
+        b0, b1 = max(j0, 0), min(j0 + ny, gny)
+        if a1 > a0 and b1 > b0:
+            steepz[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = gsteep[a0:a1, b0:b1]
+            top[a0 - i0:a1 - i0, b0 - j0:b1 - j0] = gtop[a0:a1, b0:b1]
+        return x0, y0, nx, ny, steepz, top
+
     def grid(self, bounds, t=None):
         """t: simulation time (s) for the movers' speed (None: no movers)"""
-        bkey = tuple(round(b, 2) for b in bounds)
-        x0, y0, nx, ny = _frame(bounds)
-        if bkey not in self._static_cells:
-            self._static_cells[bkey] = cells_from_samples(self.static, x0, y0, nx, ny)
-        steepz, top = (a.copy() for a in self._static_cells[bkey])
+        x0, y0, nx, ny, steepz, top = self._static_window(bounds)
         per_body = {}
         dyn = self._sample(self.moving, moving=True, per_body=per_body)
         if len(dyn):

@@ -54,13 +54,14 @@ class Probe:
             print(f"t={t:6.2f} goal#{self.i} done={obs.get('goal_done')} err={obs.get('goal_err')} odom={obs.get('odom')} "
                   f"base_vel={[round(v, 2) for v in obs['base_vel']]} tilt={obs.get('tilt_deg')} risk={obs.get('fall_risk')}",
                   flush=True)
-        if self.i >= 0 and self.t_done is None and (obs.get("goal_done") or obs.get("goal_blocked")
-                                                    or t - self.t_sent > self.timeout):
+        squat = isinstance(self.goals[self.i], dict) and "squat" in self.goals[self.i] if self.i >= 0 else False
+        if self.i >= 0 and self.t_done is None and ((squat and t - self.t_sent >= 4.0) or (not squat and (
+                obs.get("goal_done") or obs.get("goal_blocked"))) or t - self.t_sent > self.timeout):
             self.t_done = t
         if self.i < 0 or (self.t_done is not None and t - self.t_done >= self.hold_s):
             if self.i >= 0:
                 e = obs.get("goal_err") or [0, 0, 0]
-                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} blocked={obs.get('goal_blocked')} nav={obs.get('nav')} "
+                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} blocked={obs.get('goal_blocked')} nav={obs.get('nav')} base_height={obs.get('base_height')} "
                   f"pose={[round(v, 3) for v in obs['base_pose'][:2]]} in {self.t_done - self.t_sent:.1f} s "
                       f"err=({e[0]:+.3f}, {e[1]:+.3f}, {math.degrees(e[2]):+.1f} deg) odom={obs.get('odom')} "
                       f"max fall_risk={self.risk:.2f} max tilt={self.tilt:.1f}", flush=True)
@@ -70,6 +71,8 @@ class Probe:
                 return {"done": True}
             g = self.goals[self.i]
             self.t_sent, self.t_done = t, None
+            if isinstance(g, dict) and "squat" in g:   # {"squat": pelvis z} -> base_height (null / >= 0.7 stands)
+                return {"base_height": g["squat"]}
             kind = "nav_goal" if self.nav else "base_goal"
             world = self.world
             if isinstance(g, dict):  # mixed list: {"nav": [x, y, yaw_deg]} (world) or {"base": [dx, dy, dyaw_deg]} (relative)

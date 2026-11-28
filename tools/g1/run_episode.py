@@ -263,6 +263,8 @@ if os.environ.get("NAV_CONTACTS") == "1":
             if not zs or max(zs) < ENV_CONTACT_Z:
                 continue
             other, link = (b, a) if ra else (a, b)
+            if "ankle" in link or "foot" in link:      # feet: stepping (the Kosmo shell mesh is floor + counters)
+                continue
             rec = ENV_CONTACTS.setdefault(other, {"n": 0, "first_t": round(sim_time, 2), "z_max": 0.0, "links": []})
             rec["n"] += 1
             rec["z_max"] = round(max(rec["z_max"], max(zs)), 3)
@@ -612,6 +614,57 @@ def waist_guard(target, bvel):
     return t, bvel
 
 
+# Squat (action "base_height", SONIC): pelvis target height -> planner squat height. Bench (loco_cap_bench squat_*,
+# 2026-11-27): planner height 0.6 / 0.5 / 0.4 / default -> pelvis 0.640 / 0.567 / 0.519 / 0.496 m, stand 0.787 m,
+# back up in ~1 s. A walking command while squatting first stands the robot up (base waits until STAND_Z_OK).
+SQUAT_Z_MIN, SQUAT_Z_MAX, STAND_Z_OK = 0.50, 0.70, 0.74
+SQUAT_TABLE = [(0.519, 0.4), (0.567, 0.5), (0.640, 0.6)]          # pelvis z -> planner height
+POSTURE = {"z": None, "rising": False}
+
+
+def squat_planner_height(z):
+    if z <= SQUAT_TABLE[0][0]:
+        return -1.0                       # the planner's default squat (pelvis ~0.50 m)
+    for (z0, h0), (z1, h1) in zip(SQUAT_TABLE, SQUAT_TABLE[1:]):
+        if z <= z1:
+            return h0 + (h1 - h0) * (z - z0) / (z1 - z0)
+    (z0, h0), (z1, h1) = SQUAT_TABLE[-2], SQUAT_TABLE[-1]
+    return min(0.66, h1 + (h1 - h0) * (z - z1) / (z1 - z0))
+
+
+def set_base_height(z):
+    if z is None or float(z) >= SQUAT_Z_MAX:
+        if POSTURE["z"] is not None:
+            loco.wbc.set_posture(sonic_mod.IDLE, -1.0)
+            log("base_height: stand up")
+        POSTURE.update(z=None)
+        return
+    z = float(np.clip(float(z), SQUAT_Z_MIN, SQUAT_Z_MAX))
+    h = squat_planner_height(z)
+    loco.wbc.set_posture(4, h)            # planner V2 mode 4 = squat
+    POSTURE.update(z=z, rising=False)
+    log(f"base_height {z:.3f} m: squat (planner height {h:.3f})")
+
+
+def posture_guard(bvel):
+    """walking while squatting: stand up first, the base waits until the pelvis is back above STAND_Z_OK"""
+    if POSTURE["z"] is None and not POSTURE["rising"]:
+        return bvel
+    moving = float(np.abs(bvel).max()) > 0.01 or (GOAL is not None and GOAL.active and not GOAL.done)
+    if not moving:
+        return bvel
+    if POSTURE["z"] is not None:
+        loco.wbc.set_posture(sonic_mod.IDLE, -1.0)
+        POSTURE.update(z=None, rising=True)
+        log("base moves while squatting: stand up first")
+    if float(robot.get_world_pose()[0][2]) < STAND_Z_OK:
+        if GOAL is not None:
+            GOAL.cmd[:] = 0.0
+        return np.zeros(3)
+    POSTURE["rising"] = False
+    return bvel
+
+
 def base_pose2d():
     p, q = robot.get_world_pose()
     w, x, y, z = (float(v) for v in q)
@@ -691,6 +744,8 @@ def observe(step, frames):
         if SONIC:
             obs["waist_limited"] = WAIST_STATE["limited"]          # waist target changed by the waist guard
             obs["base_waiting_waist"] = WAIST_STATE["base_waiting"]
+            obs["base_height"] = round(float(p[2]), 3)            # pelvis height (m)
+            obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"]}
     try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
         from tools.g1.arm_ik import T_to_pose7
         qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
@@ -773,6 +828,8 @@ try:
                 fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
                 if not FLOATING:
                     fields.pop("base_vel")          # base-fix: ignored
+            if SONIC and "base_height" in act:
+                set_base_height(act["base_height"])
             if FLOATING and GOAL is not None:
                 if act.get("nav_goal") is not None and len(act["nav_goal"]):
                     t_map = time.time()
@@ -853,6 +910,7 @@ try:
                         f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
+                bvel = posture_guard(bvel)
                 ctrl["target"], ctrl["base_vel"] = target, bvel
             elif FLOATING:           # legs / waist stay with the walking policy
                 target[loco.i_leg] = ctrl["target"][loco.i_leg]

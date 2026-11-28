@@ -19,9 +19,17 @@ import math
 import numpy as np
 
 POS_TOL, YAW_TOL = 0.06, math.radians(6)
-FLIP_TOL, MAX_FLIPS = math.radians(18), 2   # align: the heading error changed sign this often within FLIP_TOL ->
-                                         # accept it (SONIC overshoots in-place turns; the 0.4 rad/s minimum then
-                                         # swung a robot at a counter +-15 deg for good: K01 nav test B, 11-28)
+FLIP_TOL = math.radians(18)              # align: the heading error changed sign within FLIP_TOL -> SONIC overshoots
+                                         # (its 0.4 rad/s minimum swung a robot at a counter +-15 deg for good: K01 nav
+                                         # test B) -> "stepped" alignment: turn until the error is below an adaptive
+                                         # lead, stand still STEP_SETTLE s, look again; the lead grows after an
+                                         # overshoot and shrinks after an undershoot (SONIC snaps its facing to the
+                                         # measured heading once wz is 0, so short pulses do not work)
+STEP_SETTLE, STEP_MAX, LEAD0 = 0.8, 5, math.radians(4)
+# final_check (per instance, default off): settle and re-check the heading before "done" (see align). On for
+# nav.Navigator's final approach; off for plain base_goal (it changed every alignment of the K03 reference solution
+# and broke it: run capfix k03_quick, 11-28)
+MAX_FLIPS = 99                           # hold: no re-engage on heading after a stepped alignment (see hold rule)
 HOLD_BAND = 2.5              # once reached, the goal counts as done until the pose drifts past HOLD_BAND x the tolerance
 W_ALIGN_MIN = 0.4            # rad/s: SONIC barely turns for smaller in-place commands (run goal1: stuck at 6-8 deg)
 V_NEAR_MIN = 0.12            # m/s, smallest forward / backward command near the goal
@@ -72,9 +80,11 @@ class BaseGoal:
         self.err = [0.0, 0.0, 0.0]
         self.settle_t, self.coarse, self.hold_pos = 0.0, False, HOLD_BAND * POS_TOL
         self.flips, self.last_sign = 0, 0
+        self.stepped, self.lead, self.n_steps, self.checked = None, LEAD0, 0, False
         self.far = False              # goal set more than NEAR away: the SETTLE rule applies (long walks only)
         self.blocked, self.t, self.prog = False, 0.0, []
         self.check_stuck = getattr(self, "check_stuck", True)
+        self.final_check = getattr(self, "final_check", False)
 
     def start(self, pose):
         if self.anchor is None:
@@ -88,6 +98,7 @@ class BaseGoal:
         self.settle_t, self.coarse = 0.0, False
         self.far = math.hypot(d[0], d[1]) > NEAR
         self.flips, self.last_sign = 0, 0
+        self.stepped, self.lead, self.n_steps, self.checked = None, LEAD0, 0, False
         self.blocked, self.t, self.prog = False, 0.0, []
 
     def cancel(self):
@@ -105,6 +116,31 @@ class BaseGoal:
         t0, d0 = self.prog[0]
         return self.t - t0 >= STUCK_S - 0.05 and d0 - d < STUCK_DIST
 
+    def _stepped(self, pose, eyaw, dt):
+        """one control step of the stepped alignment; returns the command, or None when finished"""
+        P = self.stepped
+        P["t"] += dt
+        if P["phase"] == "settle":
+            if P["t"] < STEP_SETTLE:
+                return np.zeros(3)
+            sg = 1 if eyaw > 0 else -1
+            if "e0" in P:                           # adapt the lead from the last step's result
+                if sg != P["sign"]:                 # overshot by |eyaw|
+                    self.lead = min(math.radians(25), self.lead + 0.8 * abs(eyaw))
+                else:                               # stopped short
+                    self.lead = max(0.0, self.lead - 0.5 * abs(eyaw))
+            if abs(eyaw) <= YAW_TOL or self.n_steps >= STEP_MAX:
+                self.stepped = None
+                return None
+            P.update(phase="turn", t=0.0, sign=sg, e0=abs(eyaw))
+            self.n_steps += 1
+        if P["phase"] == "turn":
+            if abs(eyaw) <= self.lead or (1 if eyaw > 0 else -1) != P["sign"] or P["t"] > 4.0:
+                P.update(phase="settle", t=0.0)
+                return np.zeros(3)
+            return np.array([0.0, 0.0, P["sign"] * W_ALIGN_MIN])
+        return np.zeros(3)
+
     def odom(self, pose):
         return rel(self.anchor, pose) if self.anchor is not None else [0.0, 0.0, 0.0]
 
@@ -115,7 +151,7 @@ class BaseGoal:
         d = math.hypot(ex, ey)
         bearing = math.atan2(ey, ex)
         want = np.zeros(3)
-        if self.mode == "hold" and (d > self.hold_pos or (abs(eyaw) > HOLD_BAND * YAW_TOL and self.flips < MAX_FLIPS)):
+        if self.mode == "hold" and (d > self.hold_pos or (abs(eyaw) > HOLD_BAND * YAW_TOL and not self.flips)):
             self.mode, self.done, self.settle_t, self.coarse = "walk", False, 0.0, False
         self.t += dt
         if self._stuck(d):
@@ -149,12 +185,31 @@ class BaseGoal:
         if self.mode == "align":
             if d > (1.5 * SETTLE_TOL if self.coarse else 2 * POS_TOL):
                 self.mode, self.settle_t, self.coarse = "walk", 0.0, False
-            elif abs(eyaw) > YAW_TOL and self.flips < MAX_FLIPS:
+            elif self.stepped is not None:
+                r = self._stepped(pose, eyaw, dt)
+                if r is None:
+                    self.mode, self.done = "hold", True
+                    self.hold_pos = max(HOLD_BAND * POS_TOL, d + 0.05)
+                    self.cmd = np.zeros(3)
+                    return self.cmd.copy()
+                self.cmd = np.clip(r, self.lo, self.hi)       # no rate limit: the turn has to stop when told
+                return self.cmd.copy()
+            elif abs(eyaw) > YAW_TOL:
                 sg = 1 if eyaw > 0 else -1
                 if self.last_sign and sg != self.last_sign and abs(eyaw) < FLIP_TOL:
                     self.flips += 1
+                    self.stepped = {"phase": "settle", "t": 0.0, "sign": sg}
+                    self.cmd = np.zeros(3)
+                    return self.cmd.copy()
                 self.last_sign = sg
                 want = np.array([0.0, 0.0, math.copysign(max(W_ALIGN_MIN, min(W_SPOT, 1.5 * abs(eyaw))), eyaw)])
+            elif self.final_check and not self.checked:
+                # inside the tolerance: stand still STEP_SETTLE s and look again before calling it done (SONIC keeps
+                # turning after wz -> 0: "done" robots ended 8-20 deg off); off again -> stepped alignment
+                self.checked = True
+                self.stepped = {"phase": "settle", "t": 0.0, "sign": 1 if eyaw > 0 else -1}
+                self.cmd = np.zeros(3)
+                return self.cmd.copy()
             else:
                 self.mode, self.done = "hold", True
                 self.hold_pos = max(HOLD_BAND * POS_TOL, d + 0.05)
