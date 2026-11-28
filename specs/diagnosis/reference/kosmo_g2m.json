@@ -1,5 +1,5 @@
 {
- "_doc": "kosmo 三个 BMK 的移动版 G2（g2crsb90d）诊断层参考：D2 真值开关 O1–O5 的内容和 D3 扫描轴。tools/kosmo/a2a_oracle_serve.py（O1/O3/O4 提示）、tools/kosmo/p110_a2a_episode.sh（O2 站位、O5 参考解、D3 开局距离）读它。O3 对 Agent2Act 是提示版：把参考解用的抓法 / 接触位姿写进提示，不替换模型输出的位姿（Agent2Act 的执行器只执行模型给的末端位姿）。stance 是从清单条目里取站位的字段路径；o2 是 O2 开局传送到站位后给模型的提示。",
+ "_doc": "kosmo 三个 BMK 的移动版 G2（g2crsb90d）诊断层参考：D2 真值开关 O1–O5 的内容和 D3 扫描轴。tools/kosmo/a2a_oracle_serve.py（O1/O3/O4 提示）、tools/kosmo/p110_a2a_episode.sh（O2 站位、O5 参考解、D3 开局距离）读它。O3 对 Agent2Act 是提示版：把参考解用的抓法 / 接触位姿写进提示，不替换模型输出的位姿（Agent2Act 的执行器只执行模型给的末端位姿）。stance 是从清单条目里取站位的字段路径；o2 是 O2 开局传送到站位后给模型的提示；stance_teleport=false 的任务不做 O2 / 开局距离扫描（汇总排除，见 stance_teleport_why）。",
  "open_microwave": {
   "spec": "K01",
   "ref_server": "tools/kosmo/g2m/ref_open_microwave.py",
@@ -24,6 +24,8 @@
   "spec": "K03",
   "ref_server": "tools/kosmo/g2m/ref_cart_drinks.py",
   "stance": "route.stance",
+  "stance_teleport": false,
+  "stance_teleport_why": "K03 第一个子任务是把购物车推到吧台，route.stance 是推完车后的站位；只传送机器人、车留在原处，推车检查点判不过、参考解去够不在那里的把手而摔倒（11-28：sweep_ref alpha 0 / 0.5 共 0/10）。O2 和开局距离扫描对 K03 不适用，汇总时排除。",
   "o2": "The robot base has already been placed at the reference stance in front of the three bottles on the bar counter, with the cart within reach. Do not drive the base; do all three bottles from here, with at most small base corrections (a few centimetres).",
   "objects": {"GrapeJuice": "grape juice bottle", "OrangeJuice": "orange juice bottle", "Cola": "cola bottle", "ShoppingCart": "shopping cart (basket on top)"},
   "goal": null,

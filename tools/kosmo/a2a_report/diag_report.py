@@ -405,6 +405,11 @@ def d2d3_html(r):
     w = o.append
     d2, d3 = r.get("d2") or {}, r.get("d3") or {}
     w(f"<p>实测：{r.get('n_episodes', 0)} 个有效回合，来自 {len(r.get('runs') or [])} 个批次（同一规划模型；对照组是 05 节的同模型回合加补跑）。</p>")
+    by_why = defaultdict(list)                     # 同一原因的排除合成一行
+    for k, x in sorted((r.get("excluded") or {}).items()):
+        by_why[x["why"]].append(f"{k} {x['n']} 个")
+    for why, ks in by_why.items():
+        w(f"<p class='note'>排除 {E('、'.join(ks))} 回合：{E(why)}</p>")
     order = lambda g: (g != "base", g == "O5", len(g), g)
     if d2:
         w("<h4>D2 真值替换：开了开关成功率涨多少</h4>")
@@ -453,10 +458,14 @@ def d2d3_html(r):
                 ci = rep.get("boundary_ci95")
                 bt = (f"能力边界 ≈ {bd:.2f} m" + (f"（95% 区间 {ci[0]:.2f}–{ci[1]:.2f} m）" if ci else "")) if bd is not None else stz.get(rep.get("boundary_status"), rep.get("boundary_status") or "—")
                 w(f"<h5>{'合计' if spec == 'ALL' else E(spec)} · {who}：{bt}</h5>")
-                w("<div class='tbl'><table><thead><tr><th>离站位（m）</th><th>回合</th><th>成功</th><th>成功率（Wilson 95%）</th><th>单调拟合</th></tr></thead><tbody>"
+                w("<div class='tbl'><table><thead><tr><th>离站位（m，该档平均）</th><th>回合</th><th>成功</th><th>成功率（Wilson 95%）</th><th>单调拟合</th></tr></thead><tbody>"
                   + "".join(f"<tr><td class='num'>{lv['value']:.2f}</td><td class='num'>{lv['n']}</td><td class='num'>{lv['success']}</td>"
                             f"<td class='num'>{_pct(lv['sr'])}（{_pct(lv['ci95'][0])}–{_pct(lv['ci95'][1])}）</td><td class='num'>{_pct(lv['fit'])}</td></tr>"
                             for lv in rep.get("levels") or []) + "</tbody></table></div>")
+                lv = rep.get("levels") or []
+                if len(lv) >= 2 and lv[0]["sr"] < lv[-1]["sr"]:
+                    w(f"<p class='note'>不单调：离站位最近一档成功率 {_pct(lv[0]['sr'])}，原始开局 {_pct(lv[-1]['sr'])}——开局越近反而越差，"
+                      "说明失败不在“走过去”这段距离本身；单调拟合把它压平，边界没有意义，看逐档数字。</p>")
                 if rep.get("svg"):
                     w(f"<div class='chart'>{rep['svg']}</div>")
     return "".join(o)

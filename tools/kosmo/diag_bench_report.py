@@ -61,18 +61,39 @@ rows = [json.loads(l) for f in a.episodes for l in open(f) if l.strip()]
 rows = [r for r in rows if r.get("valid")]
 _planner = lambda r: (r.get("planner") or {}).get("a2a_config")
 rows = [r for r in rows if group_of(r["run"])[0] in ("O5", "sweep_ref") or _planner(r) == a.planner]
+# 开局传送对这个任务不成立（kosmo_g2m.json 的 stance_teleport=false，如 K03 推车）：O2 和扫描回合排除，记下原因
+excluded = defaultdict(lambda: {"n": 0, "why": ""})
+
+
+def _teleport_ok(r):
+    g = group_of(r["run"])[0]
+    if not (g.startswith("sweep") or "O2" in g.split("+")):
+        return True
+    cfg = REF.get((MAN.get(r["task"]) or {}).get("kosmo_task"), {})
+    if cfg.get("stance_teleport", True):
+        return True
+    x = excluded[f"{r['spec']} {g}"]
+    x["n"] += 1
+    x["why"] = cfg.get("stance_teleport_why", "")
+    return False
+
+
+rows = [r for r in rows if _teleport_ok(r)]
 d2 = defaultdict(lambda: defaultdict(list))      # spec → group → [(success, progress, task)]
-d3 = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))   # kind → spec → dist → [success]
+d3 = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))   # kind → spec → alpha → [(dist, success)]
 swept = defaultdict(set)                          # kind → 真跑过扫描（alpha < 1）的 spec；只有原始开局点的不画曲线
 
 
 def add_sweep(kind, r, alpha):
+    """按 alpha 分档（各布局站位距离不同，按实际距离分档每档只剩 1 回合）；横坐标 = 该档的平均距离。"""
+    cfg = REF.get((MAN.get(r["task"]) or {}).get("kosmo_task"), {})
     dist = stance_dist(r["task"])
-    if dist is not None and dist > 0.05:          # K02 开局就是站位，没有这条轴
-        if alpha < 1:
-            swept[kind].update((r["spec"], "ALL"))
-        d3[kind][r["spec"]][round(alpha * dist, 2)].append(bool(r["success"]))
-        d3[kind]["ALL"][round(alpha * dist, 1)].append(bool(r["success"]))
+    if dist is None or dist <= 0.05 or not cfg.get("stance_teleport", True):   # K02 开局就是站位；K03 传送不成立
+        return
+    if alpha < 1:
+        swept[kind].update((r["spec"], "ALL"))
+    for k in (r["spec"], "ALL"):
+        d3[kind][k][alpha].append((alpha * dist, bool(r["success"])))
 
 
 for r in rows:
@@ -109,13 +130,17 @@ for spec, groups in d2.items():
     out["d2"][spec] = res
 for kind, specs in d3.items():
     out["d3"][kind] = {}
-    for spec, pts in specs.items():
-        if len(pts) < 2 or spec not in swept[kind]:
+    single = len([x for x in specs if x != "ALL" and x in swept[kind]]) == 1
+    for spec, by_a in specs.items():
+        if len(by_a) < 2 or spec not in swept[kind] or (spec == "ALL" and single):
             continue
-        rep = sweep.sweep_report(dict(pts), harder="up")
+        pts = {round(sum(d for d, _ in v) / len(v), 2): [ok for _, ok in v] for a_, v in sorted(by_a.items())}
+        rep = sweep.sweep_report(pts, harder="up")
+        rep["alphas"] = sorted(by_a)
         rep["svg"] = sweep.curve_svg(rep, "开局离参考站位的距离（m）", title=f"{spec} {'参考解' if kind == 'sweep_ref' else '被测模型'}")
         out["d3"][kind][spec] = rep
 out["n_episodes"] = len(rows)
+out["excluded"] = dict(excluded)
 out["runs"] = sorted(_cfg)
 Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
 print(json.dumps({"d2": {s: {g: (v["k"], v["n"]) for g, v in r.items()} for s, r in out["d2"].items()},
