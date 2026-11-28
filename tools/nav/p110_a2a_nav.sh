@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# 在 Mac / 工作站上跑：P110 上并行跑 Agent2Act + 导航技能的移动版 G2 kosmo 回合（每回合一个 ctr 容器、一张卡）。
+#   bash tools/nav/p110_a2a_nav.sh <Agent2Act 配置名> <清单 JSON> <任务正则> [墙钟上限秒，缺省 5400]
+#   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "2 3 6 7"）、NAV_OFF=1（对照：不加导航技能）、GF、SETTLE、NAV_TUCK、NAV_PARAMS
+# 例：bash tools/nav/p110_a2a_nav.sh g2crsb90d_nav_check.json configs/kosmo_g2m/move_orange.json 'move_orange_l1$'
+#     bash tools/nav/p110_a2a_nav.sh g2crsb90d_gemini4argon.json configs/kosmo_g2m/move_orange.json 'move_orange_l[0-4]$'
+# 做的事：工作站仓库 → P110 runs/<RUN>/code；工作站 genie_sim 的 source/agent2act 本地改动（底盘控制补丁）→ P110 genie_sim；
+# Gemini 规划器走 P110 的 127.0.0.1:19800（vertex_gemini_proxy.py，工作站每 45 分钟推令牌）。
+# 输出 P110 /mnt/data/yelin/sim/out/<RUN>/<任务>/（见 a2a_nav_episode.sh）。
+set -euo pipefail
+CFG=${1:?Agent2Act 配置名}; MAN=${2:?清单}; FILTER=${3:?任务正则}; WALL=${4:-5400}
+WS=${WS_HOST:-yelin@100.124.45.126}; P=${P110_HOST:-P110}
+RUN=${RUN:-a2anav_$(date +%Y%m%d_%H%M%S)}
+GPUS=${GPUS:-"2 3 6 7"}
+SIM=/mnt/data/yelin/sim
+REPO=/home/yelin/codes/maxinsights_sim_self
+ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
+  | ssh "$P" "mkdir -p $SIM/runs/$RUN/code && tar -C $SIM/runs/$RUN/code -xf - && mkdir -p $SIM/out/$RUN && chown 1234:1234 $SIM/out/$RUN"
+ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source/agent2act | grep -v __pycache__ | tar -cf - -T -" \
+  | ssh "$P" "tar -C $SIM/genie_sim -xf - && chown -R 1234:1234 $SIM/genie_sim/source/agent2act"
+ssh "$P" "/usr/bin/python3.11 - $SIM/runs/$RUN/code '$MAN' '$FILTER' $SIM/out/$RUN" <<'PY'
+import json, re, sys
+code, man, flt, out = sys.argv[1:]
+rows = []
+for m in json.load(open(f"{code}/{man}")):
+    if re.search(flt, m["task"]):
+        json.dump(m["bindings"], open(f"{out}/{m['task']}.bind.json", "w"), ensure_ascii=False)
+        rows.append(f"{m['task']} {m.get('spec', 'specs/tasks/K02.yaml')}")
+open(f"{out}/episodes.txt", "w").write("\n".join(rows) + "\n")
+print("\n".join(rows))
+PY
+DEADLINE=$(( $(date +%s) + WALL ))
+cat <<EOS | ssh "$P" "cat > $SIM/out/$RUN/batch.sh"
+#!/usr/bin/env bash
+set -uo pipefail
+SIM=$SIM; RUN=$RUN; ROOTFS=/mnt/data/yelin/geniesim4/rootfs
+ENVS=()
+while IFS= read -r e; do ENVS+=(--env "\$e"); done < <(/usr/bin/python3.11 -c "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
+run_one() {   # \$1 任务 \$2 判定卡
+  while true; do
+    for g in $GPUS; do
+      exec {fd}>"\$SIM/locks/nav_gpu\${g}.lock"
+      if flock -n \$fd; then
+        local port=\$((18600 + 10 * g + 5))
+        echo "[a2anav] \$1 → GPU \$g 端口 \$port \$(date +%T)"
+        chown 1234:1234 \$SIM/out/\$RUN/\$1.bind.json
+        ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \\
+          "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$g --env NVIDIA_DRIVER_CAPABILITIES=all --env ROS_DOMAIN_ID=\$((60 + g)) \\
+          --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' \\
+          --mount "type=bind,src=\$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \\
+          --mount "type=bind,src=\$SIM/genie_sim,dst=/workspace,options=rbind:rw" \\
+          --mount "type=bind,src=\$SIM/runs/\$RUN/code,dst=/code,options=rbind:ro" \\
+          --mount "type=bind,src=\$SIM/out/\$RUN,dst=/out,options=rbind:rw" \\
+          --mount "type=bind,src=\$SIM/cache/kit,dst=/isaac-sim/kit/cache,options=rbind:rw" \\
+          --mount "type=bind,src=\$SIM/cache/ov,dst=/home/isaac-sim/.cache/ov,options=rbind:rw" \\
+          --mount "type=bind,src=\$SIM/cache/nv,dst=/home/isaac-sim/.nv,options=rbind:rw" \\
+          --cwd /tmp "\$ROOTFS" a2anav_\${RUN}_\$1 /usr/local/bin/geniesim-entrypoint bash -lc \\
+          "bash /code/tools/nav/a2a_nav_episode.sh \$1 \$2 /out/\$1.bind.json /code/configs/agent2act/$CFG \$port /out/\$1 $DEADLINE" \\
+          > \$SIM/out/\$RUN/\$1.ctr.log 2>&1 < /dev/null
+        echo "[a2anav] \$1 结束 \$(date +%T)"
+        exec {fd}>&-
+        return
+      fi
+      exec {fd}>&-
+    done
+    sleep 10
+  done
+}
+while read -r task spec; do
+  [ -n "\$task" ] || continue
+  run_one \$task \$spec &
+  sleep 20
+done < \$SIM/out/\$RUN/episodes.txt
+wait
+echo "[a2anav] 全部结束 \$(date +%T)"
+EOS
+ssh "$P" "chmod +x $SIM/out/$RUN/batch.sh && cd $SIM/out/$RUN && setsid nohup ./batch.sh > batch.log 2>&1 < /dev/null & echo started $RUN"

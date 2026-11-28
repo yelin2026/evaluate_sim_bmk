@@ -1,0 +1,205 @@
+{
+ "scene": "kosmo 家电店茶水间（G2 移动版）",
+ "map": "configs/nav/maps/kosmo_teahouse",
+ "nav_params": {
+  "allow_squeeze": true
+ },
+ "_doc": "tools/nav/make_kosmo_cases.py 生成；导航技能（--policy nav）和 base_move 式直线走（--policy direct）对照",
+ "cases": [
+  {
+   "id": "K01-L0",
+   "kind": "k01_stance",
+   "card": "NAV.P2P",
+   "task": "g2m_manip_kosmo_open_microwave_l0",
+   "start": [
+    -4.4,
+    -0.15,
+    -90.0
+   ],
+   "goal": [
+    -4.415,
+    -2.645,
+    -25.0
+   ],
+   "desc": "开微波炉 L0：开局 [-4.4, -0.15, -90.0] → 操作站位 [-4.415, -2.645, -25.0]（参考解的站位）"
+  },
+  {
+   "id": "K01-L1",
+   "kind": "k01_stance",
+   "card": "NAV.P2P",
+   "task": "g2m_manip_kosmo_open_microwave_l1",
+   "start": [
+    -4.4,
+    0.3,
+    -90.0
+   ],
+   "goal": [
+    -4.41,
+    -2.21,
+    -45.0
+   ],
+   "desc": "开微波炉 L1：开局 [-4.4, 0.3, -90.0] → 操作站位 [-4.41, -2.21, -45.0]（参考解的站位）"
+  },
+  {
+   "id": "K01-L2",
+   "kind": "k01_stance",
+   "card": "NAV.P2P",
+   "task": "g2m_manip_kosmo_open_microwave_l2",
+   "start": [
+    -4.45,
+    0.1,
+    -90.0
+   ],
+   "goal": [
+    -4.555,
+    -2.46,
+    -30.0
+   ],
+   "desc": "开微波炉 L2：开局 [-4.45, 0.1, -90.0] → 操作站位 [-4.555, -2.46, -30.0]（参考解的站位）"
+  },
+  {
+   "id": "K01-L3",
+   "kind": "k01_stance",
+   "card": "NAV.P2P",
+   "task": "g2m_manip_kosmo_open_microwave_l3",
+   "start": [
+    -4.4,
+    -2.1,
+    90.0
+   ],
+   "goal": [
+    -4.59,
+    0.415,
+    -5.0
+   ],
+   "desc": "开微波炉 L3：开局 [-4.4, -2.1, 90.0] → 操作站位 [-4.59, 0.415, -5.0]（参考解的站位）"
+  },
+  {
+   "id": "K01-L4",
+   "kind": "k01_stance",
+   "card": "NAV.P2P",
+   "task": "g2m_manip_kosmo_open_microwave_l4",
+   "start": [
+    -4.3,
+    -2.8,
+    90.0
+   ],
+   "goal": [
+    -4.46,
+    -0.5,
+    12.0
+   ],
+   "desc": "开微波炉 L4：开局 [-4.3, -2.8, 90.0] → 操作站位 [-4.46, -0.5, 12.0]（参考解的站位）"
+  },
+  {
+   "id": "K02-L0",
+   "kind": "k02_carry",
+   "card": "NAV.CARRY",
+   "task": "g2m_manip_kosmo_move_orange_l0",
+   "start": [
+    -4.23,
+    -3.01,
+    0.0
+   ],
+   "goal": [
+    -4.28,
+    -6.29,
+    -90.0
+   ],
+   "carry": {
+    "obj": "Orange",
+    "hand": "right"
+   },
+   "gripper_force": 4,
+   "desc": "抓橘子 L0：右手拿着橘子从抓取站位 [-4.23, -3.01, 0.0] → T11 桌前站位 [-4.28, -6.29, -90.0]"
+  },
+  {
+   "id": "K02-L1",
+   "kind": "k02_carry",
+   "card": "NAV.CARRY",
+   "task": "g2m_manip_kosmo_move_orange_l1",
+   "start": [
+    -4.23,
+    -3.15,
+    0.0
+   ],
+   "goal": [
+    -6.4,
+    -6.19,
+    -90.0
+   ],
+   "carry": {
+    "obj": "Orange",
+    "hand": "right"
+   },
+   "gripper_force": 4,
+   "desc": "抓橘子 L1：右手拿着橘子从抓取站位 [-4.23, -3.15, 0.0] → T10 桌前站位 [-6.4, -6.19, -90.0]"
+  },
+  {
+   "id": "K02-L2",
+   "kind": "k02_carry",
+   "card": "NAV.CARRY",
+   "task": "g2m_manip_kosmo_move_orange_l2",
+   "start": [
+    -4.23,
+    -2.22,
+    0.0
+   ],
+   "goal": [
+    -8.45,
+    -6.31,
+    -90.0
+   ],
+   "carry": {
+    "obj": "Orange",
+    "hand": "right"
+   },
+   "gripper_force": 4,
+   "desc": "抓橘子 L2：右手拿着橘子从抓取站位 [-4.23, -2.22, 0.0] → T09 桌前站位 [-8.45, -6.31, -90.0]"
+  },
+  {
+   "id": "K02-L3",
+   "kind": "k02_carry",
+   "card": "NAV.CARRY",
+   "task": "g2m_manip_kosmo_move_orange_l3",
+   "start": [
+    -4.23,
+    -0.7,
+    0.0
+   ],
+   "goal": [
+    -7.41,
+    -2.2,
+    180.0
+   ],
+   "carry": {
+    "obj": "Orange",
+    "hand": "right"
+   },
+   "gripper_force": 4,
+   "desc": "抓橘子 L3：右手拿着橘子从抓取站位 [-4.23, -0.7, 0.0] → T07 桌前站位 [-7.41, -2.2, 180.0]"
+  },
+  {
+   "id": "K02-L4",
+   "kind": "k02_carry",
+   "card": "NAV.CARRY",
+   "task": "g2m_manip_kosmo_move_orange_l4",
+   "start": [
+    -4.25,
+    0.4,
+    0.0
+   ],
+   "goal": [
+    -7.35,
+    2.45,
+    180.0
+   ],
+   "carry": {
+    "obj": "Orange",
+    "hand": "right"
+   },
+   "gripper_force": 4,
+   "desc": "抓橘子 L4：右手拿着橘子从抓取站位 [-4.25, 0.4, 0.0] → T08 桌前站位 [-7.35, 2.45, 180.0]"
+  }
+ ]
+}

@@ -28,6 +28,9 @@
                  BMK_RESTORE_LOCK 冻结秒数（默认 1.0）
   BMK_CONTACTS   1（默认）= 给物体和机器人连杆开 PhysX 接触报告；0 = 不开（诊断用，接触 / 抓持 / 碰撞类信号都会缺失）
   BMK_STAIN_VISUAL 1（默认）= 有污渍场时在台面上画可见贴片（深 / 中 / 浅三档，擦掉的格子消失），见 geniesim_stain_visual.py；0 = 只判定、画面上看不到
+  BMK_NAV_ACTORS 导航测评台道具（目标点标记 nav_goal、临时障碍、走动的人体替身），JSON，见 geniesim_nav_actors.py
+  BMK_SCENE_IMPULSE  1 = 机身（不含轮子）与场景 / 无关物体 / 道具的碰撞冲量写进 robot_scene_impulse（collision_scene 用）；
+                 缺省 0：原有任务的判定不变（夹爪碰台面等不会突然算成碰撞）
   BMK_SELFTEST   自检（只用于验证状态读取和判定链路，不要在正式评测里设），两种写法：
                  关节："joint:<物体 id>:<关节序号>:<起始度>:<终止度>:<开始秒>:<结束秒>"，如 "joint:benchmark_door_000:0:0:80:2:5"
                  移动："move:<物体 id>:<x>,<y>,<z>:<开始秒>:<结束秒>[:<qw>,<qx>,<qy>,<qz>]"，物体在该时段内被逐帧瞬移到目标点（先竖直提起、再平移、再下放）
@@ -376,6 +379,20 @@ class StateReader:
             for k, v in (ka, kb):
                 if k == "obj":
                     force[v] = max(force.get(v, 0.0), impulse / dt)
+        # 机身碰撞冲量（BMK_SCENE_IMPULSE=1 时）：机器人连杆（不含轮子）↔ 非机器人的刚体，两次采样间的峰值；
+        # 手部连杆碰物体（抓取）不算
+        scene_imp = 0.0
+        if os.environ.get("BMK_SCENE_IMPULSE") == "1":
+            for (a, b) in current:
+                ka, kb = self._owner(a), self._owner(b)
+                if (ka[0] in ("robot", "hand")) == (kb[0] in ("robot", "hand")):
+                    continue
+                link, other = (a, kb) if ka[0] in ("robot", "hand") else (b, ka)
+                if "wheel" in link.lower():         # 轮子着地不算
+                    continue
+                if (ka[0] == "hand" or kb[0] == "hand") and other[0] == "obj":
+                    continue
+                scene_imp = max(scene_imp, peak.get((a, b), current[(a, b)]))
 
         q = self._joint_state()
         joints: Dict[str, float] = {}
@@ -424,7 +441,8 @@ class StateReader:
             pass
 
         s = WorldState(t=round(t, 4), objects=objects, grippers=grippers, contacts=pair_contacts,
-                       joints=joints, contact_force=force, robot=robot, robot_fallen=fallen, robot_contacts=body_contacts)
+                       joints=joints, contact_force=force, robot=robot, robot_fallen=fallen, robot_contacts=body_contacts,
+                       robot_scene_impulse=scene_imp)
         self.signals.augment(s)
         return s
 
@@ -479,6 +497,7 @@ class BmkJudgeHook(HookBase):
         self.snapshotter = None  # 回合存档（adapters/geniesim_snapshot.py，BMK_SNAPSHOT）
         self.restorer = None     # 从存档恢复（BMK_RESTORE）
         self.human = None        # 脚本化人体替身（bmk/human.py、adapters/geniesim_human.py），BMK_HUMAN 给配置时才建
+        self.nav_actors = None   # 导航测评台道具（adapters/geniesim_nav_actors.py），BMK_NAV_ACTORS 给配置时才建
         self.perturb = None      # 扰动测试：回合中途触发事件（bmk/perturb.py、adapters/geniesim_perturb.py），BMK_PERTURB 给配置时才建
         self._probe_forces = []
         self._bodies: Dict[str, Optional[str]] = {}
@@ -516,6 +535,16 @@ class BmkJudgeHook(HookBase):
             except Exception as e:
                 self.errors.append(f"human init {type(e).__name__}: {e}")
                 self.human = None
+        self.nav_actors = None
+        if os.environ.get("BMK_NAV_ACTORS"):
+            try:
+                from .geniesim_nav_actors import NavActors
+                self.nav_actors = NavActors(json.loads(os.environ["BMK_NAV_ACTORS"]), self.reader)
+                env.api_core.run_on_physics_loop(self.nav_actors.setup)
+                _log(f"导航道具：{self.nav_actors.summary()}")
+            except Exception as e:
+                self.errors.append(f"nav_actors init {type(e).__name__}: {e}")
+                self.nav_actors = None
         if os.environ.get("BMK_FIND_PRIMS"):
             try:
                 self._find_prims(os.environ["BMK_FIND_PRIMS"])
@@ -800,6 +829,12 @@ class BmkJudgeHook(HookBase):
             except Exception as e:
                 if len(self.errors) < 20:
                     self.errors.append(f"human tick t={t:.2f} {type(e).__name__}: {e}")
+        if self.nav_actors is not None:
+            try:
+                self.nav_actors.tick(t)
+            except Exception as e:
+                if len(self.errors) < 20:
+                    self.errors.append(f"nav_actors tick t={t:.2f} {type(e).__name__}: {e}")
         if self.perturb is not None:
             try:
                 self.perturb.tick()
@@ -851,6 +886,8 @@ class BmkJudgeHook(HookBase):
                 self.perturb.step(s)
             if self.human is not None:
                 forces += self.human.step(s, physics_dt).get("force") or []
+            if self.nav_actors is not None:
+                self.nav_actors.step(s)
             if forces or self._probe_forces:
                 self._last_pos = {k: o.aabb.center() for k, o in s.objects.items()}
             self._probe_forces = forces
@@ -935,6 +972,7 @@ class BmkJudgeHook(HookBase):
                "truth_missing": sorted(self.truth.missing) if self.truth else [],
                "probes": self.probes.summary() if self.probes else None,
                "human": self.human.summary() if self.human else None,
+               "nav_actors": self.nav_actors.summary() if self.nav_actors else None,
                "signals": self.reader.signals.summary() if self.reader else None,
                "restore": self.restorer.report if self.restorer else None,
                "perturb": self.perturb.report if self.perturb else None,
