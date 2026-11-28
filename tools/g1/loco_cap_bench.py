@@ -56,6 +56,7 @@ from bmk import sim_settings  # noqa: E402
 from tools.g1 import sonic as S  # noqa: E402
 from tools.g1.arm_ik import ArmKin, WAIST, arm_joints  # noqa: E402
 from tools.g1.base_goal import BaseGoal, compose, rel  # noqa: E402
+from tools.g1 import nav as NAV  # noqa: E402
 
 DEBUG = os.environ.get("CAP_DEBUG") == "1"
 CTRL_EVERY = 2                       # BaseGoal at 25 Hz = every 2nd SONIC tick (50 Hz), like the runner
@@ -121,6 +122,7 @@ for W in (1.0, 0.8, 0.7, 0.6):
     for s in (-1, 1):
         box("hit", (2.8, y0 + s * (W / 2 + 0.05), 0.6), (5.0, 0.1, 1.2))
     test(f"corridor_{W:.1f}", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=30.0, width=W)
+    test(f"nav_corridor_{W:.1f}", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=40.0, width=W, nav=True)
     if W <= 0.8:
         test(f"corridor_{W:.1f}_tuck", z, "goal", start=(0, 0, 0), goal_world=(5.0, 0, 0), timeout=30.0, width=W,
              arms="carry")
@@ -130,10 +132,16 @@ for s in (-1, 1):
     box("hit", (2.0, y0 + s * (0.4 + 1.5), 1.0), (0.1, 3.0, 2.0))
 for tid, st in (("door_aligned", (0, 0, 0)), ("door_offset", (0, 0.5, 0)), ("door_angled", (0.6, -1.0, 40))):
     test(tid, z, "goal", start=st, goal_world=(4.0, 0, 0), timeout=30.0)
+    test("nav_" + tid, z, "goal", start=st, goal_world=(4.0, 0, 0), timeout=40.0, nav=True)
 z += 1
 y0 = z * ZONE
 box("hit", (2.0, y0, 0.5), (0.6, 0.6, 1.0))
 test("obstacle", z, "goal", start=(0, 0, 0), goal_world=(4.0, 0, 0), timeout=30.0)
+test("nav_obstacle", z, "goal", start=(0, 0, 0), goal_world=(4.0, 0, 0), timeout=40.0, nav=True)
+z += 1
+y0 = z * ZONE                     # U-turn: a 2.4 m wall between the start and a goal behind it, facing back
+box("hit", (1.5, y0, 0.6), (0.2, 2.4, 1.2))
+test("nav_uturn", z, "goal", start=(0, 0, 0), goal_world=(3.0, 0, 180), timeout=50.0, nav=True)
 z += 1
 for tid, g in (("approach_side", (0, 0.3, 0)), ("approach_back", (-0.3, 0, 0)), ("approach_fwd15", (0.15, 0, 0)),
                ("approach_diag", (0.4, 0.2, 30)), ("approach_turn180", (0, 0, 180))):
@@ -265,7 +273,7 @@ class Run:
 def run_goal(t):
     sx, sy, syaw = t["start"]
     r = Run(sx, t["y0"] + sy, syaw, arms=CARRY if t.get("arms") == "carry" else None)
-    gb = BaseGoal(VEL_LO, VEL_HI)
+    gb = NAV.Navigator(VEL_LO, VEL_HI) if t.get("nav") else BaseGoal(VEL_LO, VEL_HI)
     p0 = r.pose2()
     if "goal_world" in t:
         gx, gy, gyaw = t["goal_world"]
@@ -273,7 +281,18 @@ def run_goal(t):
     else:
         dx, dy, dyaw = t["goal_rel"]
         delta = [dx, dy, math.radians(dyaw)]
-    gb.set(p0, delta)
+    nav_info = {}
+    if t.get("nav"):
+        import time as _time
+        t0 = _time.time()
+        polys, _names, pts = NAV.footprints_from_stage(stage, skip_prefixes=("/World/Robot",))
+        grid = NAV.Grid.from_footprints(polys, bounds=(-2.0, t["y0"] - 4.0, 8.0, t["y0"] + 4.0), points=pts)
+        t1 = _time.time()
+        gb.set(p0, delta, grid)
+        nav_info = dict(map_ms=round(1000 * (t1 - t0)), plan_ms=round(1000 * (_time.time() - t1)), nav_state=gb.state,
+                        plan_m=round(NAV.path_length(gb.path), 2), waypoints=len(gb.path))
+    else:
+        gb.set(p0, delta)
     cmd, t_done, path, last = np.zeros(3), None, 0.0, p0[:2]
     stuck_s, stuck_max, hist = 0.0, 0.0, []
     max_dev = 0.0
@@ -305,7 +324,9 @@ def run_goal(t):
     e = gb.err
     res = dict(r.base(), done=t_done is not None, t_done=t_done, err_xy=round(math.hypot(e[0], e[1]), 3),
                err_yaw_deg=round(math.degrees(e[2]), 1), path_m=round(path, 2), stuck_max_s=round(stuck_max, 1),
-               blocked_at=round(r.t, 2) if gb.blocked else None)
+               blocked_at=round(r.t, 2) if gb.blocked else None, **nav_info)
+    if t.get("nav"):
+        res.update(nav_end=gb.state, replans=gb.replans)
     if "width" in t:
         res["max_lateral_dev"] = round(max_dev, 3)
     lim_t = t.get("limit", t["timeout"])

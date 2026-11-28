@@ -24,6 +24,7 @@ class Probe:
         self.goals, self.timeout, self.hold_s = goals, timeout, hold_s
         self.bridge_rows, self.arm_q, self.queue = bridge_rows, arm_q, []
         self.waist_yaw = None
+        self.nav, self.world = False, False
         self.i, self.t_sent, self.t_done, self.risk, self.tilt = -1, None, None, 0.0, 0.0
 
     def act(self, obs):
@@ -53,12 +54,14 @@ class Probe:
             print(f"t={t:6.2f} goal#{self.i} done={obs.get('goal_done')} err={obs.get('goal_err')} odom={obs.get('odom')} "
                   f"base_vel={[round(v, 2) for v in obs['base_vel']]} tilt={obs.get('tilt_deg')} risk={obs.get('fall_risk')}",
                   flush=True)
-        if self.i >= 0 and self.t_done is None and (obs.get("goal_done") or t - self.t_sent > self.timeout):
+        if self.i >= 0 and self.t_done is None and (obs.get("goal_done") or obs.get("goal_blocked")
+                                                    or t - self.t_sent > self.timeout):
             self.t_done = t
         if self.i < 0 or (self.t_done is not None and t - self.t_done >= self.hold_s):
             if self.i >= 0:
                 e = obs.get("goal_err") or [0, 0, 0]
-                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} in {self.t_done - self.t_sent:.1f} s "
+                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} blocked={obs.get('goal_blocked')} nav={obs.get('nav')} "
+                  f"pose={[round(v, 3) for v in obs['base_pose'][:2]]} in {self.t_done - self.t_sent:.1f} s "
                       f"err=({e[0]:+.3f}, {e[1]:+.3f}, {math.degrees(e[2]):+.1f} deg) odom={obs.get('odom')} "
                       f"max fall_risk={self.risk:.2f} max tilt={self.tilt:.1f}", flush=True)
             self.i += 1
@@ -67,7 +70,15 @@ class Probe:
                 return {"done": True}
             g = self.goals[self.i]
             self.t_sent, self.t_done = t, None
-            return {"base_goal": [g[0], g[1], math.radians(g[2])]}
+            d = [g[0], g[1], math.radians(g[2])]
+            if self.world:          # goal given in the world frame: convert to the pelvis frame now
+                bp = obs["base_pose"]
+                qw, qx, qy, qz = bp[3:7]
+                yaw = math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
+                dx, dy = g[0] - bp[0], g[1] - bp[1]
+                d = [math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy,
+                     (math.radians(g[2]) - yaw + math.pi) % (2 * math.pi) - math.pi]
+            return {("nav_goal" if self.nav else "base_goal"): d}
         return {}
 
 
@@ -80,12 +91,15 @@ def main():
     ap.add_argument("--bridge-rows", type=int, default=0)
     ap.add_argument("--waist-yaw", type=float, default=None, help="waist yaw target (rad) in the --bridge-rows q rows")
     ap.add_argument("--arm-q", default="", help="JSON 14 arm joint targets (left 7, right 7) for --bridge-rows")
+    ap.add_argument("--nav", action="store_true", help="send nav_goal (path around obstacles) instead of base_goal")
+    ap.add_argument("--world", action="store_true", help="goals are world [x, y, yaw_deg], converted when sent")
     a = ap.parse_args()
     goals = json.loads(a.goals) if a.goals else GOALS
 
     def handler(ws):
         p = Probe(goals, a.timeout, a.hold_s, a.bridge_rows, json.loads(a.arm_q) if a.arm_q else None)
         p.waist_yaw = a.waist_yaw
+        p.nav, p.world = a.nav, a.world
         for msg in ws:
             ws.send(msgpack.packb(p.act(msgpack.unpackb(msg, raw=False)), use_bin_type=True))
 

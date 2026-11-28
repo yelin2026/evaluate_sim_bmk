@@ -165,6 +165,23 @@ runner 里的规则（`run_episode.py` `waist_guard`，只在 SONIC 下生效）
 - **被挡**：直行（mode walk）且离目标 > 0.15 m 时，连续 4 s 离目标距离没缩短 3 cm，就停止该目标、速度归零，obs `goal_blocked=true`（`goal_done` 仍为 false），runner 日志 `base_goal blocked`。顶住柜台和贴着障碍物滑都能判出（能力测试：撞上后约 4–5 s 停下，原来一直推 30 s）。原地转身和 0.15 m 内不检查（检查过，会误判 K03 站位修正）。客户端应把它当作“没到位、前方被挡”，后退或换方向。
 - 验证：K03 L0 参考解 success 187.52 s（与修改前一致）；`loco_cap_bench.py` corridor_1.0、door_aligned、5 项 approach 全过，door_offset / door_angled / obstacle 判出 blocked。
 
+## 导航层 `nav_goal`（2026-11-28，`tools/g1/nav.py`）
+
+动作 `nav_goal [dx, dy, dyaw]`：语义、坐标系同 `base_goal`（相对收到动作时的骨盆位姿），但会绕开障碍物。运行器在收到动作时：
+
+1. **建图**：遍历场景里所有碰撞体（机器人除外），取高度 0.04–1.75 m 范围内的部分投影到地面，5 cm 栅格。动态刚体（购物车等）按当前物理位姿；店铺外壳这种大网格（一个 28 万三角面的 Mesh 含墙、柜台、地面）按三角面栅格化，第一次后缓存。范围 = 起点和目标外扩 6 m。
+2. **规划**：A*（8 邻接）。骨盆离障碍物 < 0.36 m 的格子不能走（只在起点 / 目标 0.6 m 内允许，用来离开或靠近贴着家具的站位）；0.65 m 内加代价，路径走过道 / 门洞中间；再拉直成少量航点。
+3. **跟踪**：纯追踪（前视 0.45 m），偏差 > 40° 原地转，只用 SONIC 擅长的前进 + 原地转；剩 0.5 m 交给 `base_goal` 做最终位置和朝向。直行时 4 s 没进展就从当前位置重新规划，最多 2 次，仍不行报 `goal_blocked`。
+4. **观测**：沿用 `goal_done` / `goal_blocked` / `goal_err`，另加 `nav = {state: follow|final|done|no_path|blocked, path_m, replans}`。目标在障碍物里或没有可行路径时立刻 `no_path`（`goal_blocked=true`）。
+
+结果：
+- 能力测试台（`loco_cap_bench.py --tests nav_`）：侧偏 / 斜向 / 正对过 0.8 m 门、绕 0.6 m 货架块、绕 2.4 m 墙掉头、1.0 m 走廊全部到位且不碰撞（同场景不用导航时撞门框 / 撞货架）。0.8 m 长走廊允许通过但走 5 m 手会轻擦墙（安全距离再加大会把 0.8 m 门也判为不可通过）；0.7 m 及以下的通道不走，绕行。
+- Kosmo K03 L0 场景（`goal_probe_policy.py --nav --world`）：起点在推车后面，绕过推车走到微波炉站位 4.9 m / 24 s，再到岛台边 3.4 m / 20 s，回起点 1.9 m / 14 s；不摔，最大倾斜 11.8°，到位误差 1–6 cm。建图首次约 5–7 s（店铺网格栅格化），之后 0.15–0.2 s。
+- K03 L0 参考解（只用 `base_goal`）回归：success 187.52 s，不变。
+- 调试：`tools/g1/nav_map.py` 画出场景的地图、禁行带和规划路径；`tools/g1/test_nav.py` 离线测规划 + 跟踪（无物理）。
+
+已知限制：地图只在发出 `nav_goal` 时建一次，之后移动的物体不会更新（被挡会重新规划，但用的是新建图前的地图）；不认坡道（坡道和台阶会被当成障碍）；没有人等动态障碍的感知。
+
 ## K03 放饮料段（2026-11-26）：L0 全任务成功
 
 run 20261126-132325（L0，`cart_push_policy.py` 默认参数）：**success = True，进度分 1.0，无扣分标签**，用时 187.5 s（推车约 20 s，三瓶各约 45 s）。视频 `kosmo_sim_videos/g1_sonic_K03_L0_full_success_2x.mp4`（2 倍速）。

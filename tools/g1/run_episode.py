@@ -654,8 +654,12 @@ def observe(step, frames):
             obs["odom"] = [round(v, 4) for v in GOAL.odom(pose2)]
             obs["goal_active"] = bool(GOAL.active)
             obs["goal_done"] = bool(GOAL.done) if GOAL.goal is not None else None
-            # blocked: motion commanded but no progress for 3 s (6 s near the goal); the goal stopped (base_goal.py)
+            # blocked: walking without getting closer (base_goal.py), or nav_goal without a path / still stuck after
+            # replanning (nav.py); the goal stopped, goal_done stays false
             obs["goal_blocked"] = bool(GOAL.blocked) if GOAL.goal is not None else None
+            if GOAL is NAVG and GOAL.goal is not None:
+                obs["nav"] = {"state": GOAL.state, "path_m": round(nav_mod.path_length(GOAL.path), 3),
+                              "replans": GOAL.replans}
             if GOAL.goal is not None:
                 from tools.g1.base_goal import rel
                 obs["goal_err"] = [round(v, 4) for v in rel(pose2, GOAL.goal)]
@@ -715,6 +719,9 @@ if FLOATING:
     from tools.g1.base_goal import BaseGoal
     GOAL = BaseGoal([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")], [BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
     GOAL.start(base_pose2d())
+    BGOAL = GOAL             # base_goal: straight closed loop; nav_goal: tools/g1/nav.py Navigator (path around obstacles)
+    from tools.g1 import nav as nav_mod
+    NAVG = nav_mod.Navigator([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")], [BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
 n_ctrl_max = int(args.max_s * args.control_hz)
 try:
     while step < n_ctrl_max and not done:
@@ -738,7 +745,25 @@ try:
                 if not FLOATING:
                     fields.pop("base_vel")          # base-fix: ignored
             if FLOATING and GOAL is not None:
-                if act.get("base_goal") is not None and len(act["base_goal"]):
+                if act.get("nav_goal") is not None and len(act["nav_goal"]):
+                    t_map = time.time()
+                    pose_now = base_pose2d()
+                    gx, gy, _ = nav_mod.compose(pose_now, list(np.asarray(act["nav_goal"], dtype=float).reshape(-1, 3)[-1]))
+                    polys, _names, pts = nav_mod.footprints_from_stage(stage, skip_prefixes=(ROBOT_ROOT,))
+                    span = nav_mod.NAV_MARGIN
+                    grid = nav_mod.Grid.from_footprints(polys, points=pts, bounds=(
+                        min(pose_now[0], gx) - span, min(pose_now[1], gy) - span,
+                        max(pose_now[0], gx) + span, max(pose_now[1], gy) + span))
+                    GOAL.cancel()
+                    GOAL = NAVG
+                    GOAL.set(pose_now, act["nav_goal"], grid)
+                    log(f"nav_goal {np.round(np.asarray(act['nav_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
+                        f"from {np.round(pose_now, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}: {GOAL.state}, "
+                        f"path {nav_mod.path_length(GOAL.path):.2f} m / {len(GOAL.path)} waypoints, start clearance "
+                        f"{grid.clearance(*pose_now[:2]):.2f} m, map + plan {time.time() - t_map:.2f} s")
+                elif act.get("base_goal") is not None and len(act["base_goal"]):
+                    GOAL.cancel()
+                    GOAL = BGOAL
                     GOAL.set(base_pose2d(), act["base_goal"])
                     log(f"base_goal {np.round(np.asarray(act['base_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
                         f"from {np.round(GOAL.anchor, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}")
@@ -779,7 +804,8 @@ try:
             if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
                 if GOAL.blocked:
-                    log(f"base_goal blocked (no progress), stopped; goal_err {[round(v, 3) for v in GOAL.err]}")
+                    log(f"{'nav_goal ' + GOAL.state if GOAL is NAVG else 'base_goal blocked (no progress)'}, stopped; "
+                        f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
                 ctrl["target"], ctrl["base_vel"] = target, bvel
