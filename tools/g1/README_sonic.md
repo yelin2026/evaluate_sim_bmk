@@ -92,8 +92,9 @@ runner 参数：`--loco-ctrl sonic`；`--sonic-models`（默认 `/geniesim_asset
 
 ```bash
 BMK_SPEC=$PWD/specs/tasks/K03.yaml BMK_BINDINGS="$(python3 -m bmk.kosmo_layout bindings --only <kosmo>/tasks/cart_drinks_to_cart/L0.usda | tr -d ' ')" \
-LOCO_CLIENT=tools/g1/cart_push_policy.py bash tools/g1/loco_test.sh cart cart_drinks_to_cart 60 --level L0 --truth -- --level L0
+FINGER_V=0 LOCO_CLIENT=tools/g1/cart_push_policy.py bash tools/g1/loco_test.sh cart cart_drinks_to_cart 60 --level L0 --truth -- --level L0
 ```
+（`FINGER_V=0`：参考解按不限速的手指调的，见下文“K01 浮动批两处失败的修复”。）
 
 握车把：手掌坐标系 = `hand_base_link`，两指沿手掌 y 闭合，指垫在手掌前 0.097 m。车把是横杆（车 entity 局部 x 0.385、高 0.385，宽 ±0.21，截面 3.6 × 3.5 cm），所以手掌绕 x 转 −90°（右）/ +90°（左），让两指上下夹住车把，夹持中心 = 手掌 (0.095, 0, 0.014)。
 
@@ -221,6 +222,27 @@ NAV_CONTACTS=1 LOCO_CLIENT=tools/g1/goal_probe_policy.py bash tools/g1/loco_test
 商超 BMK（同一 layout）结果：4 段全部到位（50 / 20 / 41 / 39 s，误差 2–12 cm、朝向 ≤ 8°），摔倒风险全程 0，只剩到收银台时左手轻碰柜台（14 次接触）；之前版本是面包货架处 3700–50000 次接触。K03 L0 参考解回归 success 187.52 s。
 
 调试过程（连续 3 次以上没修好后按子测试拆开）：A 站位本身能不能站（量过道净空分布：原站位 0.30 m，往前 0.25 m 有 0.55 m）→ 发现“往后挪”方向错了；B 在可站位置转身不碰；C 从东边进站。`tools/g1/nav_clearance_profile.py` 打印各站位沿朝向的净空分布。NAV_CONTACTS 统计不再计脚踝 / 脚（Kosmo 店铺的地面和柜台是同一个网格）。
+
+### K01 浮动批两处失败的修复（2026-11-28 夜）
+
+**L2 摔倒：不是撞台面，是 Dex1 手指“炸开”。** a2f_k01_float/L2 前进 0.22 m 的同时张开左夹爪，0.2 s 后机器人原地以 −200°/s 转圈摔倒，全程无场景接触。Dex1 的 Joint2_1 通过 PhysX mimic（硬约束、双向）跟随 Joint1_1，两根手指又各有行程限位；手指高速运动或停在行程端被扰动时这组约束失稳，手指被甩出 0.07 m 的行程（L2：从闭合端 0.050 以约 0.4 m/s 张开，Joint1_1 冲到 −1.07），整机随之失控。同一局里慢速（约 0.08 m/s）开合 6 次都没事。
+
+子测试（L2 场景，`goal_probe_policy.py` 新增 `{"grip": [l, r]}`、`{"base": [...], "gripper": [l, r]}`）：
+
+| 测试 | 结果 |
+|---|---|
+| A/B 只摆 L2 的手臂姿势 / 腰 + 前进 | 不摔 → 与手臂、腰无关 |
+| C/D/E/H 一步闭合左夹爪（横臂 / 默认手臂 / 只闭到 0.8） | 站着就摔，Joint1_1 0.1 s 内冲到 1.0+ |
+| 安全与出事的手指速度（状态记录） | 安全：K03 抓把手 0.22 m/s、Agent2FootAct 0.09 m/s；出事前 ≥ 0.4 m/s |
+| 指令限速 `FINGER_V` 0.1 m/s | E/C 都不摔（**采用，默认开**） |
+| 目标离行程端 5 mm | 仍炸 |
+| 求解器限速 maxJointVelocity 0.25 | 炸时仍 18 m/s（限位被推穿），无效 |
+| 去掉 Joint2_1 自身限位 | 0.2–1 s 内全摔（mimic 靠限位兜底） |
+| mimic 柔性（naturalFrequency 200 / 500 / 1000，阻尼比 1） | E/C 不摔，K03 全程无炸开，但放饮料段第 1 瓶滑脱（抓取按硬 mimic 调的）→ 可选 `DEX1_MIMIC_NF`，默认关 |
+
+K03 参考解对手指时序极敏感：任何改变手指节奏的改动（限速 0.1 / 0.3、5 mm 余量）都会让后面某一步（收臂 24 s、原地转身 28 s）出现同样的手指炸开而摔倒；原来那条轨迹只是恰好没触发。所以 K03 参考解回归用 `FINGER_V=0`（与改动前逐步一致，187.52 s）。根治要改 Dex1 的 mimic 模型（柔性 mimic + 重调抓取），未做。
+
+**L1 后退超时：腰回不正。** 机器人上身压在台面上，腰回不到 0.25 rad 以内，腰部保护让底盘一直等，`base_goal [-0.15, 0, 0]` 20 s 超时。改为等 `WAIST_WAIT_S` = 2 s 后底盘照常走（腰目标仍为 0，每个目标只放行一次），日志 `waist did not straighten in 2 s`。验证：`WAIST_MOVE_OK=0`（测试用，强制进入等待）时后退 0.15 m 3.2 s 到位。
 
 ## K03 放饮料段（2026-11-26）：L0 全任务成功
 

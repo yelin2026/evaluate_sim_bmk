@@ -242,6 +242,16 @@ per_ctrl = max(1, int(round(args.physics_hz / args.control_hz)))
 sim = SimulationContext(physics_dt=dt, rendering_dt=dt * per_ctrl, stage_units_in_meters=1.0)
 if SIM_SETTINGS is not None:
     log(f"physics settings (BMK 6 canonical, dt 1/{args.physics_hz:g}) on {sim_settings.apply_physics_settings(stage, SIM_SETTINGS)}")
+# Dex1 mimic compliance (sub-test): DEX1_MIMIC_NF > 0 makes the Joint2_1 -> Joint1_1 mimic a spring-damper instead
+# of a hard constraint (PhysxMimicJointAPI naturalFrequency / dampingRatio).
+DEX1_MIMIC_NF = float(os.environ.get("DEX1_MIMIC_NF", 0.0))
+if DEX1_MIMIC_NF > 0:
+    for _side in ("left", "right"):
+        _jp = stage.GetPrimAtPath(f"{ROBOT_ROOT}/joints/{_side}_hand_Joint2_1")
+        _jp.CreateAttribute("physxMimicJoint:rotX:naturalFrequency", Sdf.ValueTypeNames.Float).Set(DEX1_MIMIC_NF)
+        _jp.CreateAttribute("physxMimicJoint:rotX:dampingRatio", Sdf.ValueTypeNames.Float).Set(
+            float(os.environ.get("DEX1_MIMIC_DR", 1.0)))
+    log(f"Dex1 mimic compliant: naturalFrequency {DEX1_MIMIC_NF}, dampingRatio {os.environ.get('DEX1_MIMIC_DR', 1.0)}")
 sim.initialize_physics()
 sim.play()
 robot = SingleArticulation(ROBOT_ROOT)
@@ -590,8 +600,47 @@ GOAL = None                  # tools/g1/base_goal.py BaseGoal (floating base)
 # 0.5 m walk drifts 25 deg. So while the base is commanded to move, the waist targets are straight (0) and the base
 # waits until the measured waist is within WAIST_MOVE_OK; standing, waist yaw is limited to +-WAIST_YAW_STAND.
 WAIST_YAW_STAND = float(os.environ.get("WAIST_YAW_STAND", 1.0))
-WAIST_MOVE_OK = 0.25
-WAIST_STATE = {"limited": False, "base_waiting": False}
+WAIST_MOVE_OK = float(os.environ.get("WAIST_MOVE_OK", 0.25))   # test: 0 forces the wait (release path)
+# K01 a2f_k01_float L1: the torso leaned over the counter could not straighten (arm / torso against the table), so a
+# base_goal [-0.15, 0, 0] waited for the waist 20 s and timed out. Stepping away is what frees it: after
+# WAIST_WAIT_S of waiting the base moves anyway (waist target stays 0), once per goal.
+WAIST_WAIT_S = 2.0
+WAIST_STATE = {"limited": False, "base_waiting": False, "wait_n": 0, "released": False}
+
+
+# Dex1 finger speed limit. Joint2_1 follows Joint1_1 through a soft PhysX mimic joint (kosmo physics layer, its own
+# limits catch it); a fast finger move overruns the pair and the solver flings the finger far out of its 0.07 m travel,
+# the whole robot thrashes and falls with no contact (K01 a2f_k01_float L2: opening from the closed limit at
+# 0.4 m/s -> Joint1_1 -1.07; probe: a one-row close on empty air, even to 0.8, falls every time). Safe moves peak
+# at 0.09 m/s (Agent2FootAct) and 0.22 m/s (K03 grasp, stopped by the bar after 2.7 cm), so finger targets move at
+# most FINGER_V. Not tried with success: targets 5 mm inside the limits, a solver velocity cap (maxJointVelocity
+# 0.25), freeing Joint2_1's limits (falls at once). Fast arm swings can flick a finger the same way (K03 tuck), so
+# clients should not snap the arms either (cart_push_policy tuck is interpolated).
+FINGER_V = float(os.environ.get("FINGER_V", 0.1))      # m/s, 0 = off (full Dex1 travel 0.07 m in 0.7 s)
+FINGER_PREV, FINGER_DES = {}, {}
+
+
+def finger_rate_guard(target):
+    """Move finger targets toward the commanded value (FINGER_DES) at <= FINGER_V."""
+    t = target.copy()
+    step = FINGER_V / args.control_hz
+    for side in ("left", "right"):
+        for j in FINGER_JOINTS[side]:
+            i = idx[j]
+            FINGER_DES[i] = float(t[i])
+            p = FINGER_PREV.get(i)
+            if p is not None and FINGER_V > 0:
+                t[i] = p + float(np.clip(t[i] - p, -step, step))
+            FINGER_PREV[i] = float(t[i])
+    return t
+
+
+def with_finger_des(target):
+    """Rows start from the last applied (speed-limited) target: put the last commanded finger values back."""
+    t = target.copy()
+    for i, v in FINGER_DES.items():
+        t[i] = v
+    return t
 
 
 def waist_guard(target, bvel):
@@ -603,11 +652,19 @@ def waist_guard(target, bvel):
     waiting = False
     if moving:
         t[iw] = 0.0
-        if float(np.abs(robot.get_joint_positions()[iw]).max()) > WAIST_MOVE_OK:
-            waiting, bvel = True, np.zeros(3)
-            if GOAL is not None:
-                GOAL.cmd[:] = 0.0        # the goal command ramps up again once the torso is straight
+        wmax = float(np.abs(robot.get_joint_positions()[iw]).max())
+        if wmax > WAIST_MOVE_OK and not WAIST_STATE["released"]:
+            WAIST_STATE["wait_n"] += 1
+            if WAIST_STATE["wait_n"] > WAIST_WAIT_S * args.control_hz:
+                WAIST_STATE["released"] = True
+                print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): base moves anyway",
+                      flush=True)
+            else:
+                waiting, bvel = True, np.zeros(3)
+                if GOAL is not None:
+                    GOAL.cmd[:] = 0.0    # the goal command ramps up again once the torso is straight
     else:
+        WAIST_STATE["wait_n"], WAIST_STATE["released"] = 0, False
         t[iw[0]] = float(np.clip(t[iw[0]], -WAIST_YAW_STAND, WAIST_YAW_STAND))
     WAIST_STATE["limited"] = bool(np.abs(t[iw] - target[iw]).max() > 1e-6)
     WAIST_STATE["base_waiting"] = waiting
@@ -812,7 +869,7 @@ try:
         frames = render_frames() if (args.cams or (video_dir and step % vid_every == 0)) else {}
         if video_dir and frames and step % vid_every == 0:
             save_video(frames)
-        rows = [target]
+        rows = [with_finger_des(target)]
         explicit_bv = False
         if client is not None:
             client.send(msgpack.packb(observe(step, frames), use_bin_type=True))
@@ -861,7 +918,7 @@ try:
             ee = ee_targets(act, target) if act.get("ee") else {}
             n_rows = max([len(v) for v in fields.values()] + [len(v) for v in ee.values()], default=0)
             if n_rows:
-                rows, bv_rows, row = [], [], target.copy()
+                rows, bv_rows, row = [], [], with_finger_des(target)
                 for r in range(n_rows):
                     row = row.copy()
                     if "q" in fields:
@@ -908,6 +965,7 @@ try:
                 if GOAL.blocked:
                     log(f"{'nav_goal ' + GOAL.state if GOAL is NAVG else 'base_goal blocked (no progress)'}, stopped; "
                         f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
+            target = finger_rate_guard(target)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
                 bvel = posture_guard(bvel)
