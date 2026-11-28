@@ -159,6 +159,12 @@ runner 里的规则（`run_episode.py` `waist_guard`，只在 SONIC 下生效）
 - 观测里新增 `waist_limited`（这一步的腰目标被改过）和 `base_waiting_waist`（底座在等腰转正）。
 - 对 Agent2FootAct 的含义：要看旁边，用 `base_goal` 转身，不要大幅转腰；移动期间发的腰目标会被忽略。
 
+### 长距离收敛与“被挡”检测（2026-11-28）
+
+- **粗到位**：设定时离目标 > 0.6 m 的目标，进入 0.15 m 内、前后误差 ≤ 6 cm 并停留 3 s，就接受当前位置、只对正朝向（obs `goal_err` 照实报）。修的是 5 m 行走后剩 ~10 cm 横向误差时反复“转身-走-转回”到超时的问题（能力测试 corridor_1.0：超时 → 21 s 完成）。近距离目标（≤ 0.6 m，如 K03 站位修正）行为与之前完全一致；第一版对所有目标生效时 K03 L0 确定性失败。
+- **被挡**：直行（mode walk）且离目标 > 0.15 m 时，连续 4 s 离目标距离没缩短 3 cm，就停止该目标、速度归零，obs `goal_blocked=true`（`goal_done` 仍为 false），runner 日志 `base_goal blocked`。顶住柜台和贴着障碍物滑都能判出（能力测试：撞上后约 4–5 s 停下，原来一直推 30 s）。原地转身和 0.15 m 内不检查（检查过，会误判 K03 站位修正）。客户端应把它当作“没到位、前方被挡”，后退或换方向。
+- 验证：K03 L0 参考解 success 187.52 s（与修改前一致）；`loco_cap_bench.py` corridor_1.0、door_aligned、5 项 approach 全过，door_offset / door_angled / obstacle 判出 blocked。
+
 ## K03 放饮料段（2026-11-26）：L0 全任务成功
 
 run 20261126-132325（L0，`cart_push_policy.py` 默认参数）：**success = True，进度分 1.0，无扣分标签**，用时 187.5 s（推车约 20 s，三瓶各约 45 s）。视频 `kosmo_sim_videos/g1_sonic_K03_L0_full_success_2x.mp4`（2 倍速）。

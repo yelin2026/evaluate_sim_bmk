@@ -654,6 +654,8 @@ def observe(step, frames):
             obs["odom"] = [round(v, 4) for v in GOAL.odom(pose2)]
             obs["goal_active"] = bool(GOAL.active)
             obs["goal_done"] = bool(GOAL.done) if GOAL.goal is not None else None
+            # blocked: motion commanded but no progress for 3 s (6 s near the goal); the goal stopped (base_goal.py)
+            obs["goal_blocked"] = bool(GOAL.blocked) if GOAL.goal is not None else None
             if GOAL.goal is not None:
                 from tools.g1.base_goal import rel
                 obs["goal_err"] = [round(v, 4) for v in rel(pose2, GOAL.goal)]
@@ -776,6 +778,8 @@ try:
             target = row
             if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
+                if GOAL.blocked:
+                    log(f"base_goal blocked (no progress), stopped; goal_err {[round(v, 3) for v in GOAL.err]}")
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
                 ctrl["target"], ctrl["base_vel"] = target, bvel

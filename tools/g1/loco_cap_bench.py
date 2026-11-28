@@ -299,12 +299,13 @@ def run_goal(t):
             if DEBUG and r.n % 25 == 0:
                 print(f"[CAPD] {t['id']} t={r.t:5.2f} pose=({p[0]:+.2f},{p[1] - t['y0']:+.2f},{math.degrees(p[2]):+6.1f}) "
                       f"mode={gb.mode} err={[round(v, 3) for v in gb.err]} cmd={np.round(cmd, 2).tolist()}", flush=True)
-            if t_done is not None and r.t - t_done > 1.0:
+            if (t_done is not None and r.t - t_done > 1.0) or gb.blocked:
                 break
         r.tick(cmd)
     e = gb.err
     res = dict(r.base(), done=t_done is not None, t_done=t_done, err_xy=round(math.hypot(e[0], e[1]), 3),
-               err_yaw_deg=round(math.degrees(e[2]), 1), path_m=round(path, 2), stuck_max_s=round(stuck_max, 1))
+               err_yaw_deg=round(math.degrees(e[2]), 1), path_m=round(path, 2), stuck_max_s=round(stuck_max, 1),
+               blocked_at=round(r.t, 2) if gb.blocked else None)
     if "width" in t:
         res["max_lateral_dev"] = round(max_dev, 3)
     lim_t = t.get("limit", t["timeout"])

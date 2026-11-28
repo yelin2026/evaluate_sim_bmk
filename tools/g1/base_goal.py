@@ -3,7 +3,8 @@
 Semantics follow genie_sim's wheels POSE_DELTA: base_goal = [dx, dy, dyaw] (m, m, rad) relative to the pelvis pose
 at the moment the action arrives (the anchor), expressed in the anchor frame (x forward, y left, yaw CCW).
 The runner then generates base_vel every control step until the pelvis is within POS_TOL / YAW_TOL of the goal,
-and keeps holding it (re-engages when it drifts past twice the tolerance) until a new base_goal or an explicit
+and keeps holding it (re-engages when it drifts past HOLD_BAND x the tolerance; after a coarse arrival, see
+SETTLE_TOL, 5 cm beyond the accepted position error) until a new base_goal or an explicit
 base_vel (which cancels the goal) arrives.
 
 Controller, shaped by what the SONIC controller does well (README_sonic.md): forward walking and in-place turns are
@@ -28,6 +29,19 @@ NEAR = 0.6                   # within this, no turning towards the goal: body-fr
 TURN_ENTER, TURN_EXIT = math.radians(35), math.radians(12)
 V_FAR, W_SPOT = 0.35, 0.5
 ACC, WACC = 0.5, 1.0                     # command rate limits (m/s^2, rad/s^2)
+STUCK_S, STUCK_DIST = 4.0, 0.03         # blocked: walking (mode walk, goal still > SETTLE_TOL away) for STUCK_S without the
+                                         # distance to the goal shrinking by STUCK_DIST -> the goal stops (cmd 0, goal_blocked)
+                                         # instead of pushing on. A2A diag 11-27 K01 L0 pushed into the counter ~15 s and fell;
+                                         # bench 'obstacle' slid along the block for 30 s. Not checked while turning on the spot
+                                         # (the distance does not change then) nor within SETTLE_TOL, where small corrections are
+                                         # slow by nature (checking there broke K03 L0, bench 11-28).
+SETTLE_TOL, SETTLE_S = 0.15, 3.0         # within SETTLE_TOL, forward gap <= POS_TOL, for SETTLE_S: accept the position
+                                         # ("coarse" arrival) and only align the heading. SONIC sways +-5 cm per step and
+                                         # barely side-steps, so a 0.1 m lateral residual after a long walk never closed:
+                                         # turn-walk-turn overshot, vy did not move it, a limit cycle until the timeout
+                                         # (loco_cap_bench corridor_1.0, 2026-11-27). No turn-walk-turn inside SETTLE_TOL.
+                                         # Only for goals set more than NEAR away: short stand-point corrections keep the
+                                         # exact old behaviour (applied to them it broke K03 L0, run capfix k03_new3).
 
 
 def wrap(a):
@@ -53,6 +67,9 @@ class BaseGoal:
         self.cmd = np.zeros(3)
         self.mode = "walk"            # walk | spot (turn on the spot towards the goal) | align | hold
         self.err = [0.0, 0.0, 0.0]
+        self.settle_t, self.coarse, self.hold_pos = 0.0, False, HOLD_BAND * POS_TOL
+        self.far = False              # goal set more than NEAR away: the SETTLE rule applies (long walks only)
+        self.blocked, self.t, self.prog = False, 0.0, []
 
     def start(self, pose):
         if self.anchor is None:
@@ -63,9 +80,23 @@ class BaseGoal:
         self.anchor = tuple(pose)
         self.goal = compose(self.anchor, d)
         self.active, self.done, self.mode = True, False, "walk"
+        self.settle_t, self.coarse = 0.0, False
+        self.far = math.hypot(d[0], d[1]) > NEAR
+        self.blocked, self.t, self.prog = False, 0.0, []
 
     def cancel(self):
         self.active = False
+
+    def _stuck(self, d):
+        """True after STUCK_S of walking towards a goal > SETTLE_TOL away without getting STUCK_DIST closer."""
+        if self.mode != "walk" or d <= SETTLE_TOL or float(np.abs(self.cmd[:2]).max()) < 0.08:
+            self.prog = []
+            return False
+        self.prog.append((self.t, d))
+        while self.prog and self.prog[0][0] < self.t - STUCK_S - 1e-9:
+            self.prog.pop(0)
+        t0, d0 = self.prog[0]
+        return self.t - t0 >= STUCK_S - 0.05 and d0 - d < STUCK_DIST
 
     def odom(self, pose):
         return rel(self.anchor, pose) if self.anchor is not None else [0.0, 0.0, 0.0]
@@ -77,11 +108,21 @@ class BaseGoal:
         d = math.hypot(ex, ey)
         bearing = math.atan2(ey, ex)
         want = np.zeros(3)
-        if self.mode == "hold" and (d > HOLD_BAND * POS_TOL or abs(eyaw) > HOLD_BAND * YAW_TOL):
-            self.mode, self.done = "walk", False
-        if self.mode in ("walk", "spot") and d <= POS_TOL:
-            self.mode = "align"
-        lateral = abs(ey) > LAT_MAX and abs(ey) > 0.7 * abs(ex)     # mostly sideways: SONIC side steps barely move
+        if self.mode == "hold" and (d > self.hold_pos or abs(eyaw) > HOLD_BAND * YAW_TOL):
+            self.mode, self.done, self.settle_t, self.coarse = "walk", False, 0.0, False
+        self.t += dt
+        if self._stuck(d):
+            self.blocked, self.active, self.done = True, False, False
+            self.cmd = np.zeros(3)
+            return self.cmd.copy()
+        if self.mode in ("walk", "spot"):
+            # only a residual SONIC cannot close counts: sideways. Forward / backward gaps close with V_NEAR_MIN steps
+            # (K03 stand points: accepting a 0.08-0.12 m forward gap made the grasp miss, run capfix k03_reg)
+            self.settle_t = self.settle_t + dt if self.far and d <= SETTLE_TOL and abs(ex) <= POS_TOL else 0.0
+            if d <= POS_TOL or self.settle_t >= SETTLE_S:
+                self.mode, self.coarse = "align", d > POS_TOL
+        # mostly sideways: SONIC side steps barely move (not for small residuals: see SETTLE_TOL)
+        lateral = (d > SETTLE_TOL or not self.far) and abs(ey) > LAT_MAX and abs(ey) > 0.7 * abs(ex)
         if self.mode == "walk" and (d > NEAR or lateral) and abs(bearing) > TURN_ENTER:
             self.mode = "spot"
         if self.mode == "spot":
@@ -99,12 +140,13 @@ class BaseGoal:
                                  float(np.clip(1.5 * ey, -0.2, 0.2)) if abs(ey) > 0.02 else 0.0,
                                  float(np.clip(1.5 * eyaw, -0.5, 0.5))])
         if self.mode == "align":
-            if d > 2 * POS_TOL:
-                self.mode = "walk"
+            if d > (1.5 * SETTLE_TOL if self.coarse else 2 * POS_TOL):
+                self.mode, self.settle_t, self.coarse = "walk", 0.0, False
             elif abs(eyaw) > YAW_TOL:
                 want = np.array([0.0, 0.0, math.copysign(max(W_ALIGN_MIN, min(W_SPOT, 1.5 * abs(eyaw))), eyaw)])
             else:
                 self.mode, self.done = "hold", True
+                self.hold_pos = max(HOLD_BAND * POS_TOL, d + 0.05)
         self.done = self.mode == "hold"
         lim = np.array([ACC, ACC, WACC]) * dt
         self.cmd = self.cmd + np.clip(want - self.cmd, -lim, lim)
