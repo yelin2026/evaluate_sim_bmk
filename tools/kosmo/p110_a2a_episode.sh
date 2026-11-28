@@ -20,13 +20,48 @@ date +%s > "$W/start_epoch"
 if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考解代替被测模型（tools/kosmo/ref_server.py）
   export BMK_TARGET_FILE="$W/targets.json"
   MF=$(echo "${MANIFEST:-configs/kosmo_g2/manifest.json}" | tr , '\n' | while read -r f; do grep -q "\"$TASK\"" "$CODE/$f" && echo "$CODE/$f"; done | head -1)
-  nohup python3 "$CODE/${REF_SERVER:-tools/kosmo/ref_server.py}" --manifest-task "$TASK" --manifest "$MF" \
+  RS=${REF_SERVER:-tools/kosmo/ref_server.py}
+  if [ "$RS" = auto ]; then    # D2 的 O5：按任务从 specs/diagnosis/reference/kosmo_g2m.json 取参考解（三个任务混在一批时用）
+    RS=$(python3 -c "import json,sys;m=[x for x in json.load(open(sys.argv[2])) if x['task']==sys.argv[3]][0];print(json.load(open(sys.argv[1]))[m['kosmo_task']]['ref_server'])" \
+         "$CODE/specs/diagnosis/reference/kosmo_g2m.json" "$MF" "$TASK")
+  fi
+  nohup python3 "$CODE/$RS" --manifest-task "$TASK" --manifest "$MF" \
     --port "$PORT" --targets-file "$W/targets.json" --log "$W/ref_log.jsonl" ${REF_ARGS:-} > "$W/server.log" 2>&1 &
 else
   cd /workspace/source/agent2act
-  PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  SERVE=scripts/serve_llm.py
+  # 诊断层 D2：O1 / O2 / O3 / O4 把真值提示接到指令后（O2 另外开局就把底座放到站位，见下）（tools/kosmo/a2a_oracle_serve.py）；O1 要钩子写真值文件
+  if echo ",${ORACLE:-}," | grep -qE ",(O1|O2|O3|O4),"; then
+    SERVE="$CODE/tools/kosmo/a2a_oracle_serve.py"
+    export ORACLE_TASK="$TASK" ORACLE_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" ORACLE_LOG="$W/oracle_hints.jsonl"
+    echo ",$ORACLE," | grep -q ",O1," && export BMK_TARGET_FILE="$W/targets.json"
+  fi
+  PYTHONPATH=src nohup /usr/bin/python3.12 "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
+# O2 真值站位 / D3 开局距离扫描：回合开始时把底座放到站位，或放到原始开局与站位之间（SWEEP_START_ALPHA，1 = 原始开局）
+START=$(ORACLE="${ORACLE:-}" ALPHA="${SWEEP_START_ALPHA:-}" python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
+import json, math, os, sys
+code, task, mans = sys.argv[1], sys.argv[2], sys.argv[3]
+man = {m["task"]: m for f in mans.split(",") if f for m in json.load(open(f"{code}/{f}"))}
+m = man.get(task)
+ref = json.load(open(f"{code}/specs/diagnosis/reference/kosmo_g2m.json"))
+o2, a = "O2" in os.environ["ORACLE"].split(","), os.environ["ALPHA"]
+if m and (o2 or a):
+    st = m
+    for k in ref.get(m["kosmo_task"], {}).get("stance", "").split("."):
+        st = st.get(k) if isinstance(st, dict) else None
+    if st:
+        r = m["robot"]
+        al = 0.0 if o2 else float(a)
+        yaw0, yaw1 = math.radians(st[2]), math.radians(r[2])
+        dyaw = math.atan2(math.sin(yaw1 - yaw0), math.cos(yaw1 - yaw0))
+        print(f"{st[0] + al * (r[0] - st[0]):.4f},{st[1] + al * (r[1] - st[1]):.4f},{math.degrees(yaw0 + al * dyaw):.2f}")
+PY
+)
+if [ -n "$START" ]; then export BMK_ROBOT_START="$START"; echo "$START" > "$W/robot_start"; fi
+[ -n "${ORACLE:-}" ] && echo "$ORACLE" > "$W/oracle"
+[ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
 A2A=$!
 for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null && break; sleep 1; done
 if ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then

@@ -8,7 +8,8 @@
   7.4 逐回合溯因卡            每个没成功的回合：一句话结论、阶段条、时间线图、证据要点、模型当时的原话
   7.5 跨回合行为指标          抓空、误判抓空、滑脱后察觉、执行器拒绝、带物移动、决策粒度
   7.6 专题                    开微波炉门角曲线；跌倒前状态
-  7.7 能力上限与边界（D2/D3） 本轮未测：真值替换 / 难度扫描各开关针对本轮哪些失败、要补跑什么
+  7.7 能力上限与边界（D2/D3） 有 diag_d2d3.json（tools/kosmo/diag_bench_report.py）时给实测：各真值开关的成功率、提升及区间、
+                              是否瓶颈，O5 可行性，开局距离扫描的成功率曲线和能力边界；没有时只给补跑方案
 """
 import html
 from collections import Counter, defaultdict
@@ -73,6 +74,9 @@ def legend(kinds):
 
 
 EXTRA_CSS = """
+.verdict{background:var(--surface);border-left:3px solid var(--accent,#3b6fd8);padding:8px 12px;margin:8px 0;border-radius:4px}
+.chart{max-width:640px;margin:6px 0 14px}.chart svg{width:100%;height:auto}
+h5{margin:14px 0 6px;font-size:14px}
 .dcards{display:grid;gap:10px}.dcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0}
 .dcard>summary{cursor:pointer;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;list-style:none}
 .dcard>summary::-webkit-details-marker{display:none}.dcard>summary::before{content:"▸";color:var(--muted);font-size:12px}
@@ -202,7 +206,7 @@ def door_chart(k01):
     return f"<div class='tl'>{''.join(o)}</div><div class='lg'>{''.join(leg)}</div>"
 
 
-def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc):
+def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None):
     o = []
     w = o.append
     fails = [e for e in valid if not e["success"]]
@@ -364,16 +368,95 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc):
     perc_n = sum((D[e["task"]].get("agent") or {}).get("misjudged_empty", 0) for e in ok_diag)
     eff_eps = [f"{e['spec']} {e['layout']}" for e in fails if D[e["task"]].get("module") == "efficiency"]
     w("<h3>7.7 能力上限增益与能力边界（D2 / D3）</h3>")
-    w("<div class='na-box'>本轮未测：真值替换和难度扫描都要额外跑回合，kosmo G2 移动版还没有参考解和真值开关。下表是按本轮溯因结果定的补跑方案：每个开关针对哪些失败、能回答什么。</div>")
+    if d2d3:
+        w(d2d3_html(d2d3))
+    else:
+        w("<div class='na-box'>本轮未测：真值替换和难度扫描都要额外跑回合（tools/kosmo/p110_diag_bench.sh）。下表是按本轮溯因结果定的补跑方案：每个开关针对哪些失败、能回答什么。</div>")
     plan = [
-        ("O1 真值目标", "提示里直接给目标物体和目标桌的坐标", f"感知类失败：误判抓空 {perc_n} 次", "成功率涨多少 = 找目标 / 看清相对位置的缺口"),
-        ("O2 真值站位", "底盘直接放到参考操作位", f"站位类失败：{'、'.join(stance_eps) or '无'}", "挡门、够不着是不是主因"),
-        ("O3 真值接触位姿", "抓法、夹爪位姿换成参考解的", f"抓空 {n_empty} 次（没成功回合里）", "抓取规划的缺口；对 Agent2Act 换的是模型选的参数"),
+        ("O1 真值目标", "每次决策把目标物体 / 目标点在当前底盘坐标系下的真值坐标接到指令后", f"感知类失败：误判抓空 {perc_n} 次", "成功率涨多少 = 找目标 / 看清相对位置的缺口"),
+        ("O2 真值站位", "开局底盘直接放到参考操作位，并告诉模型已在站位", f"站位类失败：{'、'.join(stance_eps) or '无'}", "挡门、够不着是不是主因"),
+        ("O3 真值接触位姿", "参考解的抓法、接触位姿写进提示（Agent2Act 执行器只执行模型给的位姿，所以是提示版）", f"抓空 {n_empty} 次（没成功回合里）", "抓取规划的缺口"),
         ("O4 真值子目标序列", "提示里给参考步骤", f"任务规划 / 决策效率：{'、'.join(eff_eps) or '无'}", "步骤拆分和每步推进量是不是瓶颈"),
-        ("O5 特权控制器", "不调模型，直接跑参考脚本", "全部布局", "场景可行性上界；K01 G1 版参考解已 15/15，G2 移动版要重做"),
-        ("D3 难度扫描", "沿开局离操作位距离、物体离台边距离逐档跑", f"全身协调类：{'、'.join(wb_eps) or '无'}", "成功率跌到 50% 的位置 = 能力边界"),
+        ("O5 特权控制器", "不调模型，直接跑读真值的参考解（tools/kosmo/g2m/ref_*.py）", "全部布局", "场景可行性上界：O5 都做不到的布局不算模型的错"),
+        ("D3 难度扫描", "开局位姿在参考站位和原始开局之间按 alpha 插值，逐档跑", f"全身协调类：{'、'.join(wb_eps) or '无'}", "成功率跌到 50% 的位置 = 能力边界（米）"),
     ]
+    w("<h4>开关做法与针对的失败</h4>" if d2d3 else "")
     w("<div class='tbl'><table><thead><tr><th>开关</th><th>做法</th><th>本轮针对的失败</th><th>能回答</th></tr></thead><tbody>"
       + "".join(f"<tr><td>{E(a)}</td><td>{E(b)}</td><td>{E(c)}</td><td>{E(dd)}</td></tr>" for a, b, c, dd in plan) + "</tbody></table></div>")
-    w("<p class='note'>每组至少 10 个回合、带对照组，提升的 Newcombe 区间下界 &gt; 0 才判为瓶颈（bmk/oracles.py）；D3 用单调拟合 + Jeffreys 抽样给边界区间（bmk/sweep.py）。</p>")
+    w("<p class='note'>判定规则：提升的 Newcombe 95% 区间下界 &gt; 0 才判为瓶颈（bmk/oracles.py）；O5 成功率区间上界 &lt; 50% 判场景不可行；D3 用单调拟合 + Jeffreys 抽样给边界区间（bmk/sweep.py）。每组回合数少时区间很宽，结论只作方向参考。</p>")
+    return "".join(o)
+
+
+GROUP_ZH = {"base": "对照（不开开关）", "O1": "O1 真值目标", "O2": "O2 真值站位", "O3": "O3 真值接触位姿", "O4": "O4 真值子目标",
+            "O5": "O5 特权控制器（参考解）"}
+
+
+def _gname(g):
+    return GROUP_ZH.get(g) or " + ".join(GROUP_ZH.get(x, x).split(" ")[0] for x in g.split("+")) + "（组合）"
+
+
+def _pct(v):
+    return "—" if v is None else f"{v * 100:.0f}%"
+
+
+def d2d3_html(r):
+    """7.7 实测部分：diag_bench_report.py 写的 diag_d2d3.json。"""
+    o = []
+    w = o.append
+    d2, d3 = r.get("d2") or {}, r.get("d3") or {}
+    w(f"<p>实测：{r.get('n_episodes', 0)} 个有效回合，来自 {len(r.get('runs') or [])} 个批次（同一规划模型；对照组是 05 节的同模型回合加补跑）。</p>")
+    order = lambda g: (g != "base", g == "O5", len(g), g)
+    if d2:
+        w("<h4>D2 真值替换：开了开关成功率涨多少</h4>")
+        allr = d2.get("ALL") or {}
+        b = allr.get("base")
+        sig = [g for g, v in allr.items() if v.get("bottleneck")]
+        o5 = allr.get("O5")
+        lines = []
+        if sig:
+            lines.append("合计看，" + "、".join(_gname(g) for g in sig) + " 的提升区间下界 &gt; 0，是本轮的瓶颈。")
+        elif b:
+            lines.append("合计看，还没有哪个开关的提升区间下界 &gt; 0，回合数不够下“瓶颈”的结论。")
+        if o5 and o5.get("n"):
+            lines.append(f"O5 参考解 {o5['k']}/{o5['n']} 成功，场景{'可行' if o5.get('feasible') else '可能不可行'}"
+                         + (f"；对照组 {b['k']}/{b['n']}，差距 = 模型离场景上界还有多远。" if b else "。"))
+        if lines:
+            w("<div class='verdict'>" + "".join(lines) + "</div>")
+        for spec in sorted(d2, key=lambda s: (s == "ALL", s)):
+            res = d2[spec]
+            w(f"<h5>{'合计' if spec == 'ALL' else E(spec)}</h5><div class='tbl'><table><thead><tr><th>组</th><th>回合</th><th>成功</th>"
+              "<th>成功率（Wilson 95%）</th><th>平均进度</th><th>比对照提升（Newcombe 95%）</th><th>判定</th></tr></thead><tbody>")
+            for g in sorted(res, key=order):
+                v = res[g]
+                up = (f"{v['uplift'] * 100:+.0f} 点（{v['uplift_ci'][0] * 100:+.0f}…{v['uplift_ci'][1] * 100:+.0f}）"
+                      if v.get("uplift") is not None else "—")
+                if g == "base":
+                    verdict = "对照"
+                elif g == "O5":
+                    verdict = "场景可行" if v.get("feasible") else ("场景可能不可行" if "feasible" in v else "—")
+                elif "uplift" not in v:
+                    verdict = "缺对照"
+                else:
+                    verdict = "<b>瓶颈</b>" if v.get("bottleneck") else "未达显著"
+                w(f"<tr><td>{E(_gname(g))}</td><td class='num'>{v['n']}</td><td class='num'>{v['k']}</td>"
+                  f"<td class='num'>{_pct(v['rate'])}（{_pct(v['ci'][0])}–{_pct(v['ci'][1])}）</td>"
+                  f"<td class='num'>{_pct(v.get('progress'))}</td><td class='num'>{up}</td><td>{verdict}</td></tr>")
+            w("</tbody></table></div>")
+    if d3:
+        w("<h4>D3 难度扫描：开局离参考站位越远，成功率怎么掉</h4>")
+        w("<p class='note'>难度值 = 开局底盘到参考操作站位的距离（米）；0 = 开局就在站位，最远一档 = 原始开局（直接用对照组 / O5 的回合）。K02 原始开局就是抓取站位，没有这条轴。</p>")
+        stz = {"inside": "在扫描范围内", "beyond_hardest": "最难一档仍 ≥ 50%（边界在更远处）", "below_easiest": "最容易一档已 &lt; 50%"}
+        for kind in ("sweep", "sweep_ref"):
+            for spec, rep in sorted((d3.get(kind) or {}).items(), key=lambda kv: (kv[0] == "ALL", kv[0])):
+                who = "参考解" if kind == "sweep_ref" else "被测模型"
+                bd = rep.get("boundary")
+                ci = rep.get("boundary_ci95")
+                bt = (f"能力边界 ≈ {bd:.2f} m" + (f"（95% 区间 {ci[0]:.2f}–{ci[1]:.2f} m）" if ci else "")) if bd is not None else stz.get(rep.get("boundary_status"), rep.get("boundary_status") or "—")
+                w(f"<h5>{'合计' if spec == 'ALL' else E(spec)} · {who}：{bt}</h5>")
+                w("<div class='tbl'><table><thead><tr><th>离站位（m）</th><th>回合</th><th>成功</th><th>成功率（Wilson 95%）</th><th>单调拟合</th></tr></thead><tbody>"
+                  + "".join(f"<tr><td class='num'>{lv['value']:.2f}</td><td class='num'>{lv['n']}</td><td class='num'>{lv['success']}</td>"
+                            f"<td class='num'>{_pct(lv['sr'])}（{_pct(lv['ci95'][0])}–{_pct(lv['ci95'][1])}）</td><td class='num'>{_pct(lv['fit'])}</td></tr>"
+                            for lv in rep.get("levels") or []) + "</tbody></table></div>")
+                if rep.get("svg"):
+                    w(f"<div class='chart'>{rep['svg']}</div>")
     return "".join(o)

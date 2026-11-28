@@ -9,15 +9,17 @@ DEADLINE=${1:?截止时间}; FILTER=${2:-.}
 WS=${WS_HOST:-gpu}; P=${P110_HOST:-P110}
 REPO=/home/yelin/codes/maxinsights_sim_self
 KOSMO_WS=/home/yelin/codes/genie_sim_assets/background/kosmo_appliances
-RUN_ID=${POLICY:-a2a}_$(date +%Y%m%d_%H%M%S)
+RUN_ID=${RUN_PREFIX:-${POLICY:-a2a}}_$(date +%Y%m%d_%H%M%S)
 CODE_VER=$(ssh "$WS" "cd $REPO && echo \$(git rev-parse --short HEAD)\$(git diff --quiet HEAD -- bmk tools configs contracts specs || echo +本地改动)")
 ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
   | ssh "$P" "mkdir -p /mnt/data/yelin/sim/runs/$RUN_ID/code && tar -C /mnt/data/yelin/sim/runs/$RUN_ID/code -xf - && echo '$CODE_VER' > /mnt/data/yelin/sim/runs/$RUN_ID/code/CODE_VERSION"
-ssh "$WS" "tar -C $KOSMO_WS -cf - tasks genie_g2 physics" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances"
-ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source | grep -v __pycache__ | tar -cf - -T -" \
+# CODE_ONLY=1：只同步评测代码，不动 P110 上共用的 kosmo 资产和 genie_sim（别的会话在用；诊断批默认这样）
+[ "${CODE_ONLY:-0}" = 1 ] || ssh "$WS" "tar -C $KOSMO_WS -cf - tasks genie_g2 physics" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances"
+[ "${CODE_ONLY:-0}" = 1 ] || ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source | grep -v __pycache__ | tar -cf - -T -" \
   | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim/source"
-ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-configs/kosmo_g2/manifest.json} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} REF_ARGS='${REF_ARGS:-}' SLOTS_PER_GPU=${SLOTS_PER_GPU:-3} MAX_PARALLEL=${MAX_PARALLEL:-3} A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json} nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_batch.sh $RUN_ID '$DEADLINE' '$FILTER' > /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
+ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && P110_GPUS='${P110_GPUS:-0 2 3 6 7}' ORACLE='${ORACLE:-}' SWEEP_START_ALPHA='${SWEEP_START_ALPHA:-}' POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-configs/kosmo_g2/manifest.json} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} REF_ARGS='${REF_ARGS:-}' SLOTS_PER_GPU=${SLOTS_PER_GPU:-3} MAX_PARALLEL=${MAX_PARALLEL:-3} A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json} nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_batch.sh $RUN_ID '$DEADLINE' '$FILTER' > /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
 # 看门狗：额度暂停 / 续跑，全部结束后自动汇总、剪视频、出两份报告（report/<run_id>/report/）
-[ "${POLICY:-a2a}" = ref ] || ssh "$P" "cd /tmp && nohup /usr/bin/python3.11 /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_watchdog.py $RUN_ID --deadline '$DEADLINE' ${QUOTA_RESET:+--reset '$QUOTA_RESET'} > /mnt/data/yelin/sim/out/watchdog_$RUN_ID.stdout 2>&1 < /dev/null &"
+# 不起看门狗：参考解（POLICY=ref）、Gemini（没有额度暂停）、诊断批（ORACLE / SWEEP_START_ALPHA，从头跑、不续跑）
+[ "${POLICY:-a2a}" = ref ] || [ -n "${ORACLE:-}${SWEEP_START_ALPHA:-}" ] || [[ "${A2A_CONFIG:-}" == *gemini* ]] || ssh "$P" "cd /tmp && nohup /usr/bin/python3.11 /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/kosmo/p110_a2a_watchdog.py $RUN_ID --deadline '$DEADLINE' ${QUOTA_RESET:+--reset '$QUOTA_RESET'} > /mnt/data/yelin/sim/out/watchdog_$RUN_ID.stdout 2>&1 < /dev/null &"
 echo "$RUN_ID"
 echo "报告：P110 /mnt/data/yelin/sim/report/$RUN_ID/report/{five_layer,pipeline}/index.html（跑完自动生成）"

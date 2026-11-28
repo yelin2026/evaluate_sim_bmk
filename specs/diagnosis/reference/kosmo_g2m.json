@@ -1,0 +1,36 @@
+{
+ "_doc": "kosmo 三个 BMK 的移动版 G2（g2crsb90d）诊断层参考：D2 真值开关 O1–O5 的内容和 D3 扫描轴。tools/kosmo/a2a_oracle_serve.py（O1/O3/O4 提示）、tools/kosmo/p110_a2a_episode.sh（O2 站位、O5 参考解、D3 开局距离）读它。O3 对 Agent2Act 是提示版：把参考解用的抓法 / 接触位姿写进提示，不替换模型输出的位姿（Agent2Act 的执行器只执行模型给的末端位姿）。stance 是从清单条目里取站位的字段路径；o2 是 O2 开局传送到站位后给模型的提示。",
+ "open_microwave": {
+  "spec": "K01",
+  "ref_server": "tools/kosmo/g2m/ref_open_microwave.py",
+  "stance": "stance",
+  "o2": "The robot base has already been placed at the reference operating stance in front of the microwave, beside the door's sweep area. Do not drive the base forward: the counter is directly ahead. Open the door from here with the arm; only small base corrections (a few centimetres) if the handle is out of reach.",
+  "objects": {"Microwave": "the microwave (its door hinge is on one side; the vertical bar handle is on the opposite edge of the door)"},
+  "goal": null,
+  "o3": "Reference contact: grasp the vertical bar handle on the free edge of the microwave door with the LEFT gripper (fingers closing around the bar), then pull it along a circular arc centred on the door hinge until the door is at about 85 degrees; release and move the hand back. Keep the base still at the operating stance while pulling, and do not stand in the area the door sweeps through.",
+  "o4": ["Drive the base from the aisle to the operating stance in front of the microwave (beside the door's sweep area, not in it).", "Move the left gripper to the vertical bar handle on the door's free edge and close it around the bar.", "Pull the handle along an arc around the door hinge until the door is open past 60 degrees (about 85 degrees).", "Release the handle and move the hand back without pushing the door closed."]
+ },
+ "move_orange_to_table": {
+  "spec": "K02",
+  "ref_server": "tools/kosmo/g2m/ref_move_orange.py",
+  "stance": "plan.grasp_stance",
+  "o2": "The robot base is already at the reference grasp stance for the orange. Do not drive the base until the orange is grasped and the arm is in its carry pose; then drive to the goal booth table.",
+  "objects": {"Orange": "the orange to move"},
+  "goal": {"key": "plan.place_xy", "label": "placement point on the goal booth table"},
+  "o3": "Reference contact: top grasp with the RIGHT gripper, fingers pointing down: pre-grasp 12 cm above the orange, descend vertically until the gripper centre is about 2.4 cm below the orange centre and 1 cm forward of it, close the gripper gently, lift 10 cm, then pull the hand back 20 cm and up 15 cm into a carry pose over the aisle before driving.",
+  "o4": ["From the start (already the grasp stance), move the right gripper to 12 cm above the orange with fingers pointing down.", "Descend vertically and close the gripper on the orange; lift 10 cm.", "Retract to a carry pose (back 20 cm, up 15 cm) and hold the arm still.", "Drive the base slowly along the aisle to the goal booth table (sideways in the aisle, turn only in the open area), keeping the arm still.", "Lower the hand, place the orange on the table about 5 mm above the surface, open the gripper, and lift the hand 10 cm."]
+ },
+ "cart_drinks_to_cart": {
+  "spec": "K03",
+  "ref_server": "tools/kosmo/g2m/ref_cart_drinks.py",
+  "stance": "route.stance",
+  "o2": "The robot base has already been placed at the reference stance in front of the three bottles on the bar counter, with the cart within reach. Do not drive the base; do all three bottles from here, with at most small base corrections (a few centimetres).",
+  "objects": {"GrapeJuice": "grape juice bottle", "OrangeJuice": "orange juice bottle", "Cola": "cola bottle", "ShoppingCart": "shopping cart (basket on top)"},
+  "goal": null,
+  "o3": "Reference contact: side grasp each bottle with the arm on the cart's side (right arm unless the cart is on the left), fingers pointing forward and closing horizontally around the bottle's middle; lift 12 cm, move over the near end of the cart basket (the handle end) and open the gripper there; return the arm to its start posture before the next bottle.",
+  "o4": ["Drive to the stance in front of the three bottles on the bar counter.", "For each bottle in turn: side-grasp it at mid height, lift 12 cm.", "Move it over the near (handle) end of the cart basket and release it inside the basket.", "Return the arm to its start posture, then do the next bottle until all three are in the cart."]
+ },
+ "sweep_axes": {
+  "start_distance": {"doc": "开局离操作站位的距离：开局位姿在清单 robot（原始开局）和站位之间按 alpha 线性插值，alpha=1 为原始开局（最难），0 为站位；难度值 = 到站位的距离（米）", "alphas": [0.0, 0.25, 0.5, 0.75, 1.0]}
+ }
+}

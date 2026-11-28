@@ -40,7 +40,7 @@ bash tools/kosmo/a2a_report/make_reports.sh <数据目录>        # 已有汇总
 | `pick_clips.py` | 第 09 节“出错视频”：按失败模式选代表回合、算剪辑区间、从全长视频剪片（见下“评测视频怎么选、怎么剪”） | 改选片规则 |
 | `gen_report.py` | 五层测评报告 HTML | 改版式 |
 | `diag_data.py` | 07 节溯因的数据（`a2a_report_data.py` 逐回合调用，写进 episodes.jsonl 的 `diag`）：执行阶段、责任模块、证据；阶段定义、模块判定规则、察觉关键词都在这里 | 改溯因规则 |
-| `diag_report.py` | 07 节溯因的排版（gen_report.py 调用）：方法与数据量、责任模块、阶段漏斗、逐回合溯因卡、行为指标、专题、D2/D3 补跑方案 | 改溯因版式 |
+| `diag_report.py` | 07 节溯因的排版（gen_report.py 调用）：方法与数据量、责任模块、阶段漏斗、逐回合溯因卡、行为指标、专题、D2/D3 实测（有 diag_d2d3.json 时）或补跑方案 | 改溯因版式 |
 | `gen_pipeline_report.py` | 仿真链路测试报告 HTML；测试项通过与否、遗留问题按规则判定 | 改链路测试项 |
 | `report_style.py` | 两份报告共用样式 | 改样式 |
 | `make_reports.sh` | 入口 | — |
@@ -91,6 +91,19 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 - K03 三瓶不限顺序，链式条件成功率按“前一个检查点和这个都达成 ÷ 前一个达成”算（11-27 前按个数比，出现过 300%）。
 
 真值替换（D2）和难度扫描（D3）要额外跑回合；没跑时 7.7 节按本轮溯因结果列补跑方案（每个开关针对哪些失败），不编数字。
+
+跑法（kosmo 移动版 G2）：
+1. 在 Mac 上 `WS_HOST=<工作站> bash tools/kosmo/p110_diag_bench.sh "<截止>" "<任务过滤>" <组>...`，组有 base、O1–O4（可用 + 组合）、O2、O5、sweep:<alpha>、sweep_ref:<alpha>。开关内容在 specs/diagnosis/reference/kosmo_g2m.json：
+   - O1 / O3 / O4：tools/kosmo/a2a_oracle_serve.py 把提示接到 Agent2Act 的任务指令后。
+   - O2：开局底盘传送到站位（钩子的 BMK_ROBOT_START），并提示模型已在站位。
+   - O5：跑参考解。
+   - D3：开局在站位和原始开局之间插值。
+2. 在 P110 上 `bash tools/kosmo/diag_d2d3_build.sh <报告数据目录> <批次目录>...`，写 diag_d2d3.json。数据目录里原有的 episodes.jsonl 当对照组，只算同一规划模型的回合。
+3. `make_reports.sh <报告数据目录>`。7.7 节给出：
+   - 各组成功率（Wilson 区间）；
+   - 比对照提升的 Newcombe 区间，下界 > 0 判瓶颈；
+   - O5 可行性；
+   - 开局距离扫描的成功率曲线和能力边界。
 
 ## 写作规则（`report_spec.RULES`）
 

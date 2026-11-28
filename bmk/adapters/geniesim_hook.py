@@ -18,6 +18,8 @@
   BMK_TARGET_FILE  测试用旁路：每 0.25 s 把各物体中心、两个夹爪中心在机器人 base_link 系下的位置写进这个 JSON，
                  供 tools/scripted_grasp_server.py 做闭环抓取。正式评测不要设（被测模型不应拿到真值）
   BMK_TEST_BASE_SHIFT  测试用：回合开始时把机器人底座沿自身朝向平移这么多米（底盘固定的任务里让目标进入可达范围）
+  BMK_ROBOT_START  诊断用："x,y,yaw_deg"：回合开始时把机器人底座放到这个世界系位姿（D2 的 O2 真值站位、D3 的开局距离扫描，
+                 见 tools/kosmo/p110_diag_bench.sh）；z 和倾角保持原样
   BMK_INIT       1 = 回合开始时按规格卡 init 初始化前置状态（站位、关节、摆放、抓持），见 bmk/init.py
   BMK_INIT_SETTLE  初始化后等多少秒再核对前置状态，默认 0.7（合拢期按回原位 0.6 s 刚结束；越晚，被测模型的动作影响越大）；核对结果写进 result.json 的 init / valid
   BMK_SEED       初始化采样（站位距离等）的随机种子，默认 0
@@ -521,6 +523,17 @@ class BmkJudgeHook(HookBase):
                 self.errors.append(f"find_prims {type(e).__name__}: {e}")
         self.init = None
         # 难度参数：没在 BMK_BINDINGS 里给的取第一档
+        start = os.environ.get("BMK_ROBOT_START")
+        if start:
+            try:
+                x, y, yd = (float(v) for v in start.split(","))
+                pos, _q = env.api_core.get_obj_world_pose("robot")
+                h = math.radians(yd) / 2      # 绕世界 z 轴的朝向，四元数 (w, x, y, z)
+                env.api_core.reset_robot_base([x, y, float(pos[2])], [math.cos(h), 0.0, 0.0, math.sin(h)])
+                _log(f"诊断：底座放到 ({x:.3f}, {y:.3f}, {yd:.1f}°)，原位 ({float(pos[0]):.3f}, {float(pos[1]):.3f})")
+            except Exception as e:
+                self.errors.append(f"robot_start {type(e).__name__}: {e}")
+                _log(self.errors[-1])
         diff = {k: v[0] for k, v in ((self.spec or {}).get("difficulty") or {}).items()}
         bind = {**self.bindings, "difficulty": {**diff, **self.bindings.get("difficulty", {})}}
         from .geniesim_snapshot import (Restorer, Snapshotter, load_snapshot, reset_cache, restore_lock_s, restore_spec,
