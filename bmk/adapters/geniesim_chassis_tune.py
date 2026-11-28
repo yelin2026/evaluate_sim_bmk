@@ -9,10 +9,12 @@
      0.97 m/s、过冲 9 cm）。base_move（Agent2Act 按 0.5 m/s 算段长）和导航技能都受益。
    段长到点以后的保持伺服不受影响。
 
-2. BMK_SETTLE_CHASSIS_TOL='0.02,1.0,0.03'（位置 m、朝向 °、线速度 m/s）
+2. BMK_SETTLE_CHASSIS_TOL='0.02,1.0,0.005'（位置 m、朝向 °、线速度 m/s）
    按需等停稳：free_base 任务每次取观测前要等整机停稳（genie_sim pi_env._wait_robot_settled），其中底盘要求离目标
    < 2 mm、< 0.1°、速度 < 5 mm/s —— 推车、贴着柜台、手臂反作用推底盘时几乎达不到，每次白等满 2 仿真秒。这里把底盘
    这一项放宽到给定值（手臂 / 腰 / 头 / 夹爪的判据不变），停得够稳就开始下一步。
+   速度阈值别放宽：2026-11-28 放到 3 cm/s 时，底盘还在漂就取观测，Agent2Act 的“末端位姿 vs 关节正解”一致性检查
+   差 1.5 cm、五个候选全被拒（K02 L2 第一步就结束）。只放宽位置 / 朝向（被手臂反作用推开回不到 2 mm 以内的情况）。
    逻辑照搬 pi_env._wait_robot_settled（genie_sim a3995e9），只把三个底盘阈值换成参数。
 """
 from __future__ import annotations
@@ -98,7 +100,7 @@ def install_settle(pos_m: float, yaw_deg: float, speed: float) -> None:
                     yaw = abs(pi_env._normalize_angle(target[2] - pi_env._quat_wxyz_to_yaw(motion["orientation"])))
                     ready = ready and xy < pos_m and yaw < yaw_tol
                     ready = ready and np.linalg.norm(motion["linear_velocity"][:2]) < speed
-                    ready = ready and abs(motion["angular_velocity"][2]) < max(speed, 0.005) * 2
+                    ready = ready and abs(motion["angular_velocity"][2]) < 0.005
             stable_since = (stable_since if stable_since is not None else now) if ready else None
             if stable_since is not None and now - stable_since >= stable_for:
                 stats["settle_ok"] += 1

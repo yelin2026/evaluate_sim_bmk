@@ -140,7 +140,7 @@ def main():
     ap.add_argument("--record", default="true")
     ap.add_argument("--metrics-only", action="store_true")
     ap.add_argument("--settle-timeout", default="0", help="BMK_SETTLE_TIMEOUT：观测前等底盘停稳的上限（仿真秒）。导航测评缺省 0："
-                    "导航技能自己拆小段控速，不需要每段停稳（空串 = genie_sim 缺省 2 s）")
+                    "导航技能自己拆小段控速，不需要每段停稳（default = genie_sim 缺省 2 s）")
     a = ap.parse_args()
     cases_doc = json.load(open(a.cases))
     cases = {c["id"]: c for c in cases_doc["cases"]}
@@ -180,7 +180,7 @@ def main():
                BMK_TARGET_FILE=str(W / "targets.json"), BMK_ROBOT_START=",".join(str(v) for v in case["start"]),
                BMK_NAV_ACTORS=json.dumps(nav_actors), BMK_SCENE_IMPULSE="1", BMK_SIM_PACED_HZ="30", BMK_CONTROL_HZ="30",
                BMK_REACH="0")
-    if a.settle_timeout != "":
+    if a.settle_timeout not in ("", "default"):
         env["BMK_SETTLE_TIMEOUT"] = a.settle_timeout
     if case.get("carry"):
         env["BMK_INIT"] = "1"
