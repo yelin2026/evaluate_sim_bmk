@@ -104,7 +104,14 @@ PY
   else
     warn "Gemini 代理没起（bash tools/bmk.sh proxy；只跑参考解可以不要）"
     if [ "$GEMINI_AUTH" = adc ]; then :
-    else [ -s "$GEMINI_TOKEN_FILE" ] && ok "Vertex 访问令牌文件 $GEMINI_TOKEN_FILE（$(( ($(date +%s) - $(stat -c %Y "$GEMINI_TOKEN_FILE")) / 60 )) 分钟前更新）" || bad "缺令牌文件 $GEMINI_TOKEN_FILE"; fi
+    fi
+  fi
+  if [ "$GEMINI_AUTH" = token-file ]; then   # 令牌 1 小时有效，推送每 45 分钟一次：超过 60 分钟没更新就是推送停了
+    if [ -s "$GEMINI_TOKEN_FILE" ]; then
+      local age=$(( ($(date +%s) - $(stat -c %Y "$GEMINI_TOKEN_FILE")) / 60 ))
+      [ $age -lt 60 ] && ok "Vertex 访问令牌文件 $GEMINI_TOKEN_FILE（$age 分钟前更新）" \
+        || bad "Vertex 令牌 $age 分钟没更新（已过期）：看工作站上 tools/vertex_token_push.sh 还在不在跑"
+    else bad "缺令牌文件 $GEMINI_TOKEN_FILE（工作站：tools/vertex_token_push.sh <本机>:$GEMINI_TOKEN_FILE）"; fi
   fi
   if [ "$GEMINI_AUTH" = adc ]; then   # 真换一次访问令牌（不打印令牌）：账号有定期重新登录的策略时 refresh_token 会失效（invalid_rapt）
     local r3; r3=$("$HOST_PY" - "$GEMINI_ADC" <<'PY'
