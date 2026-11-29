@@ -64,8 +64,11 @@ do_doctor() {
     if (cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && ${HOSTENV:+$HOSTENV} bash -c 'PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}" /usr/bin/python3.12 -c "import agent2act.cli"') >/dev/null 2>&1; then
       ok "镜像环境里 Agent2Act 能导入"
     else bad "镜像环境里导入 agent2act.cli 失败（缺包？cd $GENIE_SIM_DIR/source/agent2act 后用 HOSTENV 跑 python3.12 -c 'import agent2act.cli' 看报错）"; fi
-    [ -e /workspace ] && [ -e /geniesim_assets ] && ok "/workspace、/geniesim_assets 链接在" \
-      || warn "/workspace 或 /geniesim_assets 不在：genie_sim 的任务文件按这两个路径找资产（mm-dev4：sudo .../bin/geniesim-host-links.sh）"
+    # 镜像里 genie_sim 各包是可编辑安装、路径写死 /workspace/source/*/src：宿主机模式实际 import 的是 /workspace 指向的那份
+    if [ "$(readlink -f /workspace 2>/dev/null)" = "$(readlink -f "$GENIE_SIM_DIR")" ]; then ok "/workspace → $GENIE_SIM_DIR（实际 import 的就是这份 genie_sim）"
+    else bad "/workspace 指向 $(readlink -f /workspace 2>/dev/null || echo 无)，不是站点的 GENIE_SIM_DIR：镜像按 /workspace 导入 genie_sim，会用错版本（sudo ln -sfn $GENIE_SIM_DIR /workspace）"; fi
+    [ -e /geniesim_assets ] && ok "/geniesim_assets 链接在" \
+      || bad "/geniesim_assets 不在：genie_sim 的任务文件按这个路径找资产（sudo ln -sfn $ASSETS_DIR /geniesim_assets）"
   fi
   # genie_sim、资产
   [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git describe --tags --always 2>/dev/null || echo '版本未知')）" \
@@ -74,7 +77,7 @@ do_doctor() {
     local r; r=$(bash "$REPO/tools/genie_sim_overlay.sh" check "$GENIE_SIM_DIR/.bmk_overlay_manifest" "$GENIE_SIM_DIR" 2>&1)
     [ $? = 0 ] && ok "$r" || bad "$r"
   else
-    warn "没装 genie_sim 改动包（kosmo 任务配置、Agent2Act 补丁）：bash tools/genie_sim_overlay.sh apply <包> $GENIE_SIM_DIR"
+    warn "genie_sim 不是从发布包装的（没有校验清单）：建议 bash tools/genie_sim_overlay.sh apply genie_sim-<版本>.tar.gz <空目录> 后把 GENIE_SIM_DIR 指过去"
   fi
   local K="$ASSETS_DIR/background/kosmo_appliances"
   if [ -d "$K/tasks" ]; then

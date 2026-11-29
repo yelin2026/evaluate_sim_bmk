@@ -449,7 +449,7 @@ def d2d3_html(r):
             w("</tbody></table></div>")
     if d3:
         w("<h4>D3 难度扫描：开局离参考站位越远，成功率怎么掉</h4>")
-        w("<p class='note'>难度值 = 开局底盘到参考操作站位的距离（米）；0 = 开局就在站位，最远一档 = 原始开局（直接用对照组 / O5 的回合）。K02 原始开局就是抓取站位，没有这条轴。</p>")
+        w("<p class='note'>难度值 = 开局底盘到参考操作站位的距离（米）；0 = 开局就在站位，最远一档 = 原始开局（直接用对照组 / O5 的回合）。K02 原始开局就是抓取站位，没有这条轴；K03 的“站位”取推车终点，购物车随开局同步平移（0 = 车已推到吧台、人站在把手后），难度值 = 剩余推车距离。</p>")
         stz = {"inside": "在扫描范围内", "beyond_hardest": "最难一档仍 ≥ 50%（边界在更远处）", "below_easiest": "最容易一档已 &lt; 50%"}
         for kind in ("sweep", "sweep_ref"):
             for spec, rep in sorted((d3.get(kind) or {}).items(), key=lambda kv: (kv[0] == "ALL", kv[0])):
