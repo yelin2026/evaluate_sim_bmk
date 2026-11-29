@@ -25,17 +25,18 @@
    - **host**：解到本地，再用包装脚本把镜像的 site 目录、库路径、ROS 环境带进来，例子是 mm-dev4 的 `bin/geniesim-host-env.sh`。另外还要建两个链接，例子是 mm-dev4 的 `bin/geniesim-host-links.sh`：
      - `/workspace` → genie_sim 源码
      - `/geniesim_assets` → 资产目录
-2. **genie_sim（修改版，发布包自带）**：
-   - 评测代码运行时会 import genie_sim：用它的 `geniesim benchmark run` 起仿真，用它里面的 Agent2Act 当被测方，参考解也调它的逆解。genie_sim 里有我们改过的代码（Agent2Act 补丁、kosmo 任务配置），**只能用发布包里这份**，不能拿智元的上游版本代替。
-   - 发布包里的 `genie_sim-<版本>.tar.gz` 是工作站上那份 genie_sim 的完整源码，约 200 MB，含 `source/`、`3rdparty/`、许可文件。不含输出、Isaac 缓存、create_bmk 生成的 `bmkgen_*` 任务。包里的 `GENIE_SIM_VERSION.txt` 记录了基线提交和改过的文件。
-   - 解到一个空目录，再把站点配置的 `GENIE_SIM_DIR` 指过去：
+2. **genie_sim 修改版（`genie_sim_maxinsights` 仓库）**：
+   - 评测代码运行时会 import genie_sim：用它的 `geniesim benchmark run` 起仿真，用它里面的 Agent2Act 当被测方，参考解也调它的逆解。genie_sim 里有我们改过的代码（Agent2Act 补丁、kosmo 任务配置），**只能用这个仓库**，不能拿智元的上游版本代替。
+   - 仓库的第一个提交是智元上游 a3995e9 原样，之后是我们的改动。改了什么见仓库里的 `MAXINSIGHTS.md`。
+   - 本仓库的 `configs/genie_sim.ref` 记着配套的 genie_sim 提交。clone 后检出这个提交，再把站点配置的 `GENIE_SIM_DIR` 指过去：
 
      ```bash
-     bash tools/genie_sim_overlay.sh apply genie_sim-<版本>.tar.gz /data/sim/genie_sim
+     git clone <genie_sim_maxinsights 仓库> /data/sim/genie_sim
+     git -C /data/sim/genie_sim checkout $(head -1 configs/genie_sim.ref)
      ```
 
-   - ctr 模式会把这个目录挂成容器里的 `/workspace`。host 模式要让 `/workspace` 链接到它，因为镜像按 `/workspace` 导入 genie_sim。`doctor` 会检查链接方向，并按清单校验每个文件。
-   - 已经有一份同基线的 genie_sim、只想补上我们的改动时，也可以只用改动包 `genie_sim_overlay-<版本>.tar.gz`（`apply` 时会核对基线提交）。
+   - ctr 模式会把这个目录挂成容器里的 `/workspace`。host 模式要让 `/workspace` 链接到它，因为镜像按 `/workspace` 导入 genie_sim。`doctor` 会检查链接方向，并核对 genie_sim 的提交与 `configs/genie_sim.ref` 一致、没有未提交的改动。
+   - 没有 git 访问权限的机器，可以用离线包：工作站上运行 `bash tools/genie_sim_overlay.sh pack-full <genie_sim 目录> genie_sim.tar.gz`，拷过去后执行 `apply genie_sim.tar.gz <空目录>`。`doctor` 会按包里的清单逐个校验文件。
 3. **genie_sim 资产和 kosmo 资产包**：
    - 资产：约 16 GB，从工作站 `/home/yelin/codes/genie_sim_assets` 拷一次。
    - kosmo 资产包：kosmo 家电店的场景、布局、物理参数会随 BMK 建设更新，所以单独打成资产包（约 5 MB），每次更新后重装：

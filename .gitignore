@@ -8,3 +8,4 @@ out/
 .pytest_cache/
 ._*
 /third_party/
+.venv_agent

@@ -1,8 +1,51 @@
 # maxinsights_sim_self
 
-My simulation development code. It runs in the Genie Sim container `geniesim4` (Isaac Sim 6.2).
+MaxInsights simulation code. It runs in the Genie Sim container `geniesim4` (Isaac Sim 6.2).
 
-**Simulated BMK evaluation**: what it does, the image it runs in and how to use it are in [docs/USAGE.md](docs/USAGE.md). Installing it on a new machine is covered in [docs/INSTALL.md](docs/INSTALL.md). Site configs are in `configs/site/`; the entry point is `tools/bmk.sh`.
+## Simulated BMK evaluation
+
+This repo evaluates robot policies in genie_sim + Isaac Sim:
+- **Tasks:** three AgiBot G2 mobile tasks in the kosmo appliance store. K01 opens the microwave, K02 brings an orange to a booth table, K03 pushes a cart and loads drinks. Each task has 5 layouts.
+- **Policy under test:** Agent2Act + Gemini 4 Argon (via Vertex AI) by default, or a ground-truth reference solver.
+- **Output:** a five-layer evaluation report (Task / Subtask / Capability / Diagnosis / Time) and evaluation videos.
+
+Docs:
+- [docs/USAGE.md](docs/USAGE.md): features, the image, how to run, outputs, FAQ.
+- [docs/INSTALL.md](docs/INSTALL.md): installing on a new machine.
+
+### Quick start
+
+You need two repos: this one, and **`genie_sim_maxinsights`, our modified genie_sim**. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work. `configs/genie_sim.ref` pins the matching genie_sim commit.
+
+```bash
+git clone <maxinsights_sim_self repo> && cd maxinsights_sim_self
+git clone <genie_sim_maxinsights repo> /data/sim/genie_sim
+git -C /data/sim/genie_sim checkout $(head -1 configs/genie_sim.ref)
+cp configs/site/example.env configs/site/<machine>.env    # data dir, GENIE_SIM_DIR, assets, RUNNER, GPUs, Gemini auth
+export BMK_SITE=<machine>
+bash tools/bmk.sh install      # create dirs, then self-check; fix every ✗ before going on
+bash tools/bmk.sh proxy        # Gemini → Vertex AI proxy (skip for reference-solver runs)
+bash tools/bmk.sh smoke        # acceptance: reference solver on K01 L0, ~10 min
+bash tools/bmk.sh run "<deadline>" "_l[0-4]$"     # one round, 15 episodes
+bash tools/bmk.sh report round1 <run_id>         # report + videos
+```
+
+These are not in git and must be set up separately (see INSTALL.md §2):
+- **geniesim4 image:** `registry.agibot.com/genie-sim/geniesim4:latest`, about 32 GB.
+- **genie_sim base assets:** about 16 GB.
+- **kosmo scene assets:** about 5 MB.
+- **Vertex AI credentials.**
+
+Verified sites:
+
+| Site | Mode | Config |
+|---|---|---|
+| P110 | containerd | `configs/site/p110.env` |
+| MaxMerlin devbox mm-dev4 | host | `configs/site/mm-dev4.env` |
+
+**Licensing:** genie_sim_maxinsights keeps all of AgiBot's license files. Agent2Act is MPL-2.0, per file: the modified files are distributed as source and keep their notices. Check with legal before sharing outside the company.
+
+## Other contents
 
 ## kosmo/: Kosmo appliance-store scene + Unitree G1 task scenes
 Scene data is not in this repo:

@@ -71,13 +71,22 @@ do_doctor() {
       || bad "/geniesim_assets 不在：genie_sim 的任务文件按这个路径找资产（sudo ln -sfn $ASSETS_DIR /geniesim_assets）"
   fi
   # genie_sim、资产
-  [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git describe --tags --always 2>/dev/null || echo '版本未知')）" \
+  [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git -c safe.directory="*" describe --tags --always 2>/dev/null || echo '版本未知')）" \
     || bad "genie_sim 不对：$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py 不存在"
-  if [ -f "$GENIE_SIM_DIR/.bmk_overlay_manifest" ]; then
+  local want; want=$(grep -m1 -oE '^[0-9a-f]{40}' "$REPO/configs/genie_sim.ref" 2>/dev/null)
+  local have; have=$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)
+  if [ -n "$have" ] && [ -f "$GENIE_SIM_DIR/MAXINSIGHTS.md" ]; then
+    # genie_sim_maxinsights 仓库：按 configs/genie_sim.ref 核对提交
+    local dirty; dirty=$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" status --porcelain --untracked-files=no 2>/dev/null | wc -l)
+    if [ "$have" = "$want" ]; then ok "genie_sim 修改版仓库，提交 ${have:0:8} = configs/genie_sim.ref"
+    elif git -c safe.directory="*" -C "$GENIE_SIM_DIR" merge-base --is-ancestor "$want" "$have" 2>/dev/null; then warn "genie_sim 提交 ${have:0:8} 比 configs/genie_sim.ref（${want:0:8}）新：没按这个组合验收过"
+    else bad "genie_sim 提交 ${have:0:8} 不是 configs/genie_sim.ref 要的 ${want:0:8}（cd $GENIE_SIM_DIR && git fetch && git checkout ${want:0:8}）"; fi
+    [ "$dirty" = 0 ] || warn "genie_sim 有 $dirty 个已跟踪文件被改过但没提交（git -C $GENIE_SIM_DIR status）：结果可能和别人的对不上"
+  elif [ -f "$GENIE_SIM_DIR/.bmk_overlay_manifest" ]; then
     local r; r=$(bash "$REPO/tools/genie_sim_overlay.sh" check "$GENIE_SIM_DIR/.bmk_overlay_manifest" "$GENIE_SIM_DIR" 2>&1)
     [ $? = 0 ] && ok "$r" || bad "$r"
   else
-    warn "genie_sim 不是从发布包装的（没有校验清单）：建议 bash tools/genie_sim_overlay.sh apply genie_sim-<版本>.tar.gz <空目录> 后把 GENIE_SIM_DIR 指过去"
+    warn "$GENIE_SIM_DIR 不是 MaxInsights 修改版 genie_sim（不是 genie_sim_maxinsights 仓库，也没有发布包清单）：测评必须用修改版，见 docs/INSTALL.md"
   fi
   local K="$ASSETS_DIR/background/kosmo_appliances"
   if [ -d "$K/tasks" ]; then
