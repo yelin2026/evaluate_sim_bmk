@@ -20,6 +20,8 @@
   BMK_TEST_BASE_SHIFT  测试用：回合开始时把机器人底座沿自身朝向平移这么多米（底盘固定的任务里让目标进入可达范围）
   BMK_ROBOT_START  诊断用："x,y,yaw_deg"：回合开始时把机器人底座放到这个世界系位姿（D2 的 O2 真值站位、D3 的开局距离扫描，
                  见 tools/kosmo/p110_diag_bench.sh）；z 和倾角保持原样
+  BMK_OBJ_SHIFT  诊断用："<物体id>:dx,dy;..."：回合开始时把物体（其下所有动态刚体）平移 dx,dy 米、朝向不变、速度清零。
+                 K03 的 O2 / 开局距离扫描：购物车跟机器人一起挪（只挪机器人，车留在原地，推车检查点判不过）
   BMK_INIT       1 = 回合开始时按规格卡 init 初始化前置状态（站位、关节、摆放、抓持），见 bmk/init.py
   BMK_INIT_SETTLE  初始化后等多少秒再核对前置状态，默认 0.7（合拢期按回原位 0.6 s 刚结束；越晚，被测模型的动作影响越大）；核对结果写进 result.json 的 init / valid
   BMK_SEED       初始化采样（站位距离等）的随机种子，默认 0
@@ -563,6 +565,12 @@ class BmkJudgeHook(HookBase):
             except Exception as e:
                 self.errors.append(f"robot_start {type(e).__name__}: {e}")
                 _log(self.errors[-1])
+        if os.environ.get("BMK_OBJ_SHIFT"):
+            try:
+                _log(f"诊断：物体平移 {self._shift_objects(env, os.environ['BMK_OBJ_SHIFT'])}")
+            except Exception as e:
+                self.errors.append(f"obj_shift {type(e).__name__}: {e}")
+                _log(self.errors[-1])
         diff = {k: v[0] for k, v in ((self.spec or {}).get("difficulty") or {}).items()}
         bind = {**self.bindings, "difficulty": {**diff, **self.bindings.get("difficulty", {})}}
         from .geniesim_snapshot import (Restorer, Snapshotter, load_snapshot, reset_cache, restore_lock_s, restore_spec,
@@ -689,6 +697,40 @@ class BmkJudgeHook(HookBase):
                 raise RuntimeError(f"{oid} 找不到刚体 prim")
             pos = self._last_pos.get(oid, (0.0, 0.0, 0.0))
             sim.apply_force_at_pos(sid, PhysicsSchemaTools.sdfPathToInt(path), carb.Float3(*f), carb.Float3(*pos), "Force")
+
+    def _shift_objects(self, env, spec: str) -> dict:
+        """BMK_OBJ_SHIFT：物体 id 下所有非运动学刚体一起平移（车轮等子刚体不散架），朝向不变，速度清零。"""
+        import numpy as np
+        from isaacsim.core.utils.stage import get_current_stage
+        from pxr import Usd, UsdPhysics
+        stage = get_current_stage()
+        jobs, out = [], {}
+        for item in spec.split(";"):
+            if not item.strip():
+                continue
+            oid, d = item.split(":")
+            dx, dy = (float(v) for v in d.split(","))
+            root = self.reader.objects.get(oid.strip()) if self.reader else None
+            rp = stage.GetPrimAtPath(root) if root else None
+            if not rp or not rp.IsValid():
+                raise RuntimeError(f"找不到物体 {oid} 的 prim（{root}）")
+            paths = [str(p.GetPath()) for p in Usd.PrimRange(rp) if p.HasAPI(UsdPhysics.RigidBodyAPI)
+                     and not UsdPhysics.RigidBodyAPI(p).GetKinematicEnabledAttr().Get()]
+            if not paths:
+                raise RuntimeError(f"{oid} 下没有动态刚体")
+            jobs += [(q, dx, dy) for q in paths]
+            out[oid] = {"dx": dx, "dy": dy, "bodies": len(paths)}
+
+        def _do():
+            from isaacsim.core.prims import SingleRigidPrim
+            for path, dx, dy in jobs:
+                rb = SingleRigidPrim(path)
+                pos, q = rb.get_world_pose()
+                rb.set_world_pose(np.array([float(pos[0]) + dx, float(pos[1]) + dy, float(pos[2])]), q)
+                rb.set_linear_velocity(np.zeros(3))
+                rb.set_angular_velocity(np.zeros(3))
+        env.api_core.run_on_physics_loop(_do)
+        return out
 
     def _find_prims(self, pattern: str) -> None:
         """标契约用：在运行中的场景里找名字匹配正则的 prim，连同世界包围盒写到 found_prims.json。

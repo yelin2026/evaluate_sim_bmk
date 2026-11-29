@@ -1,5 +1,5 @@
 {
- "_doc": "kosmo 三个 BMK 的移动版 G2（g2crsb90d）诊断层参考：D2 真值开关 O1–O5 的内容和 D3 扫描轴。tools/kosmo/a2a_oracle_serve.py（O1/O3/O4 提示）、tools/kosmo/p110_a2a_episode.sh（O2 站位、O5 参考解、D3 开局距离）读它。O3 对 Agent2Act 是提示版：把参考解用的抓法 / 接触位姿写进提示，不替换模型输出的位姿（Agent2Act 的执行器只执行模型给的末端位姿）。stance 是从清单条目里取站位的字段路径；o2 是 O2 开局传送到站位后给模型的提示；stance_teleport=false 的任务不做 O2 / 开局距离扫描（汇总排除，见 stance_teleport_why）。",
+ "_doc": "kosmo 三个 BMK 的移动版 G2（g2crsb90d）诊断层参考：D2 真值开关 O1–O5 的内容和 D3 扫描轴。tools/kosmo/a2a_oracle_serve.py（O1/O3/O4 提示）、tools/kosmo/p110_a2a_episode.sh（O2 站位、O5 参考解、D3 开局距离）读它。O3 对 Agent2Act 是提示版：把参考解用的抓法 / 接触位姿写进提示，不替换模型输出的位姿（Agent2Act 的执行器只执行模型给的末端位姿）。stance 是从清单条目里取站位的字段路径；o2 是 O2 开局传送到站位后给模型的提示；stance_yaw 给站位朝向的字段路径（缺省取站位第 3 个数）；carry 是开局时跟机器人同步挪的物体（from / to 为原始位置 / alpha=0 位置的字段路径）；stance_teleport=false 的任务不做 O2 / 开局距离扫描（汇总排除）。",
  "open_microwave": {
   "spec": "K01",
   "ref_server": "tools/kosmo/g2m/ref_open_microwave.py",
@@ -23,10 +23,11 @@
  "cart_drinks_to_cart": {
   "spec": "K03",
   "ref_server": "tools/kosmo/g2m/ref_cart_drinks.py",
-  "stance": "route.stance",
-  "stance_teleport": false,
-  "stance_teleport_why": "K03 第一个子任务是把购物车推到吧台，route.stance 是推完车后的站位；只传送机器人、车留在原处，推车检查点判不过、参考解去够不在那里的把手而摔倒（11-28：sweep_ref alpha 0 / 0.5 共 0/10）。O2 和开局距离扫描对 K03 不适用，汇总时排除。",
-  "o2": "The robot base has already been placed at the reference stance in front of the three bottles on the bar counter, with the cart within reach. Do not drive the base; do all three bottles from here, with at most small base corrections (a few centimetres).",
+  "stance": "route.push_end",
+  "stance_yaw": "route.push_yaw",
+  "carry": {"obj": "ShoppingCart", "from": "cart", "to": "route.cart_goal"},
+  "carry_doc": "K03 第一个子任务是推车到吧台：开局轴取推车这一段——机器人在推车终点（route.push_end，朝向 push_yaw）和原始开局之间插值，购物车同步在 cart_goal 和原始位置之间插值（钩子 BMK_OBJ_SHIFT 平移车），alpha=0 = 车已在吧台、人站在把手后；难度值 = 剩余推车距离。11-28 只挪机器人时 0/10，已改。",
+  "o2": "The shopping cart has already been pushed to the bar counter and the robot stands behind it at the handle, where pushing ends. Do not push the cart further. Turn to face the three bottles on the counter and put them into the cart basket one by one; only small base moves are needed.",
   "objects": {"GrapeJuice": "grape juice bottle", "OrangeJuice": "orange juice bottle", "Cola": "cola bottle", "ShoppingCart": "shopping cart (basket on top)"},
   "goal": null,
   "o3": "Reference contact: side grasp each bottle with the arm on the cart's side (right arm unless the cart is on the left), fingers pointing forward and closing horizontally around the bottle's middle; lift 12 cm, move over the near end of the cart basket (the handle end) and open the gripper there; return the arm to its start posture before the next bottle.",

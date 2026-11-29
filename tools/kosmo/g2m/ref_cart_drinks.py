@@ -51,6 +51,12 @@ a = ap.parse_args()
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 M = next(m for m in json.load(open(a.manifest or os.path.join(_REPO, "configs/kosmo_g2m/cart_drinks.json"))) if m["task"] == a.manifest_task)
 RT = M["route"]
+# 诊断层 D3 / O2 开局把购物车平移过（p110_a2a_episode.sh 设 BMK_OBJ_SHIFT="ShoppingCart:dx,dy"）：记的原位跟着挪，
+# 否则 “走到推车位” 会走回清单里的老位置
+for _it in os.environ.get("BMK_OBJ_SHIFT", "").split(";"):
+    if _it.startswith("ShoppingCart:"):
+        _dx, _dy = (float(v) for v in _it.split(":")[1].split(","))
+        M["cart"] = [M["cart"][0] + _dx, M["cart"][1] + _dy] + list(M["cart"][2:])
 ARM = RT["arm"]
 OTHER = "left" if ARM == "right" else "right"
 SIDE_SIGN = -1.0 if ARM == "right" else 1.0          # 车在机器人哪一侧（机器人系 y 的符号）
