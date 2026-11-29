@@ -37,7 +37,7 @@ kosmo 家电店场景，智元 G2 移动版（g2crsb90d：轮式底盘，双臂�
 |---|---|
 | 镜像 | `registry.agibot.com/genie-sim/geniesim4:latest`（智元发布），镜像 ID `sha256:853a8f5eb8c8…`，2026-11-12 构建，约 32 GB |
 | 系统 | Ubuntu 24.04.3 LTS |
-| 仿真 | Isaac Sim 6.2.0-rc.15；genie_sim 用修改版仓库 `genie_sim_maxinsights`（智元 a3995e9 加我们的改动，提交见 `configs/genie_sim.ref`），挂成 `/workspace` |
+| 仿真 | Isaac Sim 6.2.0-rc.15；genie_sim 用修改版仓库 `genie_sim_maxinsights`（智元 a3995e9 加我们的改动，作为子模块挂在 `genie_sim_maxinsights/`），挂成 `/workspace` |
 | 机器人中间件 | ROS 2 Jazzy |
 | Python | 3.12.3（torch 2.11.0+cu128、jsonschema、PyYAML、numpy、OpenCV、Pillow） |
 | 其他 | ffmpeg 6.1.1（录像用 libvpx-vp9） |
@@ -63,8 +63,7 @@ export BMK_SITE=p110            # 或 mm-dev4，或你新建的 configs/site/<�
 ### 4.1 第一次：安装和自检
 
 ```bash
-git clone <genie_sim_maxinsights 仓库> <站点的 GENIE_SIM_DIR>                                              # 修改版 genie_sim
-git -C <站点的 GENIE_SIM_DIR> checkout $(head -1 configs/genie_sim.ref)                                   # 检出配套提交
+git submodule update --init genie_sim_maxinsights   # 修改版 genie_sim（clone 时用了 --recursive 就已经有了）
 bash tools/bmk.sh install       # 建数据目录、拷字体，然后自动 doctor
 bash tools/genie_sim_overlay.sh apply kosmo_assets-<版本>.tar.gz <资产目录>/background/kosmo_appliances      # kosmo 资产包
 bash tools/bmk.sh doctor        # 每项都 ✓ 再往下
@@ -163,7 +162,7 @@ bash tools/bmk.sh report round1_diag <对照组 run_id> --diag <各诊断批 run
 | 回合 `episode_ended` 且进度低 | 多半是分到的墙钟不够被截断（批次日志里有“提醒：走满时限约要 N 分钟”）。截止时间放宽或减少并行 |
 | `LLM HTTP status 400 / invalid_rapt` | Vertex 凭证失效：重新 ADC 登录，或改 token-file 由工作站推令牌 |
 | 录像为空（`encoder failed or produced no frames`） | host 模式缺库：把缺的库目录加进 `HOST_LD_EXTRA`（`doctor` 会检查 ffmpeg） |
-| 各机器结果对不上 | 检查 genie_sim 提交和 kosmo 资产包是否同一版本（`doctor` 核对 `configs/genie_sim.ref` 和资产清单；`run_config.json` 记录了这批用的 genie_sim 目录和提交） |
+| 各机器结果对不上 | 检查 genie_sim 提交和 kosmo 资产包是否同一版本（`doctor` 核对子模块锁定的 genie_sim 提交和资产清单；`run_config.json` 记录了这批用的 genie_sim 目录和提交） |
 | MaxMerlin 开发机上 Isaac 起不来（`Resource temporarily unavailable`） | 平台进程数上限约 7500，同时起的仿真太多。每卡不超过 3 槽 |
 
 ## 8. 代码结构（评测相关部分）

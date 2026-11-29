@@ -10,7 +10,7 @@ export MSS_MIRROR=${MSS_MIRROR:-/home/yelin/codes/genie_sim/output/mss_nav} MSS_
 . "$HERE/tools/_env.sh"
 # 自己的镜像目录：只同步代码，不动仓库的 out（_env.sh 的 mss_sync 会把仓库 out 软链接改到镜像，2026-11-28 因此弄断过别的窗口的 out）
 mkdir -p "$MSS_MIRROR/out"
-rsync -a --delete --exclude=/.git --exclude=/out --exclude=__pycache__ --exclude=.venv_agent --exclude='._*' "$HERE/" "$MSS_MIRROR/"
+rsync -a --delete --exclude=/.git --exclude=/genie_sim_maxinsights --exclude=/out --exclude=__pycache__ --exclude=.venv_agent --exclude='._*' "$HERE/" "$MSS_MIRROR/"
 RUN=${RUN:-store_$(date +%Y%m%d_%H%M%S)}
 PORT=${PORT:-18987}
 OUT=$MSS_CTR/out/nav/$RUN

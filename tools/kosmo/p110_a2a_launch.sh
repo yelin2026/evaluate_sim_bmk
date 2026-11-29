@@ -14,7 +14,7 @@ REPO=/home/yelin/codes/maxinsights_sim_self
 KOSMO_WS=/home/yelin/codes/genie_sim_assets/background/kosmo_appliances
 RUN_ID=${RUN_PREFIX:-${POLICY:-a2a}}_$(date +%Y%m%d_%H%M%S)
 CODE_VER=$(ssh "$WS" "cd $REPO && echo \$(git rev-parse --short HEAD)\$(git diff --quiet HEAD -- bmk tools configs contracts specs || echo +本地改动)")
-ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
+ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=./genie_sim_maxinsights --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
   | ssh "$P" "mkdir -p $SIM_ROOT/runs/$RUN_ID/code && tar -C $SIM_ROOT/runs/$RUN_ID/code -xf - && echo '$CODE_VER' > $SIM_ROOT/runs/$RUN_ID/code/CODE_VERSION"
 # CODE_ONLY=1：只同步评测代码，不动 P110 上共用的 kosmo 资产和 genie_sim（别的会话在用；诊断批默认这样）
 [ "${CODE_ONLY:-0}" = 1 ] || ssh "$WS" "tar -C $KOSMO_WS -cf - tasks genie_g2 physics" | ssh "$P" "tar -C $ASSETS_DIR/background/kosmo_appliances -xf - ${UIDOPT:+&& $UIDOPT $ASSETS_DIR/background/kosmo_appliances}"

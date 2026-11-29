@@ -1,0 +1,4 @@
+[submodule "genie_sim_maxinsights"]
+	path = genie_sim_maxinsights
+	url = ../genie_sim_maxinsights.git
+	branch = main

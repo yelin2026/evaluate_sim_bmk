@@ -73,14 +73,14 @@ do_doctor() {
   # genie_sim、资产
   [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git -c safe.directory="*" describe --tags --always 2>/dev/null || echo '版本未知')）" \
     || bad "genie_sim 不对：$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py 不存在"
-  local want; want=$(grep -m1 -oE '^[0-9a-f]{40}' "$REPO/configs/genie_sim.ref" 2>/dev/null)
+  local want; want=$(git -C "$REPO" ls-tree HEAD genie_sim_maxinsights 2>/dev/null | awk '$2=="commit"{print $3}')
   local have; have=$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)
   if [ -n "$have" ] && [ -f "$GENIE_SIM_DIR/MAXINSIGHTS.md" ]; then
-    # genie_sim_maxinsights 仓库：按 configs/genie_sim.ref 核对提交
+    # genie_sim_maxinsights 仓库：按本仓库子模块 genie_sim_maxinsights/ 锁定的提交核对
     local dirty; dirty=$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" status --porcelain --untracked-files=no 2>/dev/null | wc -l)
-    if [ "$have" = "$want" ]; then ok "genie_sim 修改版仓库，提交 ${have:0:8} = configs/genie_sim.ref"
-    elif git -c safe.directory="*" -C "$GENIE_SIM_DIR" merge-base --is-ancestor "$want" "$have" 2>/dev/null; then warn "genie_sim 提交 ${have:0:8} 比 configs/genie_sim.ref（${want:0:8}）新：没按这个组合验收过"
-    else bad "genie_sim 提交 ${have:0:8} 不是 configs/genie_sim.ref 要的 ${want:0:8}（cd $GENIE_SIM_DIR && git fetch && git checkout ${want:0:8}）"; fi
+    if [ "$have" = "$want" ]; then ok "genie_sim 修改版仓库，提交 ${have:0:8} = 子模块锁定的提交"
+    elif git -c safe.directory="*" -C "$GENIE_SIM_DIR" merge-base --is-ancestor "$want" "$have" 2>/dev/null; then warn "genie_sim 提交 ${have:0:8} 比子模块锁定的 ${want:0:8} 新：没按这个组合验收过"
+    else bad "genie_sim 提交 ${have:0:8} 不是子模块锁定的 ${want:0:8}（仓库里 git submodule update --init genie_sim_maxinsights；GENIE_SIM_DIR 指别处时 cd $GENIE_SIM_DIR && git fetch && git checkout ${want:0:8}）"; fi
     [ "$dirty" = 0 ] || warn "genie_sim 有 $dirty 个已跟踪文件被改过但没提交（git -C $GENIE_SIM_DIR status）：结果可能和别人的对不上"
   elif [ -f "$GENIE_SIM_DIR/.bmk_overlay_manifest" ]; then
     local r; r=$(bash "$REPO/tools/genie_sim_overlay.sh" check "$GENIE_SIM_DIR/.bmk_overlay_manifest" "$GENIE_SIM_DIR" 2>&1)
@@ -181,7 +181,7 @@ do_run() {   # <截止> <过滤>
   local ver; ver=$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null)$(cd "$REPO" && git diff --quiet HEAD -- bmk tools configs contracts specs 2>/dev/null || echo +本地改动)
   mkdir -p "$SIM_ROOT/runs/$rid/code" "$SIM_ROOT/out/$rid"
   # 代码快照：这批跑完前改代码不影响它
-  tar -C "$REPO" --exclude=.git --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
+  tar -C "$REPO" --exclude=.git --exclude=./genie_sim_maxinsights --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
   echo "$ver" > "$SIM_ROOT/runs/$rid/code/CODE_VERSION"
   site_chown -R "$SIM_ROOT/runs/$rid/code"
   POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \

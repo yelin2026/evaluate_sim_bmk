@@ -21,7 +21,7 @@ export MSS_REPO MSS_CTR MSS_MIRROR
 mss_sync() {
   [ "${MSS_NO_SYNC:-0}" = 1 ] && return 0
   mkdir -p "$MSS_MIRROR/out"
-  rsync -a --delete --exclude=/.git --exclude=/out --exclude=__pycache__ --exclude=.pytest_cache \
+  rsync -a --delete --exclude=/.git --exclude=/genie_sim_maxinsights --exclude=/out --exclude=__pycache__ --exclude=.pytest_cache \
         --exclude='._*' "$MSS_REPO/" "$MSS_MIRROR/"
   # repo/out -> mirror/out (only when out is missing or already a link; a real directory is left alone)
   if [ ! -e "$MSS_REPO/out" ] || [ -L "$MSS_REPO/out" ]; then

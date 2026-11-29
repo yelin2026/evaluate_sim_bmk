@@ -15,13 +15,11 @@ Docs:
 
 ### Quick start
 
-You need two repos: this one, and **`genie_sim_maxinsights`, our modified genie_sim**. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work. `configs/genie_sim.ref` pins the matching genie_sim commit.
+Our modified genie_sim (repo `genie_sim_maxinsights`) is a **git submodule at `genie_sim_maxinsights/`**, pinned to the matching commit. Clone with `--recursive` to get both in one step. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work.
 
 ```bash
-git clone <maxinsights_sim_self repo> && cd maxinsights_sim_self
-git clone <genie_sim_maxinsights repo> /data/sim/genie_sim
-git -C /data/sim/genie_sim checkout $(head -1 configs/genie_sim.ref)
-cp configs/site/example.env configs/site/<machine>.env    # data dir, GENIE_SIM_DIR, assets, RUNNER, GPUs, Gemini auth
+git clone --recursive <maxinsights_sim_self repo> && cd maxinsights_sim_self   # already cloned without it: git submodule update --init
+cp configs/site/example.env configs/site/<machine>.env    # data dir, assets, RUNNER, GPUs, Gemini auth (GENIE_SIM_DIR defaults to ./genie_sim_maxinsights)
 export BMK_SITE=<machine>
 bash tools/bmk.sh install      # create dirs, then self-check; fix every ✗ before going on
 bash tools/bmk.sh proxy        # Gemini → Vertex AI proxy (skip for reference-solver runs)
