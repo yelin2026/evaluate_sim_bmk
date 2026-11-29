@@ -22,6 +22,11 @@ case "$cmd" in
     base=$(git rev-parse HEAD)
     tmp=$(mktemp -d)
     git ls-files -m -o --exclude-standard -- source | grep -v '__pycache__\|/bmkgen_\|\.pyc$' > "$tmp/files"
+    # 改过的上游文件所在项目的许可文件一起带上（Agent2Act 是 MPL-2.0：分发改过的文件要附源码并保留许可声明）
+    for d in $(git ls-files -m -- source | grep -v '__pycache__\|/bmkgen_' | cut -d/ -f1-2 | sort -u); do
+      find "$d" -maxdepth 2 -type f \( -name 'LICENSE*' -o -path "$d/LICENSES/*" \) 2>/dev/null || true
+    done >> "$tmp/files"
+    [ -f LICENSE ] && echo LICENSE >> "$tmp/files"
     { echo "base $base"; xargs -a "$tmp/files" -d '\n' md5sum; } > "$tmp/BMK_OVERLAY_MANIFEST.txt"
     tar -czf "$OUT" -T "$tmp/files" -C "$tmp" BMK_OVERLAY_MANIFEST.txt
     echo "改动包 $OUT：$(wc -l < "$tmp/files") 个文件，基线 genie_sim ${base:0:7}，$(du -h "$OUT" | cut -f1)"

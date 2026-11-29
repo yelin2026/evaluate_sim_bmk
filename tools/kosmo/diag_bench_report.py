@@ -70,11 +70,18 @@ def _teleport_ok(r):
     if not (g.startswith("sweep") or "O2" in g.split("+")):
         return True
     cfg = REF.get((MAN.get(r["task"]) or {}).get("kosmo_task"), {})
-    if cfg.get("stance_teleport", True):
+    why = None
+    if not cfg.get("stance_teleport", True):
+        why = cfg.get("stance_teleport_why", "")
+    elif cfg.get("carry") and not (Path(a.runs_root) / r["run"] / r["task"] / "obj_shift").exists():
+        # 要跟着挪的物体（K03 购物车）没挪：11-29 加 BMK_OBJ_SHIFT 之前的回合，只挪了机器人，场景不成立
+        why = (f"旧版开局：只传送机器人、{cfg['carry']['obj']} 没跟着挪（加 BMK_OBJ_SHIFT 之前跑的），场景不成立，"
+               "参考解也做不成；用 11-29 起车随开局平移的回合")
+    if why is None:
         return True
     x = excluded[f"{r['spec']} {g}"]
     x["n"] += 1
-    x["why"] = cfg.get("stance_teleport_why", "")
+    x["why"] = why
     return False
 
 
