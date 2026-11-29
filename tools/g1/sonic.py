@@ -79,6 +79,15 @@ SOLVER_ITERS = (8, 4)                       # G129_CFG_WITH_DEX3_WHOLEBODY in Hu
 # planner V2 modes used here
 IDLE, SLOW_WALK, WALK, OBJECT_CARRYING = 0, 1, 2, 21
 STATIC_MODES = {0, 4, 5, 6, 7, 9}
+# planner_sonic with height -1 (its "default") in the kneel / lying modes 5, 6, 7 returns a broken reference (root z
+# jumping 0.9 -> 8.5 m between frames; the robot fell in 2 s, capability bench 11-27); any explicit height gives the
+# normal kneel (root 0.38 m two knees / 0.42 m one knee, same for 0.3-0.7). Squat (4) and idle are fine with -1.
+KNEEL_MODES, KNEEL_HEIGHT = {5, 6, 7}, 0.5
+BEND_MIN = 0.05                             # rad, waist pitch above which SonicLoco.waist_direct applies
+BEND_KI, BEND_INT_MAX = 3.0, 0.45           # 1/s, rad: integral on the waist-pitch target while bending
+# waist-pitch PD while bending (x the rax gains 28.4 / 0.91): with the plain gains a 15 deg bend oscillated 10-30 deg
+# at ~2.5 Hz and SONIC stepped back 0.55-0.75 m; kd x6 alone sagged to 26 deg; x4 / x8: 15.3 deg, drift 0.09 m (bench)
+BEND_KP_X, BEND_KD_X = 4.0, 8.0
 # facing at most FACING_LEAD ahead of the measured heading while turning (10 deg: in-place turns crawl at 0.1 rad/s;
 # 30 deg: 0.36-0.40 rad/s); with wz ~ 0 a facing more than FACING_SNAP off the heading is pulled back to it
 # (bench S7: after an in-place LEFT turn the robot still swings back ~15 deg, clients close the loop on heading)
@@ -288,6 +297,8 @@ class SonicWBC:
     def set_posture(self, mode=IDLE, height=-1.0):
         """Standing posture (planner V2 static mode: 0 idle, 4 squat, 5 / 6 kneel ...) and its planner height
         (-1 = the planner's default). Used while the base command is zero; forces a replan."""
+        if int(mode) in KNEEL_MODES and height < 0:
+            height = KNEEL_HEIGHT
         self.posture = (int(mode), float(height))
         self.last_state = None
 
@@ -389,6 +400,16 @@ class SonicLoco:
         self.arm_prev = None
         self.started = False
         self.raw = np.zeros(29, np.float32)
+        # bend at the waist: SONIC keeps the torso upright whatever waist-pitch reference it gets (bench bend_*: 30 deg
+        # asked -> 2-7 deg); with waist_direct the caller's waist-pitch target goes straight to the joint PD (like the
+        # direct arms, plus an integral term: the waist PD sags under the torso) while it asks for more than BEND_MIN,
+        # SONIC balances the rest. Off unless the caller asks for a bend (runner action "waist_bend"): task files
+        # start with small waist pitches (K03 0.108 rad) and executing those changed the K03 reference run.
+        self.waist_direct = False
+        self.wp_full = self.body[SONIC_ORDER.index("waist_pitch_joint")]
+        self.wp_int = 0.0                     # integral correction (waist PD kp 28 N m/rad sags under the torso)
+        self.bend_gain_hook = None            # fn(active): stiffer waist-pitch PD while bending (bend_gain_hook())
+        self.bend_on = False
 
     def hold(self, target_full):
         """Before the controller starts (landing): body at the SONIC default, upper body at the caller's target."""
@@ -423,8 +444,40 @@ class SonicLoco:
         out[self.body] = tgt
         if self.arm_mode == "direct":
             out[self.arm_full] = tf[self.arm_full]
+        if self.waist_direct and abs(tf[self.wp_full]) > BEND_MIN:
+            des = float(tf[self.wp_full])
+            self.wp_int = float(np.clip(self.wp_int + BEND_KI * (des - float(q_full[self.wp_full])) * CONTROL_DT,
+                                        -BEND_INT_MAX, BEND_INT_MAX))
+            out[self.wp_full] = des + self.wp_int
+            bend = True
+        else:
+            self.wp_int = 0.0
+            bend = False
+        if bend != self.bend_on:
+            self.bend_on = bend
+            if self.bend_gain_hook is not None:
+                self.bend_gain_hook(bend)
         return out
 
+
+
+def bend_gain_hook(robot):
+    """SonicLoco.bend_gain_hook for this articulation: waist-pitch kp x BEND_KP_X, kd x BEND_KD_X while bending, the
+    gains read now (call after configure_gains) otherwise."""
+    view = robot._articulation_view
+    wp = list(robot.dof_names).index("waist_pitch_joint")
+
+    def as_np(v):
+        return np.array(v.cpu() if hasattr(v, "cpu") else v, dtype=float).reshape(-1)
+    kp0, kd0 = (as_np(v) for v in view.get_gains())
+    kp1, kd1 = kp0.copy(), kd0.copy()
+    kp1[wp] *= BEND_KP_X
+    kd1[wp] *= BEND_KD_X
+
+    def hook(active):
+        kp, kd = (kp1, kd1) if active else (kp0, kd0)
+        view.set_gains(kps=kp[None], kds=kd[None])
+    return hook
 
 # ---------------------------------------------------------------- Isaac setup helpers
 def configure_usd(stage, root_path):

@@ -15,6 +15,9 @@ tests (ids, --tests is a comma list of ids or prefixes; "all"):
   approach_*   short goals (side 0.3, back 0.3, forward 0.15, diagonal + 30 deg, turn 180)   pass: done <= 10 s
   squat_H / kneel   planner squat at height H (or default) / kneel, hold 6 s, stand up       pass: pelvis drop
                                                                                                (>= 0.10 m), no fall, back up <= 4 s
+  bend_*       bend forward at the waist (pitch P deg) with the arms hanging, standing or squatting (planner
+               squat height H), hold 5 s, straighten                    pass: no fall, tilt <= 30 deg, palm reach
+               reported (lowest palm height above the floor, forward reach from the pelvis)
   ramp_D       walk up a D-degree ramp (5 / 8 / 12) onto a platform                           pass: done, no fall
   sill_H       cross a door sill H cm high (2 / 4)                                            pass: done, no fall
   push_*       lateral velocity kick 0.4 / 0.8 m/s while standing / walking                   pass: no fall
@@ -38,6 +41,7 @@ ap.add_argument("--models", default="/geniesim_assets/robot/unitree_g1/sonic")
 ap.add_argument("--tests", default="all")
 ap.add_argument("--out", default="")
 ap.add_argument("--arm-kp-scale", type=float, default=6.0)
+ap.add_argument("--trace", action="store_true", help="posture tests: print pelvis z / reference z / tilt every 0.2 s")
 args = ap.parse_args()
 
 from isaacsim import SimulationApp  # noqa: E402
@@ -84,7 +88,7 @@ pm.CreateDynamicFrictionAttr(1.0)
 pm.CreateRestitutionAttr(0.0)
 PhysxSchema.PhysxMaterialAPI.Apply(mat.GetPrim()).CreateFrictionCombineModeAttr("max")
 plane = UsdGeom.Mesh.Define(stage, "/World/ground")
-plane.CreatePointsAttr([(-50, -50, 0), (50, -50, 0), (50, 600, 0), (-50, 600, 0)])
+plane.CreatePointsAttr([(-50, -50, 0), (50, -50, 0), (50, 1200, 0), (-50, 1200, 0)])
 plane.CreateFaceVertexCountsAttr([4])
 plane.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
 UsdPhysics.CollisionAPI.Apply(plane.GetPrim())
@@ -181,8 +185,12 @@ for tid, g in (("approach_side", (0, 0.3, 0)), ("approach_back", (-0.3, 0, 0)), 
     test(tid, z, "goal", start=(0, 0, 0), goal_rel=g, timeout=15.0, limit=10.0)
 z += 1
 for tid, mode, h in (("squat_default", 4, -1.0), ("squat_0.6", 4, 0.6), ("squat_0.5", 4, 0.5), ("squat_0.4", 4, 0.4),
-                     ("kneel", 5, -1.0)):
+                     ("kneel", 5, -1.0), ("kneel_one", 6, -1.0)):
     test(tid, z, "posture", mode=mode, height=h)
+z += 1
+for tid, P, h in (("bend_stand_15", 15, None), ("bend_stand_30", 30, None), ("bend_squat0.6_30", 30, 0.6),
+                  ("bend_squat0.5_30", 30, 0.5), ("bend_kneel_30", 30, "kneel")):
+    test(tid, z, "bend", pitch=P, height=h)
 z += 1
 for D in (5, 8, 12):
     y0 = z * ZONE
@@ -231,6 +239,7 @@ names = list(robot.dof_names)
 idx = {n: i for i, n in enumerate(names)}
 S.configure_gains(robot, "rax", "train", args.arm_kp_scale)
 loco = S.SonicLoco(args.models, names, arm_mode="direct")
+loco.bend_gain_hook = S.bend_gain_hook(robot)
 kin = ArmKin(stage, "/World/Robot")
 sim_if = get_physx_simulation_interface()
 CARRY = {"left_shoulder_pitch_joint": 8.6, "left_shoulder_roll_joint": 6.9, "left_elbow_joint": 83.1,
@@ -266,6 +275,7 @@ class Run:
         self.contacts, self.first_contact = {}, None
         self.max_tilt, self.min_z, self.fell = 0.0, 9.0, None
         self.mover, self.y0 = None, y
+        self.z_fall = 0.40                # posture tests lower it for kneeling (pelvis ~0.4 m when kneeling)
 
     def pose(self):
         p, q = robot.get_world_pose()
@@ -302,7 +312,7 @@ class Run:
         g = S.qrot_inv(q, [0, 0, -1.0])
         tilt = math.degrees(math.acos(max(-1.0, min(1.0, -g[2]))))
         self.max_tilt, self.min_z = max(self.max_tilt, tilt), min(self.min_z, zz)
-        if self.fell is None and (tilt > 45 or zz < 0.40):
+        if self.fell is None and (tilt > 45 or zz < self.z_fall):
             self.fell = round(self.t, 2)
         return tilt, zz
 
@@ -391,14 +401,19 @@ def run_goal(t):
 
 def run_posture(t):
     r = Run(0.0, t["y0"], 0.0)
+    if t["mode"] in S.KNEEL_MODES:
+        r.z_fall = 0.25
     for _ in range(int(1.0 / S.CONTROL_DT)):
         r.tick((0, 0, 0))
     z_stand = r.pose()[2]
     loco.wbc.set_posture(t["mode"], t["height"])
     zs = []
-    for _ in range(int(6.0 / S.CONTROL_DT)):
-        r.tick((0, 0, 0))
-        zs.append(r.pose()[2])
+    for k in range(int(6.0 / S.CONTROL_DT)):
+        tilt, zz = r.tick((0, 0, 0))
+        zs.append(zz)
+        if args.trace and k % 5 == 0:
+            print(f"[TR] {t['id']} t={r.t:.1f} z={zz:.3f} ref_z={float(loco.wbc.motion.pos[loco.wbc.cur][2]):.3f} "
+                  f"tilt={tilt:.1f}", flush=True)
     tilt_hold = r.max_tilt
     z_low = float(np.mean(zs[-50:]))
     loco.wbc.set_posture(S.IDLE, -1.0)
@@ -481,7 +496,56 @@ def run_carry(t):
     return res
 
 
-RUN = dict(goal=run_goal, posture=run_posture, push=run_push, carry=run_carry)
+HANG = {"left_shoulder_pitch_joint": -20.0, "right_shoulder_pitch_joint": -20.0,
+        "left_elbow_joint": 0.0, "right_elbow_joint": 0.0}
+
+
+def run_bend(t):
+    """Arms hanging slightly forward; optional squat / kneel first, then the waist pitch reference goes to P deg
+    (upper-body slew 3 rad/s), hold 5 s, back to 0, stand up. Palm = lowest of the two palms (world z, floor 0)."""
+    r = Run(0.0, t["y0"], 0.0, arms=HANG)
+    if t["height"] == "kneel":
+        r.z_fall = 0.25
+    for _ in range(int(1.0 / S.CONTROL_DT)):
+        r.tick((0, 0, 0))
+    x0, y0_, z_stand, _, _ = r.pose()
+    if t["height"] is not None:
+        loco.wbc.set_posture(*((5, -1.0) if t["height"] == "kneel" else (4, t["height"])))
+        for _ in range(int(3.0 / S.CONTROL_DT)):
+            r.tick((0, 0, 0))
+    wp = idx["waist_pitch_joint"]
+    loco.waist_direct = True
+    r.q0[wp] = math.radians(t["pitch"])
+    pz, px, tilt_hold, wq = [], [], 0.0, []
+    for _ in range(int(5.0 / S.CONTROL_DT)):
+        tilt, _ = r.tick((0, 0, 0))
+        tilt_hold = max(tilt_hold, tilt)
+        pw = palm_world(r)
+        x, y, _, yaw, _ = r.pose()
+        k = min(range(2), key=lambda s_: pw[s_][0][2])
+        pz.append(float(pw[k][0][2]))
+        px.append(float((pw[k][0][0] - x) * math.cos(yaw) + (pw[k][0][1] - y) * math.sin(yaw)))
+        wq.append(float(robot.get_joint_positions()[wp]))
+        if args.trace and r.n % 10 == 0:
+            print(f"[TR] bend t={r.t:.1f} x={x - x0:+.3f} y={y - y0_:+.3f} tilt={tilt:.1f} "
+                  f"wp={math.degrees(wq[-1]):.1f} int={math.degrees(loco.wp_int):.1f}", flush=True)
+    r.q0[wp] = 0.0
+    for _ in range(int(1.5 / S.CONTROL_DT)):
+        r.tick((0, 0, 0))
+    loco.waist_direct = False
+    loco.wbc.set_posture(S.IDLE, -1.0)
+    for _ in range(int(3.0 / S.CONTROL_DT)):
+        r.tick((0, 0, 0))
+    x, y, zz, _, _ = r.pose()
+    res = dict(r.base(), palm_z_min=round(min(pz), 3), palm_z_hold=round(float(np.mean(pz[-25:])), 3),
+               palm_fwd=round(float(np.mean(px[-25:])), 3), waist_pitch_deg=round(math.degrees(np.mean(wq[-25:])), 1),
+               tilt_hold=round(tilt_hold, 1), stood_up=bool(zz > z_stand - 0.03),
+               drift=round(math.hypot(x - x0, y - y0_), 3))
+    res["pass"] = bool(r.fell is None and tilt_hold <= 30 and res["stood_up"])
+    return res
+
+
+RUN = dict(goal=run_goal, posture=run_posture, push=run_push, carry=run_carry, bend=run_bend)
 results = []
 outf = open(args.out, "a") if args.out else None
 for t in sel:

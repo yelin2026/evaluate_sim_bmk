@@ -315,6 +315,7 @@ if SONIC:
     gains = sonic_mod.configure_gains(robot, args.sonic_gains, args.sonic_armature, args.sonic_arm_kp_scale)
     gains.update(loco_mod.finger_drive(robot))
     loco = sonic_mod.SonicLoco(args.sonic_models, names, arm_mode=args.sonic_arms, walk_mode=args.sonic_walk_mode)
+    loco.bend_gain_hook = sonic_mod.bend_gain_hook(robot)
     loco_every = int(round(sonic_mod.CONTROL_DT * args.physics_hz))
     if abs(1.0 / args.physics_hz - sonic_mod.PHYSICS_DT) > 1e-9:
         log(f"WARNING: SONIC runs at {1 / sonic_mod.PHYSICS_DT:.0f} Hz physics, not {args.physics_hz}")
@@ -703,6 +704,39 @@ def set_base_height(z):
     log(f"base_height {z:.3f} m: squat (planner height {h:.3f})")
 
 
+# Bend (action "waist_bend", SONIC): waist pitch in rad (0.05-0.52, forward; null / <= 0.05 = straight). SONIC alone
+# keeps the torso upright (30 deg asked -> 2-7 deg), so while bending the waist pitch goes to the joint directly with an
+# integral term and a stiffer waist-pitch PD (SonicLoco.waist_direct, sonic.bend_gain_hook; bench bend_*: 15 deg ->
+# 15.3, 30 deg -> 29.8 = joint limit, standing / squatting / kneeling, no fall, drift <= 0.16 m; lowest palm 0.84 m
+# standing, 0.50 m in a 0.5 squat, 0.40 m kneeling). A walking command straightens it first (the waist guard then waits
+# for the torso as for any waist pose). Task-file waist pitches (K03 starts at 0.108 rad) stay with SONIC as before.
+BEND = {"p": None}
+
+
+def set_waist_bend(p, why=""):
+    if p is None or float(p) <= sonic_mod.BEND_MIN:
+        if BEND["p"] is not None:
+            log(f"waist_bend: straighten{why}")
+        BEND["p"] = None
+        loco.waist_direct = False
+        return
+    BEND["p"] = float(np.clip(float(p), sonic_mod.BEND_MIN + 0.01, 0.52))
+    loco.waist_direct = True
+    log(f"waist_bend {BEND['p']:.3f} rad")
+
+
+def bend_guard(target, bvel):
+    if BEND["p"] is None:
+        return target
+    moving = float(np.abs(bvel).max()) > 0.01 or (GOAL is not None and GOAL.active and not GOAL.done)
+    if moving:
+        set_waist_bend(None, " (base moves)")
+        return target
+    t = target.copy()
+    t[idx["waist_pitch_joint"]] = BEND["p"]
+    return t
+
+
 def posture_guard(bvel):
     """walking while squatting: stand up first, the base waits until the pelvis is back above STAND_Z_OK"""
     if POSTURE["z"] is None and not POSTURE["rising"]:
@@ -802,7 +836,7 @@ def observe(step, frames):
             obs["waist_limited"] = WAIST_STATE["limited"]          # waist target changed by the waist guard
             obs["base_waiting_waist"] = WAIST_STATE["base_waiting"]
             obs["base_height"] = round(float(p[2]), 3)            # pelvis height (m)
-            obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"]}
+            obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"], "waist_bend": BEND["p"]}
     try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
         from tools.g1.arm_ik import T_to_pose7
         qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
@@ -887,6 +921,8 @@ try:
                     fields.pop("base_vel")          # base-fix: ignored
             if SONIC and "base_height" in act:
                 set_base_height(act["base_height"])
+            if SONIC and "waist_bend" in act:
+                set_waist_bend(act["waist_bend"])
             if FLOATING and GOAL is not None:
                 if act.get("nav_goal") is not None and len(act["nav_goal"]):
                     t_map = time.time()
@@ -967,6 +1003,7 @@ try:
                         f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
             target = finger_rate_guard(target)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
+                target = bend_guard(target, np.asarray(bvel, dtype=float))
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
                 bvel = posture_guard(bvel)
                 ctrl["target"], ctrl["base_vel"] = target, bvel

@@ -54,7 +54,8 @@ class Probe:
             print(f"t={t:6.2f} goal#{self.i} done={obs.get('goal_done')} err={obs.get('goal_err')} odom={obs.get('odom')} "
                   f"base_vel={[round(v, 2) for v in obs['base_vel']]} tilt={obs.get('tilt_deg')} risk={obs.get('fall_risk')}",
                   flush=True)
-        squat = isinstance(self.goals[self.i], dict) and ("squat" in self.goals[self.i] or "grip" in self.goals[self.i]) \
+        squat = isinstance(self.goals[self.i], dict) and ("squat" in self.goals[self.i] or "grip" in self.goals[self.i]
+                                                               or "bend" in self.goals[self.i]) \
             if self.i >= 0 else False
         if self.i >= 0 and self.t_done is None and ((squat and t - self.t_sent >= 4.0) or (not squat and (
                 obs.get("goal_done") or obs.get("goal_blocked"))) or t - self.t_sent > self.timeout):
@@ -62,7 +63,7 @@ class Probe:
         if self.i < 0 or (self.t_done is not None and t - self.t_done >= self.hold_s):
             if self.i >= 0:
                 e = obs.get("goal_err") or [0, 0, 0]
-                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} blocked={obs.get('goal_blocked')} nav={obs.get('nav')} base_height={obs.get('base_height')} "
+                print(f"[GOAL] #{self.i} {self.goals[self.i]} done={obs.get('goal_done')} blocked={obs.get('goal_blocked')} nav={obs.get('nav')} base_height={obs.get('base_height')} posture={obs.get('posture')} "
                   f"pose={[round(v, 3) for v in obs['base_pose'][:2]]} in {self.t_done - self.t_sent:.1f} s "
                       f"err=({e[0]:+.3f}, {e[1]:+.3f}, {math.degrees(e[2]):+.1f} deg) odom={obs.get('odom')} "
                       f"max fall_risk={self.risk:.2f} max tilt={self.tilt:.1f}", flush=True)
@@ -74,6 +75,8 @@ class Probe:
             self.t_sent, self.t_done = t, None
             if isinstance(g, dict) and "squat" in g:   # {"squat": pelvis z} -> base_height (null / >= 0.7 stands)
                 return {"base_height": g["squat"]}
+            if isinstance(g, dict) and "bend" in g:    # {"bend": waist pitch rad} (null straightens), standing 4 s
+                return {"waist_bend": g["bend"]}
             if isinstance(g, dict) and "grip" in g:    # {"grip": [left, right]} 0 open .. 1 closed, standing 4 s
                 return {"gripper": [list(g["grip"])]}
             grip = g.get("gripper") if isinstance(g, dict) else None   # {"base": [...], "gripper": [l, r]}: both at once
