@@ -12,7 +12,9 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
 BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL（底盘伺服限速限加速度按段长走 / 按需等停稳，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
 BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
 BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）、
-BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）。
+BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）、
+BMK_GPU（宿主机模式、多张卡都可见时把 Isaac 钉到这张卡：SimulationApp active_gpu = physics_gpu，multi_gpu 关；
+CUDA_VISIBLE_DEVICES 不行，RTX 会找不到图形设备。站点配置 PIN_GPU=1 时由 p110_a2a_batch.sh 设）。
 """
 import importlib.abc
 import importlib.machinery
@@ -358,6 +360,20 @@ class _Finder(importlib.abc.MetaPathFinder):
         return spec
 
 
+def _pin_gpu(gpu: int):
+    import isaacsim
+    cls = isaacsim.SimulationApp
+    init0 = cls.__init__
+
+    def __init__(self, launch_config=None, *a, **k):
+        cfg = dict(launch_config or {})
+        cfg.update(active_gpu=gpu, physics_gpu=gpu, multi_gpu=False)
+        print(f"[bmk] Isaac 钉到 GPU {gpu}", flush=True)
+        init0(self, cfg, *a, **k)
+
+    cls.__init__ = __init__
+
+
 def main():
     args = sys.argv[1:]
     if not args or not args[0].endswith(os.path.join("app", "app.py")):
@@ -365,6 +381,8 @@ def main():
     sys.path.insert(0, BMK_ROOT)
     sys.meta_path.insert(0, _Finder())
     sys.argv = args
+    if os.environ.get("BMK_GPU"):
+        _pin_gpu(int(os.environ["BMK_GPU"]))
     runpy.run_path(args[0], run_name="__main__")
 
 

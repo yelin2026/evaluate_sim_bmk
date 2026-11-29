@@ -2,6 +2,8 @@
 
 My simulation development code. It runs in the Genie Sim container `geniesim4` (Isaac Sim 6.2).
 
+**Install on a new machine and run the simulated BMK evaluation end to end: [docs/INSTALL.md](docs/INSTALL.md)** (site configs in `configs/site/`, entry point `tools/bmk.sh`).
+
 ## kosmo/: Kosmo appliance-store scene + Unitree G1 task scenes
 Scene data is not in this repo:
 - Host: `/home/yelin/codes/genie_sim_assets/background/kosmo_appliances/`

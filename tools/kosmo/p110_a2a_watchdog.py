@@ -37,9 +37,9 @@ ap.add_argument("--no-video", action="store_true", help="收尾时不出视频�
 ap.add_argument("--code", default="", help="看门狗起调度、汇总用的代码目录（缺省 runs/<初始 run>/code）；初始批跑之后脚本有更新时指向新同步的一份")
 a = ap.parse_args()
 
-SIM = Path("/mnt/data/yelin/sim")
+SIM = Path(os.environ.get("SIM_ROOT", "/mnt/data/yelin/sim"))   # 站点配置（tools/kosmo/site.sh）；看门狗只支持 ctr 站点，host 站点用 tools/bmk.sh report
 OUT = SIM / "out"
-ROOTFS = "/mnt/data/yelin/geniesim4/rootfs"
+ROOTFS = os.environ.get("ROOTFS", "/mnt/data/yelin/geniesim4/rootfs")
 CODE = Path(a.code).resolve() if a.code else (SIM / "runs" / a.run_id / "code").resolve()
 DEADLINE = datetime.strptime(a.deadline, "%Y-%m-%d %H:%M").timestamp()
 RESET = datetime.strptime(a.reset, "%Y-%m-%d %H:%M").timestamp() if a.reset else float("inf")
@@ -219,7 +219,7 @@ def finalize():
         r = sh(f"{base} wd_pick_{int(time.time())} /usr/bin/python3.12 /code/tools/kosmo/a2a_report/pick_clips.py {rr} < /dev/null", timeout=1800)
         log("选片剪片：" + ("；".join(r.stdout.strip().splitlines())[:1200] if r.returncode == 0 else "失败：" + r.stderr[-400:]))
     # 出报告：五层测评报告 + 仿真链路测试报告（纯标准库，宿主机 python 跑）
-    r = sh(f"PATH=/usr/bin:$PATH bash {CODE}/tools/kosmo/a2a_report/make_reports.sh {rep} {rep}/report", timeout=600)
+    r = sh(f"PY={os.environ.get('HOST_PY', '/usr/bin/python3.11')} bash {CODE}/tools/kosmo/a2a_report/make_reports.sh {rep} {rep}/report", timeout=600)
     log("出报告：" + (r.stdout.strip().replace(chr(10), "；") if r.returncode == 0 else "失败：" + r.stderr[-400:]))
     st["final_done"] = True
     log(f"全部完成，数据和报告在 {rep}")

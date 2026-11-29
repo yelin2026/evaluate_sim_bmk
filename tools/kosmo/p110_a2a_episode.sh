@@ -13,10 +13,48 @@
 set -uo pipefail
 TASK=$1; SPEC=$2; BIND_FILE=$3; PORT=$4; GF=$5; DEADLINE=$6; SCALE=${7:-1}; A2A_CFG=${8:-g2_opus55.json}; RESTORE=${9:-}
 export PATH=$HOME/.local/bin:$PATH
+# 宿主机模式：包装脚本设好 LD_LIBRARY_PATH 之后再补镜像里靠绝对路径找的库目录（站点 HOST_LD_EXTRA；不补 ffmpeg 起不来，录像全空）
+[ -n "${BMK_LD_EXTRA:-}" ] && export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$BMK_LD_EXTRA"
 W=$OUT/$TASK
 mkdir -p "$W"
 date +%s > "$W/start_epoch"
 [ -n "$RESTORE" ] && echo "$RESTORE" > "$W/restore_from"     # 额度用完中断后从存档续跑（看门狗 tools/kosmo/p110_a2a_watchdog.py）
+# 开局位姿要在起参考解之前算好：参考解按 BMK_OBJ_SHIFT 改它记的购物车原位
+# O2 真值站位 / D3 开局距离扫描：回合开始时把底座放到站位，或放到原始开局与站位之间（SWEEP_START_ALPHA，1 = 原始开局）；
+# 参考配置有 carry 的（K03 购物车）物体同步平移（BMK_OBJ_SHIFT）
+START=$(ORACLE="${ORACLE:-}" ALPHA="${SWEEP_START_ALPHA:-}" python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
+import json, math, os, sys
+code, task, mans = sys.argv[1], sys.argv[2], sys.argv[3]
+man = {m["task"]: m for f in mans.split(",") if f for m in json.load(open(f"{code}/{f}"))}
+m = man.get(task)
+ref = json.load(open(f"{code}/specs/diagnosis/reference/kosmo_g2m.json"))
+o2, a = "O2" in os.environ["ORACLE"].split(","), os.environ["ALPHA"]
+def get(path):
+    v = m
+    for k in (path or "").split("."):
+        v = v.get(k) if isinstance(v, dict) else None
+    return v
+if m and (o2 or a):
+    cfg = ref.get(m["kosmo_task"], {})
+    st = get(cfg.get("stance"))
+    if st:
+        r = m["robot"]
+        al = 0.0 if o2 else float(a)
+        sy = get(cfg["stance_yaw"]) if cfg.get("stance_yaw") else st[2]
+        yaw0, yaw1 = math.radians(sy), math.radians(r[2])
+        dyaw = math.atan2(math.sin(yaw1 - yaw0), math.cos(yaw1 - yaw0))
+        print(f"{st[0] + al * (r[0] - st[0]):.4f},{st[1] + al * (r[1] - st[1]):.4f},{math.degrees(yaw0 + al * dyaw):.2f}")
+        c = cfg.get("carry")        # 跟着挪的物体（K03 购物车）：目标 = to + al·(from − to)，平移 = 目标 − 原位
+        if c:
+            f0, f1 = get(c["from"]), get(c["to"])
+            print(f"{c['obj']}:{(1 - al) * (f1[0] - f0[0]):.4f},{(1 - al) * (f1[1] - f0[1]):.4f}")
+PY
+)
+SHIFT=$(echo "$START" | sed -n 2p); START=$(echo "$START" | sed -n 1p)
+if [ -n "$START" ]; then export BMK_ROBOT_START="$START"; echo "$START" > "$W/robot_start"; fi
+if [ -n "$SHIFT" ]; then export BMK_OBJ_SHIFT="$SHIFT"; echo "$SHIFT" > "$W/obj_shift"; fi
+[ -n "${ORACLE:-}" ] && echo "$ORACLE" > "$W/oracle"
+[ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
 if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考解代替被测模型（tools/kosmo/ref_server.py）
   export BMK_TARGET_FILE="$W/targets.json"
   MF=$(echo "${MANIFEST:-configs/kosmo_g2/manifest.json}" | tr , '\n' | while read -r f; do grep -q "\"$TASK\"" "$CODE/$f" && echo "$CODE/$f"; done | head -1)
@@ -28,7 +66,7 @@ if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考�
   nohup python3 "$CODE/$RS" --manifest-task "$TASK" --manifest "$MF" \
     --port "$PORT" --targets-file "$W/targets.json" --log "$W/ref_log.jsonl" ${REF_ARGS:-} > "$W/server.log" 2>&1 &
 else
-  cd /workspace/source/agent2act
+  cd "${WORKSPACE:-/workspace}/source/agent2act"
   SERVE=scripts/serve_llm.py
   # 诊断层 D2：O1 / O2 / O3 / O4 把真值提示接到指令后（O2 另外开局就把底座放到站位，见下）（tools/kosmo/a2a_oracle_serve.py）；O1 要钩子写真值文件
   if echo ",${ORACLE:-}," | grep -qE ",(O1|O2|O3|O4),"; then
@@ -36,32 +74,12 @@ else
     export ORACLE_TASK="$TASK" ORACLE_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" ORACLE_LOG="$W/oracle_hints.jsonl"
     echo ",$ORACLE," | grep -q ",O1," && export BMK_TARGET_FILE="$W/targets.json"
   fi
-  PYTHONPATH=src nohup /usr/bin/python3.12 "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
+  # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）
+  PP=src; [ -n "${RUNS_DIR:-}" ] && PP="src${PYTHONPATH:+:$PYTHONPATH}"
+  PYTHONPATH="$PP" nohup /usr/bin/python3.12 "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
-# O2 真值站位 / D3 开局距离扫描：回合开始时把底座放到站位，或放到原始开局与站位之间（SWEEP_START_ALPHA，1 = 原始开局）
-START=$(ORACLE="${ORACLE:-}" ALPHA="${SWEEP_START_ALPHA:-}" python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
-import json, math, os, sys
-code, task, mans = sys.argv[1], sys.argv[2], sys.argv[3]
-man = {m["task"]: m for f in mans.split(",") if f for m in json.load(open(f"{code}/{f}"))}
-m = man.get(task)
-ref = json.load(open(f"{code}/specs/diagnosis/reference/kosmo_g2m.json"))
-o2, a = "O2" in os.environ["ORACLE"].split(","), os.environ["ALPHA"]
-if m and (o2 or a):
-    st = m
-    for k in ref.get(m["kosmo_task"], {}).get("stance", "").split("."):
-        st = st.get(k) if isinstance(st, dict) else None
-    if st:
-        r = m["robot"]
-        al = 0.0 if o2 else float(a)
-        yaw0, yaw1 = math.radians(st[2]), math.radians(r[2])
-        dyaw = math.atan2(math.sin(yaw1 - yaw0), math.cos(yaw1 - yaw0))
-        print(f"{st[0] + al * (r[0] - st[0]):.4f},{st[1] + al * (r[1] - st[1]):.4f},{math.degrees(yaw0 + al * dyaw):.2f}")
-PY
-)
-if [ -n "$START" ]; then export BMK_ROBOT_START="$START"; echo "$START" > "$W/robot_start"; fi
-[ -n "${ORACLE:-}" ] && echo "$ORACLE" > "$W/oracle"
-[ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
 A2A=$!
 for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null && break; sleep 1; done
 if ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
@@ -69,15 +87,28 @@ if ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
 fi
 LEFT=$(( DEADLINE - $(date +%s) ))
 [ $LEFT -gt 600 ] || { echo "离截止不到 10 分钟，不开跑" > "$W/preflight_failed"; kill $A2A; exit 4; }
-cd /workspace
+cd "${WORKSPACE:-/workspace}"
 export GENIESIM_PY_CMD="$CODE/tools/bmk_python"
 if [ -n "$RESTORE" ]; then export BMK_RESTORE="$RESTORE"; fi
-BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 BMK_RENDER_PROFILE=${BMK_RENDER_PROFILE-rt2} BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_CONTROL_HZ=${BMK_CONTROL_HZ:-${BMK_SIM_PACED_HZ-30}} BMK_WALL_DEADLINE=$(( DEADLINE - 600 )) \
-  timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" -- \
-  --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF" \
-  --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim" \
-  --benchmark.pause_physics_during_inference=true --app.headless=true > "$W/sim.log" 2>&1
-echo $? > "$W/sim_rc"
+export BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 \
+  BMK_RENDER_PROFILE=${BMK_RENDER_PROFILE-rt2} BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_CONTROL_HZ=${BMK_CONTROL_HZ:-${BMK_SIM_PACED_HZ-30}} \
+  BMK_WALL_DEADLINE=$(( DEADLINE - 600 ))
+SIM_CMD=(timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" --
+  --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF"
+  --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim"
+  --benchmark.pause_physics_during_inference=true --app.headless=true)
+if [ -n "${RUNS_DIR:-}" ]; then
+  # 宿主机模式（站点 RUNNER=host，p110_a2a_batch.sh 设 RUNS_DIR）：没有容器替我们收尾，仿真放进单独的进程组，结束后整组清掉，
+  # 不留 Isaac / ROS 子进程占显存和端口
+  setsid "${SIM_CMD[@]}" > "$W/sim.log" 2>&1 &
+  SP=$!
+  wait $SP; RC=$?
+  kill -- -$SP 2>/dev/null; sleep 3; kill -9 -- -$SP 2>/dev/null
+  echo $RC > "$W/sim_rc"
+else
+  "${SIM_CMD[@]}" > "$W/sim.log" 2>&1
+  echo $? > "$W/sim_rc"
+fi
 date +%s > "$W/end_epoch"
 kill $A2A 2>/dev/null
 exit 0

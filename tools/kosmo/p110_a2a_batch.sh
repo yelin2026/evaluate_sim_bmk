@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 在 P110 宿主机上跑：Opus 5.5 + Agent2Act 并行跑 configs/kosmo_g2/manifest.json 里的 15 个 G2 kosmo 回合。
+# 在跑仿真的机器上跑（P110 / mm-dev4 / 按 configs/site/<机器>.env 配好的任何机器）：Agent2Act（或参考解）并行跑清单里的 G2 kosmo 回合。
+# 机器相关的设置（数据目录、ctr 容器或宿主机模式、GPU、python）全在站点配置里，见 tools/kosmo/site.sh；不给 BMK_SITE 时按 P110。
 #   p110_a2a_batch.sh <run_id> <截止时间，如 "2026-11-25 07:00"> [任务名过滤正则]
 # 前提：代码已同步到 /mnt/data/yelin/sim/runs/<run_id>/code（tools/kosmo/p110_a2a_launch.sh 在 Mac 上做），
 #       ~/.config/robodojo/claude-experiment.token 和 ~/.local/bin/claude 在本机（规划器经本机桥 18996 调 Opus 5.5）。
@@ -8,44 +9,42 @@
 # 端口按槽推：Agent2Act 18700 + 10*GPU + 槽。所有回合同一个截止时间（到点被 timeout 截断，判定照常出结果）。
 set -uo pipefail
 RUN_ID=$1; DEADLINE_STR=$2; FILTER=${3:-.}
-SIM=/mnt/data/yelin/sim
-ROOTFS=/mnt/data/yelin/geniesim4/rootfs
+. "$(dirname "$0")/site.sh"
+SIM=$SIM_ROOT
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
-GPUS=${P110_GPUS:-"0 2 3 6 7"}
 A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
-SLOTS=${SLOTS_PER_GPU:-3}
-MAX_USED_MB=${MAX_USED_MB:-70000}
+SLOTS=$SLOTS_PER_GPU
 DEADLINE=$(date -d "$DEADLINE_STR" +%s)
 mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
-chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
-echo "[batch] run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽"
+site_chown "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
+echo "[batch] 站点 $SITE_NAME（$RUNNER），run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽"
 # 批跑配置写进 run 目录：汇总 / 报告从这里读被测配置，不靠人记
 cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
- "max_parallel": "${MAX_PARALLEL:-}", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
 # A2A 配置里规划器 endpoint 的端口：18996 = Claude Read 桥（缺省），18995 = Claude 内联桥，19800 = Vertex Gemini 代理（工作站，经隧道）
-EP_PORT=$(/usr/bin/python3.11 -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
-if [ "${POLICY:-a2a}" != ref ] && [ "$EP_PORT" = 19800 ]; then
-  (exec 3<>/dev/tcp/127.0.0.1/19800) 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:19800 不通（工作站 tools/vertex_gemini_proxy.py + Mac 隧道）"; exit 3; }
+EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+if [ "${POLICY:-a2a}" != ref ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
+  (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
 elif [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
   mkdir -p "$OUTB/bridge"
-  nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
+  nohup "$HOST_PY" "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
     --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
   echo $! > "$OUTB/bridge.pid"
   sleep 2
 fi
-[ "${POLICY:-a2a}" = ref ] || [ "$EP_PORT" = 19800 ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
+[ "${POLICY:-a2a}" = ref ] || [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
 # 内联版本机桥（图片直接放进消息，一轮完成，省额度）：A2A 配置的规划器 endpoint 指到 18995 时用。整机共用一个，
 # 日志放 out/a2a_bridge_inline/bridge_calls.jsonl（看门狗、a2a_report_data 按 out/*/bridge_calls.jsonl 扫）
 if [ "${POLICY:-a2a}" != ref ] && grep -q '127.0.0.1:18995' "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
   BI=$SIM/out/a2a_bridge_inline
   if ! (exec 3<>/dev/tcp/127.0.0.1/18995) 2>/dev/null; then
     mkdir -p "$BI/bridge"
-    nohup /usr/bin/python3.11 "$CODE_HOST/tools/claude_messages_bridge.py" --port 18995 --images inline --work "$BI/bridge" \
+    nohup "$HOST_PY" "$CODE_HOST/tools/claude_messages_bridge.py" --port 18995 --images inline --work "$BI/bridge" \
       --log "$BI/bridge_calls.jsonl" >> "$BI/bridge.log" 2>&1 &
     echo $! > "$BI/bridge.pid"
     sleep 2
@@ -58,7 +57,7 @@ fi
 if [ -n "${EPISODES_FILE:-}" ]; then
   cp "$EPISODES_FILE" "$OUTB/episodes.txt"
 else
-/usr/bin/python3.11 - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" <<'PY'
+"$HOST_PY" - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" <<'PY'
 import json, re, sys
 code, mans, outb, flt = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 man = [m for f in mans.split(",") for m in json.load(open(f"{code}/{f}"))]   # MANIFEST 可给多份（逗号分隔）
@@ -80,7 +79,7 @@ PY
 fi
 # 每回合要多少墙钟才能走满判定卡时限：t_max ÷ 每次决策执行的仿真时间（execute_steps ÷ 30 Hz）× 每次决策耗时（SEC_PER_DECISION，缺省 25 s）。
 # 分到的墙钟不够时打印提醒（不改分配）；数字写进 need_wall.json 供报告用
-/usr/bin/python3.11 - "$CODE_HOST" "$A2A_CONFIG" "$OUTB" "${SEC_PER_DECISION:-25}" "${POLICY:-a2a}" <<'PY'
+"$HOST_PY" - "$CODE_HOST" "$A2A_CONFIG" "$OUTB" "${SEC_PER_DECISION:-25}" "${POLICY:-a2a}" <<'PY'
 import json, re, sys
 code, cfg, outb, spd, pol = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), sys.argv[5]
 ex = json.load(open(f"{code}/configs/agent2act/{cfg}"))["execution"]["execute_steps"] if pol != "ref" else None
@@ -93,7 +92,7 @@ for line in open(f"{outb}/episodes.txt"):
     need[task] = round(tmax / (ex / 30.0) * spd) if ex else None
 json.dump({"execute_steps": ex, "sec_per_decision": spd, "need_wall_s": need}, open(f"{outb}/need_wall.json", "w"), indent=1)
 PY
-chown 1234:1234 "$OUTB"/*.bind.json
+site_chown "$OUTB"/*.bind.json
 
 run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
   local task=$1 spec=$2 gf=$3 sc=$4 dl=$5 rs=${6:-}
@@ -106,14 +105,24 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
         if flock -n $fd; then
           local port=$((18700 + 10 * g + k))
           echo "[batch] $task → GPU $g 槽 $k 端口 $port $(date +%T)"
+          if [ "$RUNNER" = host ]; then   # 宿主机模式：镜像环境由 HOSTENV 包一层，路径用真实路径
+            ( export CODE="$CODE_HOST" OUT="$OUTB" WORKSPACE="$GENIE_SIM_DIR" RUNS_DIR="$SIM/out" P110_GPU="$g" \
+                POLICY="${POLICY:-a2a}" MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" \
+                REF_ARGS="${REF_ARGS:-}" ORACLE="${ORACLE:-}" SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" \
+                KOSMO="$ASSETS_DIR/background/kosmo_appliances" ROS_DOMAIN_ID=$((1 + 3 * g + k))
+              export BMK_LD_EXTRA="${HOST_LD_EXTRA:-}"   # 回合脚本在包装脚本之后补进 LD_LIBRARY_PATH
+              [ "$PIN_GPU" = 1 ] && export BMK_GPU="$g"
+              cd /tmp && ${HOSTENV:+$HOSTENV} bash "$CODE_HOST/tools/kosmo/p110_a2a_episode.sh" $task $spec "$OUTB/$task.bind.json" $port $gf $dl $sc $A2A_CONFIG $rs
+            ) > "$OUTB/$task.ctr.log" 2>&1 < /dev/null
+          else
           ENVS=()
-          while IFS= read -r e; do ENVS+=(--env "$e"); done < <(/usr/bin/python3.11 -c \
-            "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")
+          while IFS= read -r e; do ENVS+=(--env "$e"); done < <("$HOST_PY" -c \
+            "import json,sys;[print(e) for e in json.load(open(sys.argv[1]))['config']['Env']]" "$ROOTFS_CONFIG")
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
             --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
-            --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
-            --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
+            --mount "type=bind,src=$ASSETS_DIR,dst=/geniesim_assets,options=rbind:rw" \
+            --mount "type=bind,src=$GENIE_SIM_DIR,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
             --mount "type=bind,src=$OUTB,dst=/out,options=rbind:rw" \
             --mount "type=bind,src=$SIM/out,dst=/runs,options=rbind:ro" \
@@ -123,6 +132,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             --cwd /tmp "$ROOTFS" "${POLICY:-a2a}_${RUN_ID}_${task}" /usr/local/bin/geniesim-entrypoint bash -lc \
             "bash /code/tools/kosmo/p110_a2a_episode.sh $task $spec /out/$task.bind.json $port $gf $dl $sc $A2A_CONFIG $rs" \
             > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
+          fi
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           exec {fd}>&-
           return
@@ -149,7 +159,7 @@ for ((i = 0; i < n; i++)); do
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
   echo "[batch] 第 $((i + 1))/$n 个：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
-  need=$(/usr/bin/python3.11 - "$OUTB/need_wall.json" "$task" <<'PY'
+  need=$("$HOST_PY" - "$OUTB/need_wall.json" "$task" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1]))["need_wall_s"].get(sys.argv[2]) or 0)
 PY

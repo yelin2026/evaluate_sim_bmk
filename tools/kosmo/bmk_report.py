@@ -1,0 +1,75 @@
+"""一轮评测 → 报告（任何站点；在镜像的 python3.12 里跑，由 tools/bmk.sh report 经 site_py 调）：
+  汇总（a2a_report_data.py）→ 每个有录像的回合出全长评测视频（eval_video.py）→ 选片剪片（pick_clips.py）
+  →（可选）诊断层 D2 / D3（diag_d2d3_build.sh）→ 五层测评报告 + 仿真链路报告（make_reports.sh）。
+和看门狗 p110_a2a_watchdog.py 收尾那段做的一样，只是路径都是真实路径，不依赖 P110 的容器挂载。
+
+  python3.12 bmk_report.py <报告数据目录> <run 输出目录>... [--diag <诊断批次目录>...] [--no-video] [--font <ttc>] [--title-suffix 文字]
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CODE = Path(__file__).resolve().parents[2]
+ap = argparse.ArgumentParser()
+ap.add_argument("data")
+ap.add_argument("runs", nargs="+")
+ap.add_argument("--diag", nargs="*", default=[], help="诊断层批次目录（p110_diag_bench.sh / bmk.sh diag 跑的）：出 diag_d2d3.json，报告 7.7 节用")
+ap.add_argument("--no-video", action="store_true")
+ap.add_argument("--font", default=os.environ.get("BMK_FONT", ""))
+ap.add_argument("--title-suffix", default="Agent2Act")
+a = ap.parse_args()
+D = Path(a.data).resolve()
+(D / "clips").mkdir(parents=True, exist_ok=True)
+MANIFEST = os.environ.get("MANIFEST", "configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json,configs/kosmo_g2m/cart_drinks.json")
+os.environ["MANIFEST"] = MANIFEST
+MAN = {m["task"]: m for f in MANIFEST.split(",") for m in json.load(open(CODE / f))}
+PY = sys.executable
+
+
+def run(cmd, **kw):
+    print("[report] " + " ".join(str(c) for c in cmd)[:300], flush=True)
+    r = subprocess.run([str(c) for c in cmd], text=True, capture_output=True, **kw)
+    tail = (r.stdout.strip().splitlines() or [""])[-1][:400]
+    print(f"[report]   → 退出码 {r.returncode} {tail}" + (f" 错误：{r.stderr[-400:]}" if r.returncode else ""), flush=True)
+    return r
+
+
+# 1) 汇总
+run([PY, CODE / "tools/kosmo/a2a_report_data.py", D] + a.runs)
+
+# 2) 全长评测视频：每个任务取最后一段有录像的回合
+if not a.no_video:
+    eps = {}
+    for rd in a.runs:
+        for ep in Path(rd).iterdir():
+            if ep.is_dir() and ep.name in MAN:
+                eps.setdefault(ep.name, []).append(ep)
+    for task, lst in sorted(eps.items()):
+        ep = sorted(lst, key=lambda p: p.stat().st_mtime)[-1]
+        hooks = sorted(ep.glob("hook/*/frames.json"))
+        vids = sorted(ep.glob("video/*/head.webm"))
+        if not hooks or not vids:
+            print(f"[report] {task}：没有录像，不剪")
+            continue
+        m = MAN[task]
+        cmd = [PY, CODE / "tools/eval_video.py", hooks[-1].parent, vids[-1].parent, D / "clips" / f"{task}_full.mp4",
+               "--spec", CODE / m["spec"], json.dumps(m["bindings"], ensure_ascii=False),
+               "--contract", CODE / "contracts/placeholder_geniesim.yaml", "--cams", "head,hand_right",
+               "--title", f"{Path(m['spec']).stem} {m['layout']} · {a.title_suffix}"]
+        if a.font:
+            cmd += ["--font", a.font]
+        run(cmd)
+    # 3) 选片剪片（每种失败模式挑代表回合，剪判失败前 8 s 到后 3 s）
+    run([PY, CODE / "tools/kosmo/a2a_report/pick_clips.py", D])
+
+# 4) 诊断层 D2 / D3
+if a.diag:
+    env = dict(os.environ, PY=PY)
+    run(["bash", CODE / "tools/kosmo/diag_d2d3_build.sh", D] + a.diag, env=env)
+
+# 5) 两份报告
+r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
+print(r.stdout)

@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# 仿真 BMK 测评的统一入口：在跑仿真的机器上、在本仓库的检出目录里用。机器相关设置在 configs/site/<机器>.env，
+# 用 BMK_SITE=<机器> 选（缺省 p110）。完整步骤见 docs/INSTALL.md。
+#
+#   BMK_SITE=<机器> bash tools/bmk.sh install                  建数据目录、拷字体，然后 doctor
+#   BMK_SITE=<机器> bash tools/bmk.sh doctor                   逐项检查环境（GPU、仿真环境、genie_sim、资产、报告依赖、Gemini）
+#   BMK_SITE=<机器> bash tools/bmk.sh proxy                    起 Gemini → Vertex AI 本机代理（按站点的 GEMINI_AUTH）
+#   BMK_SITE=<机器> bash tools/bmk.sh smoke                    验收：参考解跑一个回合（K01 L0，约 10 分钟），看判不判成功
+#   BMK_SITE=<机器> bash tools/bmk.sh run "<截止>" "<任务过滤正则>"   起一批（环境变量：POLICY A2A_CONFIG MANIFEST MAX_PARALLEL
+#                                                              ORACLE SWEEP_START_ALPHA REF_SERVER RUN_PREFIX），打印 run id
+#   BMK_SITE=<机器> bash tools/bmk.sh diag "<截止>" "<过滤>" <组>...  诊断层 D2 / D3（组：base O1..O4 及组合 O2 O5 sweep:<a> sweep_ref:<a>）
+#   BMK_SITE=<机器> bash tools/bmk.sh status [run_id...]       各批进度（回合数、跑完数、成功数）
+#   BMK_SITE=<机器> bash tools/bmk.sh report <数据目录名> <run_id>... [--diag <run_id>...] [--no-video]
+#                                                              汇总 + 视频 + 两份报告 → $SIM_ROOT/report/<数据目录名>/report/
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+. "$HERE/kosmo/site.sh"
+export SITE_CODE="$REPO"
+G2M_MANIFEST=configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json,configs/kosmo_g2m/cart_drinks.json
+cmd=${1:-help}; shift || true
+
+ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+bad() { printf '  \033[31m✗\033[0m %s\n' "$*"; FAILS=$((FAILS + 1)); }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+
+find_font() {   # 中文字体（评测视频的判定面板用）
+  for f in "$SIM_ROOT/fonts/NotoSansCJK-Regular.ttc" /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
+           /usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc "$ROOTFS/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"; do
+    [ -f "$f" ] && { echo "$f"; return; }
+  done
+}
+
+do_doctor() {
+  FAILS=0
+  echo "站点 $SITE_NAME（RUNNER=$RUNNER），代码 $REPO"
+  # 数据目录
+  if [ -d "$SIM_ROOT" ] && [ -w "$SIM_ROOT" ]; then ok "数据目录 $SIM_ROOT 可写（剩余 $(df -h "$SIM_ROOT" | awk 'NR==2{print $4}')）"
+  else bad "数据目录 $SIM_ROOT 不存在或不可写（先 bash tools/bmk.sh install）"; fi
+  for d in out runs report locks; do [ -d "$SIM_ROOT/$d" ] || bad "缺 $SIM_ROOT/$d（bash tools/bmk.sh install）"; done
+  # 宿主机 python
+  if "$HOST_PY" -c 'import sys; assert sys.version_info >= (3, 8)' 2>/dev/null; then ok "宿主机 python $("$HOST_PY" -V 2>&1)"
+  else bad "HOST_PY=$HOST_PY 不可用或低于 3.8"; fi
+  # GPU
+  if command -v nvidia-smi >/dev/null; then
+    for g in $GPUS; do
+      m=$(nvidia-smi -i "$g" --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null)
+      [ -n "$m" ] && ok "GPU $g：$m" || bad "GPU $g 不存在"
+    done
+  else bad "没有 nvidia-smi"; fi
+  # 仿真环境
+  if [ "$RUNNER" = ctr ]; then
+    command -v ctr >/dev/null && ok "containerd：$(ctr version 2>/dev/null | awk '/Version/{print $2; exit}')" || bad "没有 ctr（containerd）"
+    [ -x "$ROOTFS/usr/bin/python3.12" ] && ok "镜像 rootfs $ROOTFS" || bad "镜像 rootfs 不对：$ROOTFS/usr/bin/python3.12 不存在"
+    [ -f "$ROOTFS_CONFIG" ] && ok "镜像配置 $ROOTFS_CONFIG" || bad "缺镜像配置 ROOTFS_CONFIG=$ROOTFS_CONFIG"
+    [ -x /usr/bin/nvidia-container-runtime ] && ok "nvidia-container-runtime" || bad "没有 /usr/bin/nvidia-container-runtime"
+  else
+    [ -x "${HOSTENV%% *}" ] && ok "宿主机模式包装 $HOSTENV" || bad "HOSTENV=$HOSTENV 不可执行"
+    if ${HOSTENV:+$HOSTENV} bash -lc 'command -v geniesim >/dev/null' 2>/dev/null; then ok "镜像环境里有 geniesim 命令"
+    else bad "镜像环境里找不到 geniesim 命令（HOSTENV 没配好）"; fi
+    if BMK_LD_EXTRA="${HOST_LD_EXTRA:-}" ${HOSTENV:+$HOSTENV} bash -c '[ -n "$BMK_LD_EXTRA" ] && export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$BMK_LD_EXTRA"; ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=64x64:rate=5 -t 1 -c:v libvpx-vp9 -f null -' >/dev/null 2>&1; then
+      ok "镜像环境里的 ffmpeg 能编 VP9（录像要用）"
+    else bad "镜像环境里的 ffmpeg 起不来或不能编 VP9：录像会全空（缺库就把库目录加进站点配置 HOST_LD_EXTRA）"; fi
+    if (cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && ${HOSTENV:+$HOSTENV} bash -c 'PYTHONPATH="src${PYTHONPATH:+:$PYTHONPATH}" /usr/bin/python3.12 -c "import agent2act.cli"') >/dev/null 2>&1; then
+      ok "镜像环境里 Agent2Act 能导入"
+    else bad "镜像环境里导入 agent2act.cli 失败（缺包？cd $GENIE_SIM_DIR/source/agent2act 后用 HOSTENV 跑 python3.12 -c 'import agent2act.cli' 看报错）"; fi
+    [ -e /workspace ] && [ -e /geniesim_assets ] && ok "/workspace、/geniesim_assets 链接在" \
+      || warn "/workspace 或 /geniesim_assets 不在：genie_sim 的任务文件按这两个路径找资产（mm-dev4：sudo .../bin/geniesim-host-links.sh）"
+  fi
+  # genie_sim、资产
+  [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git describe --tags --always 2>/dev/null || echo '版本未知')）" \
+    || bad "genie_sim 不对：$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py 不存在"
+  if [ -f "$GENIE_SIM_DIR/.bmk_overlay_manifest" ]; then
+    local r; r=$(bash "$REPO/tools/genie_sim_overlay.sh" check "$GENIE_SIM_DIR/.bmk_overlay_manifest" "$GENIE_SIM_DIR" 2>&1)
+    [ $? = 0 ] && ok "$r" || bad "$r"
+  else
+    warn "没装 genie_sim 改动包（kosmo 任务配置、Agent2Act 补丁）：bash tools/genie_sim_overlay.sh apply <包> $GENIE_SIM_DIR"
+  fi
+  local K="$ASSETS_DIR/background/kosmo_appliances"
+  if [ -d "$K/tasks" ]; then
+    local miss
+    miss=$("$HOST_PY" - "$REPO" "$K" "$G2M_MANIFEST" <<'PY'
+import json, os, sys
+repo, k, mans = sys.argv[1:4]
+need = sorted({m["kosmo_task"] for f in mans.split(",") for m in json.load(open(os.path.join(repo, f)))})
+print(" ".join(t for t in need if not os.path.isdir(os.path.join(k, "tasks", t))))
+PY
+)
+    [ -z "$miss" ] && ok "kosmo 资产 $K（三个 G2 任务的场景都在）" || bad "kosmo 资产缺任务：$miss"
+    if [ -f "$K/.bmk_overlay_manifest" ]; then
+      local r2; r2=$(bash "$REPO/tools/genie_sim_overlay.sh" check "$K/.bmk_overlay_manifest" "$K" 2>&1)
+      [ $? = 0 ] && ok "$r2" || bad "$r2"
+    else
+      warn "没装 kosmo 资产包（各机器场景可能不一致）：bash tools/genie_sim_overlay.sh apply <资产包> $K"
+    fi
+  else bad "缺 kosmo 资产 $K/tasks"; fi
+  # 报告依赖（镜像 python）
+  if site_py -c 'import jsonschema, yaml, numpy, cv2, PIL' >/dev/null 2>&1; then ok "镜像 python3.12 有报告依赖（jsonschema yaml numpy cv2 PIL）"
+  else bad "镜像 python3.12 缺报告依赖或起不来（site_py -c 'import jsonschema, yaml, numpy, cv2, PIL'）"; fi
+  local f; f=$(find_font)
+  [ -n "$f" ] && ok "中文字体 $f" || warn "没找到 NotoSansCJK-Regular.ttc：评测视频面板的中文会是方块（放到 $SIM_ROOT/fonts/）"
+  # Gemini
+  if (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null; then ok "Gemini 代理在 127.0.0.1:$GEMINI_PROXY_PORT"
+  else
+    warn "Gemini 代理没起（bash tools/bmk.sh proxy；只跑参考解可以不要）"
+    if [ "$GEMINI_AUTH" = adc ]; then :
+    else [ -s "$GEMINI_TOKEN_FILE" ] && ok "Vertex 访问令牌文件 $GEMINI_TOKEN_FILE（$(( ($(date +%s) - $(stat -c %Y "$GEMINI_TOKEN_FILE")) / 60 )) 分钟前更新）" || bad "缺令牌文件 $GEMINI_TOKEN_FILE"; fi
+  fi
+  if [ "$GEMINI_AUTH" = adc ]; then   # 真换一次访问令牌（不打印令牌）：账号有定期重新登录的策略时 refresh_token 会失效（invalid_rapt）
+    local r3; r3=$("$HOST_PY" - "$GEMINI_ADC" <<'PY'
+import json, sys, urllib.parse, urllib.request, urllib.error
+try:
+    d = json.load(open(sys.argv[1]))
+    body = urllib.parse.urlencode({"client_id": d["client_id"], "client_secret": d["client_secret"],
+                                   "refresh_token": d["refresh_token"], "grant_type": "refresh_token"}).encode()
+    urllib.request.urlopen("https://oauth2.googleapis.com/token", data=body, timeout=30).read()
+    print("ok " + (d.get("quota_project_id") or "?"))
+except FileNotFoundError:
+    print("missing")
+except urllib.error.HTTPError as e:
+    print("http " + str(e.code) + " " + e.read().decode()[:200].replace("\n", " "))
+except Exception as e:
+    print("err " + type(e).__name__)
+PY
+)
+    case "$r3" in
+      ok*) ok "Vertex 凭证能换到访问令牌（项目 ${r3#ok }）" ;;
+      missing) bad "缺 ADC：gcloud auth application-default login（$GEMINI_ADC）" ;;
+      *invalid_rapt*|*invalid_grant*) bad "ADC 登录已失效（${r3:0:60}…）：在本机重新 gcloud auth application-default login，或改用 GEMINI_AUTH=token-file 由工作站推令牌" ;;
+      *) bad "换令牌失败：${r3:0:120}" ;;
+    esac
+  fi
+  echo
+  [ $FAILS = 0 ] && echo "环境检查通过。下一步：bash tools/bmk.sh smoke" || echo "$FAILS 项没通过，按上面的提示处理后再跑 doctor。"
+  return $FAILS
+}
+
+do_install() {
+  echo "建数据目录 $SIM_ROOT"
+  mkdir -p "$SIM_ROOT"/{out,runs,report,locks,fonts,cache/kit,cache/ov,cache/nv} || { echo "建不了 $SIM_ROOT"; exit 1; }
+  site_chown "$SIM_ROOT"/cache/kit "$SIM_ROOT"/cache/ov "$SIM_ROOT"/cache/nv "$SIM_ROOT/out"
+  local f; f=$(find_font)
+  if [ -n "$f" ] && [ ! -f "$SIM_ROOT/fonts/NotoSansCJK-Regular.ttc" ]; then cp "$f" "$SIM_ROOT/fonts/" && echo "字体：$f → $SIM_ROOT/fonts/"; fi
+  chmod +x "$REPO/tools/bmk_python" 2>/dev/null
+  do_doctor
+}
+
+do_proxy() {
+  if (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null; then echo "Gemini 代理已在 127.0.0.1:$GEMINI_PROXY_PORT"; return 0; fi
+  mkdir -p "$SIM_ROOT/out/a2a_gemini_proxy"
+  local auth=(--adc "$GEMINI_ADC")
+  [ "$GEMINI_AUTH" = token-file ] && auth=(--token-file "$GEMINI_TOKEN_FILE")
+  nohup "$HOST_PY" "$REPO/tools/vertex_gemini_proxy.py" --port "$GEMINI_PROXY_PORT" "${auth[@]}" \
+    --log "$SIM_ROOT/out/a2a_gemini_proxy/bridge_calls.jsonl" >> "$SIM_ROOT/out/a2a_gemini_proxy/proxy.log" 2>&1 < /dev/null &
+  for _ in $(seq 20); do (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null && { echo "Gemini 代理已起：127.0.0.1:$GEMINI_PROXY_PORT（日志 $SIM_ROOT/out/a2a_gemini_proxy/）"; return 0; }; sleep 1; done
+  echo "Gemini 代理没起来：$(tail -5 "$SIM_ROOT/out/a2a_gemini_proxy/proxy.log")"; return 1
+}
+
+do_run() {   # <截止> <过滤>
+  local deadline=${1:?截止时间，如 "2026-11-30 06:00"} filter=${2:-.}
+  local rid=${RUN_PREFIX:-${POLICY:-a2a}}_$(date +%Y%m%d_%H%M%S)_$RANDOM
+  local ver; ver=$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null)$(cd "$REPO" && git diff --quiet HEAD -- bmk tools configs contracts specs 2>/dev/null || echo +本地改动)
+  mkdir -p "$SIM_ROOT/runs/$rid/code" "$SIM_ROOT/out/$rid"
+  # 代码快照：这批跑完前改代码不影响它
+  tar -C "$REPO" --exclude=.git --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
+  echo "$ver" > "$SIM_ROOT/runs/$rid/code/CODE_VERSION"
+  site_chown -R "$SIM_ROOT/runs/$rid/code"
+  POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \
+    MAX_PARALLEL=${MAX_PARALLEL:-3} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} \
+    nohup bash "$SIM_ROOT/runs/$rid/code/tools/kosmo/p110_a2a_batch.sh" "$rid" "$deadline" "$filter" \
+    > "$SIM_ROOT/out/$rid/batch.log" 2>&1 < /dev/null &
+  echo "$rid"
+}
+
+do_status() {
+  local runs=("$@")
+  [ ${#runs[@]} = 0 ] && mapfile -t runs < <(ls -t "$SIM_ROOT/out" 2>/dev/null | grep -E '^(a2a|ref|diag|smoke)_' | head -10)
+  for r in "${runs[@]}"; do
+    local d="$SIM_ROOT/out/$r" n=0 e=0 s=0
+    n=$(ls -d "$d"/g2*_manip_*/ 2>/dev/null | wc -l)
+    e=$(ls "$d"/g2*_manip_*/end_epoch 2>/dev/null | wc -l)
+    s=$(grep -l '"success": true' "$d"/g2*_manip_*/hook/*/result.json 2>/dev/null | wc -l)
+    printf '%-44s 回合 %2d  跑完 %2d  成功 %2d  %s\n' "$r" "$n" "$e" "$s" "$(tail -1 "$d/batch.log" 2>/dev/null | cut -c1-60)"
+  done
+}
+
+do_smoke() {   # 参考解跑 K01 L0：环境装好后的验收
+  local rid
+  rid=$(RUN_PREFIX=smoke POLICY=ref REF_SERVER=auto MAX_PARALLEL=1 do_run "$(date -d '+2 hours' '+%Y-%m-%d %H:%M')" 'open_microwave_l0$')
+  echo "验收批 $rid 已起（参考解开微波炉 L0，约 10 分钟；日志 $SIM_ROOT/out/$rid/batch.log）。等它跑完 ……"
+  local t0; t0=$(date +%s)
+  while [ ! -f "$SIM_ROOT/out/$rid/g2m_manip_kosmo_open_microwave_l0/end_epoch" ]; do
+    [ $(( $(date +%s) - t0 )) -lt 3600 ] || { echo "1 小时没跑完，看 $SIM_ROOT/out/$rid/"; return 1; }
+    sleep 20
+  done
+  local res; res=$(ls "$SIM_ROOT/out/$rid"/g2m_manip_kosmo_open_microwave_l0/hook/*/result.json 2>/dev/null | head -1)
+  local vid; vid=$(ls "$SIM_ROOT/out/$rid"/g2m_manip_kosmo_open_microwave_l0/video/*/head.webm 2>/dev/null | head -1)
+  if [ -n "$res" ] && grep -q '"success": true' "$res" && [ -s "$vid" ]; then echo "验收通过：参考解判成功（$res），录像在（$vid）"
+  elif [ -n "$res" ] && grep -q '"success": true' "$res"; then echo "验收没通过：判成功了但没有录像（看 sim.log 里 local_recorder / ffmpeg 的报错）"; return 1
+  else echo "验收没通过：看 $SIM_ROOT/out/$rid/g2m_manip_kosmo_open_microwave_l0/（sim.log、server.log、hook/）"; return 1; fi
+}
+
+do_diag() {   # <截止> <过滤> <组>...
+  LAUNCH="$HERE/bmk.sh run" CODE_ONLY=1 bash "$HERE/kosmo/p110_diag_bench.sh" "$@"
+}
+
+do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video]
+  local name=${1:?数据目录名}; shift
+  local args=() diag=() mode=run nv=()
+  for x in "$@"; do
+    case "$x" in
+      --diag) mode=diag ;;
+      --no-video) nv=(--no-video) ;;
+      *) [ $mode = run ] && args+=("$SIM_ROOT/out/$x") || diag+=("$SIM_ROOT/out/$x") ;;
+    esac
+  done
+  local D="$SIM_ROOT/report/$name"; mkdir -p "$D"
+  MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
+    ${diag[@]:+--diag "${diag[@]}"} "${nv[@]}"
+  echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
+}
+
+case "$cmd" in
+  install) do_install ;;
+  doctor) do_doctor ;;
+  proxy) do_proxy ;;
+  run) do_run "$@" ;;
+  status) do_status "$@" ;;
+  smoke) do_smoke ;;
+  diag) do_diag "$@" ;;
+  report) do_report "$@" ;;
+  *) sed -n '2,17p' "$0" ;;
+esac
