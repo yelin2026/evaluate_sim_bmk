@@ -3,7 +3,7 @@
 # 由 tools/nav/ws_a2a_episode.sh（工作站 docker）和 tools/nav/p110_a2a_nav.sh（P110 ctr）调用。
 #   a2a_nav_episode.sh <任务> <判定卡（相对 $CODE）> <绑定 JSON 文件> <Agent2Act 配置文件> <端口> <输出目录> [墙钟截止 epoch]
 # env：CODE（仓库）、GF（夹爪 maxForce，缺省 4）、SETTLE（BMK_SETTLE_TIMEOUT）、NAV_TUCK、NAV_PARAMS、NAV_MAP、NAV_PLACES、
-#      EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（1 缺省：导航期间仿真不取图不等落稳；0 关）、
+#      EP_WALL（每回合墙钟上限秒，缺省 2700）、POLICY_DONE（1 缺省：宣布完成后不空转）、POLICY_DONE_GRACE、NAV_FAST（1 缺省：导航期间仿真不取图不等落稳；0 关）、
 #      NAV_OFF=1（对照组：不加导航技能，原样 serve_llm.py）
 # 输出：hook/、video/、geniesim/、agent2act.jsonl、agent2act.trace/、nav_log.jsonl、server.log、sim.log、sim_rc
 set -uo pipefail
@@ -21,6 +21,11 @@ export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/kosmo_teahouse} NAV_PLACES=${NA
 export BMK_TARGET_FILE=$W/targets.json NAV_LOG=$W/nav_log.jsonl NAV_TUCK=${NAV_TUCK:-1}
 # 导航加速（缺省开）：导航进行中仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）
 if [ "${NAV_FAST:-1}" = 1 ]; then export NAV_FAST_FILE=$W/nav_active BMK_NAV_FAST_FILE=$W/nav_active; rm -f "$W/nav_active"; fi
+# 规划器宣布完成 / 放弃后再等 POLICY_DONE_GRACE 仿真秒（缺省 5）判定，没过就判失败结束（缺省开；POLICY_DONE=0 关，回到 1000 步保持空转）
+if [ "${POLICY_DONE:-1}" = 1 ]; then
+  export POLICY_DONE_FILE=$W/policy_done BMK_POLICY_DONE_FILE=$W/policy_done BMK_POLICY_DONE_GRACE_S=${POLICY_DONE_GRACE:-5}
+  rm -f "$W/policy_done"
+fi
 # kosmo：水吧台和岛台之间的过道只比底盘宽 5 cm；Agent2Act 回合每段都要等底盘停稳、走一遍完整请求，小段拉长到 1.2 s 减少往返
 export NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
 PYTHONPATH=src nohup /usr/bin/python3.12 "$SERVE" --config "$CFGF" --port "$PORT" \

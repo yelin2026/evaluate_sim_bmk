@@ -9,7 +9,7 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
   bmk_python <其他>              → 原样交给 python3.12（Genie Sim 的子进程也会继承 GENIESIM_PY_CMD）
 
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
-BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL / BMK_ATOMIC_OBS（底盘伺服限速限加速度按段长走 / 按需等停稳 / 观测同一物理步取，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
+BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL / BMK_ATOMIC_OBS（底盘伺服限速限加速度按段长走 / 按需等停稳 / 观测同一物理步取，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、BMK_POLICY_DONE_FILE / BMK_POLICY_DONE_GRACE_S（被测方宣布完成 / 放弃后再等几秒判定，没过就判失败结束）、
 BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
 BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）、
 BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）、
@@ -89,6 +89,8 @@ def _patch(mod):
         _wall_deadline(float(os.environ["BMK_WALL_DEADLINE"]))
     if os.environ.get("BMK_CARD_END"):
         _card_end(active)
+    if os.environ.get("BMK_POLICY_DONE_FILE"):   # 被测方说“完成 / 放弃”后不空转（tools/nav/a2a_nav_serve.py 写这个文件）
+        _policy_done(active, os.environ["BMK_POLICY_DONE_FILE"], float(os.environ.get("BMK_POLICY_DONE_GRACE_S") or 5))
     if float(os.environ.get("BMK_SIM_PACED_HZ") or 0) > 0:
         _sim_paced(float(os.environ["BMK_SIM_PACED_HZ"]))
 
@@ -144,6 +146,42 @@ def _card_end(active):
 
     ca.StepOut.__init__, ca.StepOut.update = step_out_init, update
     print("[bmk] 回合长度交给判定卡：Genie Sim 各段 StepOut 不再自己到期", flush=True)
+
+
+def _policy_done(active, path, grace_s):
+    """BMK_POLICY_DONE_FILE=<文件>：被测方（Agent2Act 规划器）宣布“完成”或“放弃”时写这个文件（JSON，status 字段）。
+    钩子看到后再给判定 grace_s 仿真秒（BMK_POLICY_DONE_GRACE_S，缺省 5；K02 成功要台面上保持 1 s + 成功保持 2 s）：
+    这期间判定卡判成功就照常成功；到点还没判完就判失败结束回合，end_reason = policy_complete_unverified / policy_abandon。
+    原来 Agent2Act 宣布完成后下发 1000 步原地保持（约 40 仿真秒、P110 上约 18 分钟墙钟），判定没过就再问模型、再保持，
+    一直空转到 t_max（2026-11-29 十个 K02 回合里 4 个，每个白耗 30–60 min）。和 BMK_CARD_END 一起用。"""
+    import json as _json
+    from geniesim_benchmark.plugins.ader.action import common_actions as ca
+
+    upd = ca.StepOut.update
+    seen = {}
+
+    def update(self, delta_time):
+        if self.is_running() and not self._done_flag and os.path.exists(path):
+            j = next((hk.judge for hk in active if getattr(hk, "judge", None) is not None), None)
+            now = getattr(getattr(getattr(j, "ctx", None), "now", None), "t", None) if j is not None else None
+            if j is not None and not j.done and now is not None:
+                if "t0" not in seen:
+                    try:
+                        seen["status"] = _json.load(open(path)).get("status") or "complete"
+                    except Exception:
+                        seen["status"] = "complete"
+                    seen["t0"] = now
+                    print(f"[bmk] 被测方宣布 {seen['status']}（t={now:.1f}），再等判定 {grace_s} s", flush=True)
+                elif now - seen["t0"] >= grace_s:
+                    reason = "policy_abandon" if seen["status"] == "abandon" else "policy_complete_unverified"
+                    j._finish(False, reason)
+                    self._done_flag = True
+                    self.progress_info["SCORE"] = 0
+                    print(f"[bmk] 判定 {grace_s} s 内没判成功：{reason}，结束回合", flush=True)
+        return upd(self, delta_time)
+
+    ca.StepOut.update = update
+    print(f"[bmk] 被测方宣布完成 / 放弃后最多再等 {grace_s} 仿真秒：{path}", flush=True)
 
 
 def _workaround_trash_pickup():

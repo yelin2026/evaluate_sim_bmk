@@ -2,7 +2,7 @@
 # 在 Mac / 工作站上跑：P110 上并行跑 Agent2Act + 导航技能的移动版 G2 kosmo 回合（每回合一个 ctr 容器、一张卡）。
 #   bash tools/nav/p110_a2a_nav.sh <Agent2Act 配置名> <清单 JSON> <任务正则> [墙钟上限秒，缺省 5400]
 #   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "0 2 3 6 7"）、SLOTS（每卡同时几个回合，缺省 1）、NAV_OFF=1（对照：不加导航技能）、
-#        GF、SETTLE、NAV_TUCK、NAV_PARAMS、EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（缺省 1）、
+#        GF、SETTLE、NAV_TUCK、NAV_PARAMS、EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（缺省 1）、POLICY_DONE（缺省 1：宣布完成后再等 POLICY_DONE_GRACE=5 仿真秒判定，没过判失败结束）、
 #        BMK_CHASSIS_TUNE（底盘伺服限速按段长走，缺省开 {"max_speed":0.6,"max_accel":0.6,"pace":1.5}；off 关掉）、
 #        BMK_SETTLE_CHASSIS_TOL（按需等停稳，缺省不开）、BMK_ATOMIC_OBS（观测同一物理步取，设了等停稳阈值时自动开），
 #        见 bmk/adapters/geniesim_chassis_tune.py
@@ -53,7 +53,7 @@ run_one() {   # \$1 任务 \$2 判定卡
         chown 1234:1234 \$SIM/out/\$RUN/\$1.bind.json
         ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \\
           "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$g --env NVIDIA_DRIVER_CAPABILITIES=all \\
-          --env ROS_DOMAIN_ID=\$((60 + g + 10 * k)) --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' --env EP_WALL=${EP_WALL:-2700} --env NAV_FAST=${NAV_FAST:-1} \\
+          --env ROS_DOMAIN_ID=\$((60 + g + 10 * k)) --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' --env EP_WALL=${EP_WALL:-2700} --env NAV_FAST=${NAV_FAST:-1} --env POLICY_DONE=${POLICY_DONE:-1} --env POLICY_DONE_GRACE=${POLICY_DONE_GRACE:-5} \\
           --env BMK_CHASSIS_TUNE='$TUNE' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' --env BMK_ATOMIC_OBS='${BMK_ATOMIC_OBS:-}' \\
           --mount "type=bind,src=\$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \\
           --mount "type=bind,src=\$SIM/genie_sim,dst=/workspace,options=rbind:rw" \\
