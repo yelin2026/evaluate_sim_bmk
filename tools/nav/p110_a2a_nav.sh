@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # 在 Mac / 工作站上跑：P110 上并行跑 Agent2Act + 导航技能的移动版 G2 kosmo 回合（每回合一个 ctr 容器、一张卡）。
 #   bash tools/nav/p110_a2a_nav.sh <Agent2Act 配置名> <清单 JSON> <任务正则> [墙钟上限秒，缺省 5400]
-#   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "2 3 6 7"）、SLOTS（每卡同时几个回合，缺省 1）、NAV_OFF=1（对照：不加导航技能）、
+#   env：RUN（缺省 a2anav_<时间>）、GPUS（缺省 "0 2 3 6 7"）、SLOTS（每卡同时几个回合，缺省 1）、NAV_OFF=1（对照：不加导航技能）、
 #        GF、SETTLE、NAV_TUCK、NAV_PARAMS、EP_WALL（每回合墙钟上限秒，缺省 2700）、NAV_FAST（缺省 1）、
-#        BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL（底盘运控外挂优化，见 bmk/adapters/geniesim_chassis_tune.py）
+#        BMK_CHASSIS_TUNE（底盘伺服限速按段长走，缺省开 {"max_speed":0.6,"max_accel":0.6,"pace":1.5}；off 关掉）、
+#        BMK_SETTLE_CHASSIS_TOL（按需等停稳，缺省不开）、BMK_ATOMIC_OBS（观测同一物理步取，设了等停稳阈值时自动开），
+#        见 bmk/adapters/geniesim_chassis_tune.py
 # 例：bash tools/nav/p110_a2a_nav.sh g2crsb90d_nav_check.json configs/kosmo_g2m/move_orange.json 'move_orange_l1$'
 #     bash tools/nav/p110_a2a_nav.sh g2crsb90d_gemini4argon.json configs/kosmo_g2m/move_orange.json 'move_orange_l[0-4]$'
 # 做的事：工作站仓库 → P110 runs/<RUN>/code；工作站 genie_sim 的 source/agent2act 本地改动（底盘控制补丁）→ P110 genie_sim；
@@ -14,7 +16,9 @@ CFG=${1:?Agent2Act 配置名}; MAN=${2:?清单}; FILTER=${3:?任务正则}; WALL
 WS=${WS_HOST:-yelin@100.124.45.126}; P=${P110_HOST:-P110}
 PW=${P110_FROM_WS:-root@47.85.126.110}   # 工作站直连 P110（工作站自己的钥匙）：大块数据不经 Mac 中转（经 Mac 时常超时）
 RUN=${RUN:-a2anav_$(date +%Y%m%d_%H%M%S)}
-GPUS=${GPUS:-"2 3 6 7"}
+GPUS=${GPUS:-"0 2 3 6 7"}
+TUNE=${BMK_CHASSIS_TUNE:-'{"max_speed": 0.6, "max_accel": 0.6, "pace": 1.5}'}   # base_move 段长按 0.5 m/s 算，伺服原来会冲到 ~1 m/s
+[ "$TUNE" = off ] && TUNE=
 SIM=/mnt/data/yelin/sim
 REPO=/home/yelin/codes/maxinsights_sim_self
 ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . \
@@ -50,7 +54,7 @@ run_one() {   # \$1 任务 \$2 判定卡
         ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \\
           "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$g --env NVIDIA_DRIVER_CAPABILITIES=all \\
           --env ROS_DOMAIN_ID=\$((60 + g + 10 * k)) --env CODE=/code --env GF=${GF:-4} --env SETTLE=${SETTLE:-} --env NAV_OFF=${NAV_OFF:-0} --env NAV_TUCK=${NAV_TUCK:-1} --env NAV_PARAMS='${NAV_PARAMS:-}' --env EP_WALL=${EP_WALL:-2700} --env NAV_FAST=${NAV_FAST:-1} \\
-          --env BMK_CHASSIS_TUNE='${BMK_CHASSIS_TUNE:-}' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' \\
+          --env BMK_CHASSIS_TUNE='$TUNE' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' --env BMK_ATOMIC_OBS='${BMK_ATOMIC_OBS:-}' \\
           --mount "type=bind,src=\$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \\
           --mount "type=bind,src=\$SIM/genie_sim,dst=/workspace,options=rbind:rw" \\
           --mount "type=bind,src=\$SIM/runs/\$RUN/code,dst=/code,options=rbind:ro" \\
@@ -78,4 +82,4 @@ done < \$SIM/out/\$RUN/episodes.txt
 wait
 echo "[a2anav] 全部结束 \$(date +%T)"
 EOS
-ssh "$P" "chmod +x $SIM/out/$RUN/batch.sh && cd $SIM/out/$RUN && setsid nohup ./batch.sh > batch.log 2>&1 < /dev/null & echo started $RUN"
+ssh "$P" "chmod +x $SIM/out/$RUN/batch.sh && cd $SIM/out/$RUN && { setsid nohup ./batch.sh > batch.log 2>&1 < /dev/null & } ; echo started $RUN"

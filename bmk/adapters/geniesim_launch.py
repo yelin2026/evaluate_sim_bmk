@@ -9,7 +9,7 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
   bmk_python <其他>              → 原样交给 python3.12（Genie Sim 的子进程也会继承 GENIESIM_PY_CMD）
 
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
-BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL（底盘伺服限速限加速度按段长走 / 按需等停稳，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
+BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL / BMK_ATOMIC_OBS（底盘伺服限速限加速度按段长走 / 按需等停稳 / 观测同一物理步取，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、
 BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
 BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）、
 BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）、
@@ -77,6 +77,9 @@ def _patch(mod):
     if os.environ.get("BMK_SETTLE_CHASSIS_TOL"):
         from bmk.adapters.geniesim_chassis_tune import install_settle
         install_settle(*(float(v) for v in os.environ["BMK_SETTLE_CHASSIS_TOL"].split(",")))
+    if os.environ.get("BMK_ATOMIC_OBS") not in (None, "", "0"):   # 观测同一物理步取关节和连杆位姿（等停稳放宽时自动开）
+        from bmk.adapters.geniesim_chassis_tune import install_atomic_obs
+        install_atomic_obs()
     if os.environ.get("BMK_SETTLE_TIMEOUT"):
         _settle_timeout(float(os.environ["BMK_SETTLE_TIMEOUT"]))
     if os.environ.get("BMK_NAV_FAST_FILE"):     # 导航期间不取图、不等落稳（adapters/geniesim_nav_fast.py）

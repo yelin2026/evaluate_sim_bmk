@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在 Mac / 工作站上跑：超市导航测评在 P110 上并行跑（每个用例一个 ctr 容器、一张卡），结果拉回工作站。
 #   bash tools/nav/p110_nav_batch.sh [用例 id ...]          # 不给就跑 configs/nav/store_cases.json 全部
-#   env：BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL（传进容器：底盘运控外挂优化）、SLOTS（每卡同时几个用例，缺省 1）、CASES（用例文件，缺省 configs/nav/store_cases.json；kosmo 对照用 configs/nav/kosmo_cases.json）、RUN（缺省 nav_<时间>）、GPUS（缺省 "2 3 6 7"；P110 的 1/4/5 是别人的，不用）、PAR（同时几个，缺省 4）、
+#   env：BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL / BMK_ATOMIC_OBS（传进容器：底盘运控外挂优化）、SLOTS（每卡同时几个用例，缺省 1）、CASES（用例文件，缺省 configs/nav/store_cases.json；kosmo 对照用 configs/nav/kosmo_cases.json）、RUN（缺省 nav_<时间>）、GPUS（缺省 "2 3 6 7"；P110 的 1/4/5 是别人的，不用）、PAR（同时几个，缺省 4）、
 #        WS_HOST（缺省 yelin@100.124.45.126）、P110_HOST（缺省 P110）、CASE_ARGS（传给 run_case.py）
 # 代码：工作站 maxinsights_sim_self 工作区 → P110 /mnt/data/yelin/sim/runs/<RUN>/code（只读挂进容器 /code）。
 # genie_sim 任务 g2m_nav_store：容器里跑 tools/nav/build_nav_task.py 写进 P110 的 genie_sim 工作副本（只动自己那一段）。
@@ -28,7 +28,7 @@ while IFS= read -r e; do ENVS+=(--env "\$e"); done < <(/usr/bin/python3.11 -c "i
 ctr_run() {   # \$1 GPU \$2 容器名 \$3 命令 [\$4 槽号]
   ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \\
     "\${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES=\$1 --env NVIDIA_DRIVER_CAPABILITIES=all --env ROS_DOMAIN_ID=\$((40 + \$1 + 10 * \${4:-0})) \\
-    --env BMK_CHASSIS_TUNE='${BMK_CHASSIS_TUNE:-}' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' \\
+    --env BMK_CHASSIS_TUNE='${BMK_CHASSIS_TUNE:-}' --env BMK_SETTLE_CHASSIS_TOL='${BMK_SETTLE_CHASSIS_TOL:-}' --env BMK_ATOMIC_OBS='${BMK_ATOMIC_OBS:-}' \\
     --mount "type=bind,src=\$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \\
     --mount "type=bind,src=\$SIM/genie_sim,dst=/workspace,options=rbind:rw" \\
     --mount "type=bind,src=\$SIM/runs/\$RUN/code,dst=/code,options=rbind:ro" \\

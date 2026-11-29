@@ -16,6 +16,13 @@
    速度阈值别放宽：2026-11-28 放到 3 cm/s 时，底盘还在漂就取观测，Agent2Act 的“末端位姿 vs 关节正解”一致性检查
    差 1.5 cm、五个候选全被拒（K02 L2 第一步就结束）。只放宽位置 / 朝向（被手臂反作用推开回不到 2 mm 以内的情况）。
    逻辑照搬 pi_env._wait_robot_settled（genie_sim a3995e9），只把三个底盘阈值换成参数。
+
+3. BMK_ATOMIC_OBS=1（设了 BMK_SETTLE_CHASSIS_TOL 时自动打开）
+   观测同一时刻取：pi_env.get_observation 在一次物理回调里读关节，之后再从另一个线程分两次读 base_link、
+   arm_base_link 的世界位姿拼 arm_base_transform —— 底盘还在动时三次读数不在同一物理步，Agent2Act 用
+   “末端（arm_base_transform 换到 base_link）vs 关节正解”做一致性检查就对不上（11-28 放宽速度阈值后差 1.5 cm、
+   候选全拒的根因）。这里让那次 get_obs_bundle 顺带取这两个连杆位姿（同一物理回调），arm_base_transform 用它算。
+   底盘静止时结果和原来一样。
 """
 from __future__ import annotations
 
@@ -23,7 +30,8 @@ import json
 import math
 import time
 
-stats = {"settle_calls": 0, "settle_ok": 0, "settle_timeout": 0, "settle_sim_s": 0.0}
+ATOMIC_LINKS = ("base_link", "arm_base_link")
+stats = {"atomic_obs": 0, "atomic_fallback": 0, "settle_calls": 0, "settle_ok": 0, "settle_timeout": 0, "settle_sim_s": 0.0}
 
 
 def install_tune(cfg: dict) -> None:
@@ -113,4 +121,49 @@ def install_settle(pos_m: float, yaw_deg: float, speed: float) -> None:
         return False
 
     pi_env.PiEnv._wait_robot_settled = _wait_robot_settled
+    install_atomic_obs()
     print(f"[bmk] 按需等停稳：底盘阈值 {pos_m} m / {yaw_deg}° / {speed} m/s（原 0.002 / 0.1 / 0.005）", flush=True)
+
+
+def install_atomic_obs() -> None:
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    if getattr(pi_env.PiEnv.get_observation, "_bmk_atomic", False):
+        return
+    orig_get = pi_env.PiEnv.get_observation
+
+    def get_observation(self, fetch_images=True):
+        courier, api = self.data_courier, self.api_core
+        poses = {}
+        had_bundle = "get_obs_bundle" in vars(courier)
+        had_pose = "_get_link_world_pose" in vars(api)
+        bundle_fn, pose_fn = courier.get_obs_bundle, api._get_link_world_pose
+
+        def get_obs_bundle(*args, **kw):
+            names = tuple(kw.get("link_names") or ())
+            kw["link_names"] = names + tuple(n for n in ATOMIC_LINKS if n not in names)
+            bundle = bundle_fn(*args, **kw)
+            poses.update(bundle.get("link_poses") or {})
+            return bundle
+
+        def link_pose(name):
+            if name in poses:
+                stats["atomic_obs"] += name == "base_link"
+                return poses[name]
+            stats["atomic_fallback"] += 1
+            return pose_fn(name)
+
+        courier.get_obs_bundle, api._get_link_world_pose = get_obs_bundle, link_pose
+        try:
+            return orig_get(self, fetch_images)
+        finally:
+            for obj, key, had, fn in ((courier, "get_obs_bundle", had_bundle, bundle_fn),
+                                      (api, "_get_link_world_pose", had_pose, pose_fn)):
+                if had:
+                    setattr(obj, key, fn)
+                else:
+                    vars(obj).pop(key, None)
+
+    get_observation._bmk_atomic = True
+    pi_env.PiEnv.get_observation = get_observation
+    print("[bmk] 观测同一物理步取：关节 + base_link / arm_base_link 位姿", flush=True)
