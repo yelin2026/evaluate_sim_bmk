@@ -617,7 +617,11 @@ WAIST_MOVE_OK = float(os.environ.get("WAIST_MOVE_OK", 0.25))   # test: 0 forces 
 WAIST_WAIT_S = 2.0
 RETREAT_DX, RETREAT_DY, RETREAT_DYAW = 0.30, 0.05, 0.10      # pure step back: -dx <= 0.30 m, |dy|, |dyaw| small
 WAIST_STATE = {"limited": False, "base_waiting": False, "wait_n": 0, "released": False, "blocked": False,
-               "block_reason": None, "waist_abs": None}
+               "block_reason": None, "waist_abs": None, "last": None}
+# The straightening itself moves at most WAIST_STRAIGHT_V: a one-step 0.87 -> 0 rad waist target swung the torso, the
+# pelvis turned 0.6 rad back while the base_goal 'waited' and a folded arm at its wrist limit flicked the left Dex1
+# finger through its limit (A2A K03_L2 g1a2a_dev4_v0112, 2026-11-30).
+WAIST_STRAIGHT_V = float(os.environ.get("WAIST_STRAIGHT_V", 0.6))     # rad/s
 
 
 def is_retreat(bvel):
@@ -697,7 +701,12 @@ def waist_guard(target, bvel):
     moving = float(np.abs(bvel).max()) > 0.01 or (GOAL is not None and GOAL.active and not GOAL.done)
     waiting = False
     if moving:
-        t[iw] = 0.0
+        last = WAIST_STATE["last"]
+        if last is None or WAIST_STRAIGHT_V <= 0:
+            t[iw] = 0.0
+        else:
+            step = WAIST_STRAIGHT_V / args.control_hz
+            t[iw] = np.asarray(last) - np.clip(np.asarray(last), -step, step)
         wmax = float(np.abs(robot.get_joint_positions()[iw]).max())
         WAIST_STATE["waist_abs"] = round(wmax, 3)
         if WAIST_STATE["blocked"] and (wmax <= WAIST_MOVE_OK or (GOAL is not None and GOAL.active)):
@@ -724,6 +733,7 @@ def waist_guard(target, bvel):
     else:
         WAIST_STATE["wait_n"], WAIST_STATE["released"] = 0, False
         t[iw[0]] = float(np.clip(t[iw[0]], -WAIST_YAW_STAND, WAIST_YAW_STAND))
+    WAIST_STATE["last"] = [float(v) for v in t[iw]]
     WAIST_STATE["limited"] = bool(np.abs(t[iw] - target[iw]).max() > 1e-6)
     WAIST_STATE["base_waiting"] = waiting
     return t, bvel
