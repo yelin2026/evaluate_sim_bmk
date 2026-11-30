@@ -14,6 +14,8 @@ systemInstruction、generationConfig.thinkingConfig.thinkingLevel 等）。
   换一个 1 小时有效的 access_token 推到 P110（refresh_token 不离开工作站）。11-26 实测经 Mac 隧道转 5 MB 请求
   300 s 都传不完，所以代理放在 P110 上直连 Vertex。只监听 127.0.0.1。
 每个请求记一行到 --log（用时、token 用量、是否出错），汇总 / 报告的“含推理”口径用（字段和 claude_messages_bridge 的日志对齐）。
+慢请求补发（2026-11-30）：首发 --hedge-after 秒没回就补发一份同样的请求，先成功的那份回给 Agent2Act；出错的那路立即重发；
+整个请求在 --timeout（280 s，短于 Agent2Act 的 300 s）内结束。日志多三个字段：attempts（发了几路）、hedged、winner（第几路先回）。
 
   python3 tools/vertex_gemini_proxy.py --port 19800 --log out/gemini_proxy/bridge_calls.jsonl
 Agent2Act 配置：planner.type=gemini、model=gemini-4-argon、endpoint=http://127.0.0.1:19800/v1beta/models/gemini-4-argon:generateContent、
@@ -21,6 +23,7 @@ api_key_env=null。
 """
 import argparse
 import json
+import queue
 import re
 import threading
 import time
@@ -38,7 +41,13 @@ ap.add_argument("--token-file", default="", help="短期 access_token 文件（�
 ap.add_argument("--project", default="", help="配 --token-file 用：Vertex 项目（ADC 里的 quota_project_id）")
 ap.add_argument("--location", default="global")
 ap.add_argument("--log", default="")
-ap.add_argument("--timeout", type=float, default=600)
+ap.add_argument("--timeout", type=float, default=280,
+                help="整个请求的截止（秒，含补发）。要短于 Agent2Act planner.timeout_s（300）：原来 600 s 时 Agent2Act "
+                     "超时放弃、重发了，这边那一路还在等 Vertex，白占并发和配额")
+ap.add_argument("--hedge-after", type=float, default=120,
+                help="首发请求这么久还没回就补发一份同样的请求，谁先成功用谁（0 = 不补发）。11-26/27 的 1964 次成功调用"
+                     "有 7.5%% 超过 120 s；130 次失败（Vertex 断开连接 / 读超时）都在等了 13–600 s 之后才报错")
+ap.add_argument("--max-attempts", type=int, default=3, help="一次请求最多发几路（首发 + 补发 + 出错重发）")
 a = ap.parse_args()
 if a.port in (8999, 18998, 18999):
     raise SystemExit(f"端口 {a.port} 不能用")
@@ -74,6 +83,74 @@ def access_token():
         return TOK["token"]
 
 
+RETRYABLE = (429, 500, 502, 503, 504)
+
+
+def _attempt(url, body, deadline):
+    """发一路请求，返回 (状态码, 响应体)。网络错误包成 502。"""
+    for auth_try in range(2):
+        try:
+            rq = urllib.request.Request(url, data=body, method="POST", headers={
+                "content-type": "application/json", "authorization": f"Bearer {access_token()}",
+                "x-goog-user-project": PROJECT})
+            return 200, urllib.request.urlopen(rq, timeout=max(5.0, deadline - time.time())).read()
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and auth_try == 0:
+                with LOCK:
+                    TOK["token"] = ""
+                continue
+            return e.code, e.read()
+        except Exception as e:
+            return 502, json.dumps({"error": {"code": 502, "message": f"{type(e).__name__}: {e}"[:300]}}).encode()
+    return 502, b'{"error": {"code": 502, "message": "unreachable"}}'
+
+
+def forward(url, body):
+    """首发一路；--hedge-after 秒没回再补发一路同样的请求；某一路网络出错 / 5xx / 429 且离截止还早就再发一路。
+    谁先成功用谁，剩下的在后台自己结束（截止时间相同，不会拖过 --timeout）。返回 (状态码, 响应体, 日志字段)。"""
+    q = queue.Queue()
+    start = time.time()
+    deadline = start + a.timeout
+    st = {"launched": 0, "pending": 0, "hedged": False}
+
+    def launch():
+        st["launched"] += 1
+        st["pending"] += 1
+        k = st["launched"]
+        threading.Thread(target=lambda: q.put((k, *_attempt(url, body, deadline))), daemon=True).start()
+
+    def meta(winner=None):
+        return {"attempts": st["launched"], "hedged": st["hedged"], "winner": winner}
+
+    launch()
+    last = (504, json.dumps({"error": {"code": 504, "message": f"代理截止 {a.timeout:g} s 内没有拿到回复"}}).encode())
+    while True:
+        now = time.time()
+        if now >= deadline:
+            return last[0], last[1], meta()
+        wait = deadline - now
+        can_hedge = a.hedge_after > 0 and not st["hedged"] and st["launched"] < a.max_attempts
+        if can_hedge:
+            wait = min(wait, start + a.hedge_after - now)
+        try:
+            k, code, raw = q.get(timeout=max(0.05, wait))
+        except queue.Empty:
+            if can_hedge and time.time() >= start + a.hedge_after:
+                st["hedged"] = True
+                launch()
+            continue
+        st["pending"] -= 1
+        if code == 200:
+            return code, raw, meta(k)
+        last = (code, raw)
+        if code in RETRYABLE and st["launched"] < a.max_attempts and deadline - time.time() > 20:
+            launch()
+            continue
+        if code in RETRYABLE and st["pending"]:
+            continue          # 另一路还在等，别急着报错
+        return code, raw, meta()
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -100,24 +177,7 @@ class H(BaseHTTPRequestHandler):
         effort = ((req.get("generationConfig") or {}).get("thinkingConfig") or {}).get("thinkingLevel")
         url = f"https://{HOST}/v1/projects/{PROJECT}/locations/{a.location}/publishers/google/models/{urllib.parse.quote(model)}:{op}"
         t = time.time()
-        for attempt in range(2):
-            try:
-                rq = urllib.request.Request(url, data=body, method="POST", headers={
-                    "content-type": "application/json", "authorization": f"Bearer {access_token()}",
-                    "x-goog-user-project": PROJECT})
-                raw = urllib.request.urlopen(rq, timeout=a.timeout).read()
-                code = 200
-                break
-            except urllib.error.HTTPError as e:
-                raw, code = e.read(), e.code
-                if code == 401 and attempt == 0:
-                    with LOCK:
-                        TOK["token"] = ""
-                    continue
-                break
-            except Exception as e:     # 网络错误：回 502，Agent2Act 自己重试
-                raw, code = json.dumps({"error": {"code": 502, "message": f"{type(e).__name__}: {e}"[:300]}}).encode(), 502
-                break
+        code, raw, meta = forward(url, body)
         dt = round(time.time() - t, 1)
         usage = {}
         if code == 200:
@@ -128,7 +188,7 @@ class H(BaseHTTPRequestHandler):
         log(id=rid, provider="vertex", model=model, op=op, images=n_img, effort=(effort or "").lower() or None, secs=dt,
             is_error=code != 200, http_status=code, error=None if code == 200 else raw[:300].decode("utf-8", "replace"),
             in_tokens=usage.get("promptTokenCount"), out_tokens=usage.get("candidatesTokenCount"),
-            thought_tokens=usage.get("thoughtsTokenCount"), turns=1)
+            thought_tokens=usage.get("thoughtsTokenCount"), turns=1, **meta)
         return self._send(code, raw)
 
 

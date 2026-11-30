@@ -37,7 +37,10 @@ n_launch, n_valid = len(EP), len(V)
 rc0 = [e for e in V if str(e.get("sim_rc")) == "0"]
 hard = [e for e in V if e.get("hard_stops")]
 resumed = [e for e in V if len(e.get("segments") or []) > 1]
-clips = {p.name.replace("_last11s.mp4", "") for p in (D / "clips").glob("*_last11s.mp4")}
+# 有录像 = 有全长评测视频（eval_video.py 的 <task>_full.mp4）或报告片段（pick_clips.py 的 _fail / _success，旧数据 _last11s），
+# 或原始录像在（episodes.jsonl 的 has_video）。原来只认 _last11s，换成 pick_clips 命名后整轮显示 0/15（2026-11-30）
+clips = {p.name.rsplit("_", 1)[0] for suf in ("full", "fail", "success", "last11s") for p in (D / "clips").glob(f"*_{suf}.mp4")}
+clips |= {e["task"] for e in EP if e.get("has_video")}
 no_clip = [e for e in V if e["task"] not in clips]
 a2a_err = sum(e["agent2act"]["inference_err"] for e in V)
 ik = sum(e.get("ik_events") or 0 if isinstance(e.get("ik_events"), int) else len(e.get("ik_events") or []) for e in V)

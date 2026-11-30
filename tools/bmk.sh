@@ -8,6 +8,8 @@
 #   BMK_SITE=<机器> bash tools/bmk.sh smoke                    验收：参考解跑一个回合（K01 L0，约 10 分钟），看判不判成功
 #   BMK_SITE=<机器> bash tools/bmk.sh run "<截止>" "<任务过滤正则>"   起一批（环境变量：POLICY A2A_CONFIG MANIFEST MAX_PARALLEL
 #                                                              ORACLE SWEEP_START_ALPHA REF_SERVER RUN_PREFIX），打印 run id
+#   BMK_SITE=<机器> bash tools/bmk.sh join <run_id>             本机加入另一台机器起的那一批（共享数据目录，如 mm-dev4 + mm-dev4b），
+#                                                              从同一个回合队列取活；跑崩的回合自动重排（MAX_TRIES，缺省 3 次）
 #   BMK_SITE=<机器> bash tools/bmk.sh diag "<截止>" "<过滤>" <组>...  诊断层 D2 / D3（组：base O1..O4 及组合 O2 O5 sweep:<a> sweep_ref:<a>）
 #   BMK_SITE=<机器> bash tools/bmk.sh status [run_id...]       各批进度（回合数、跑完数、成功数）
 #   BMK_SITE=<机器> bash tools/bmk.sh report <数据目录名> <run_id>... [--diag <run_id>...] [--no-video]
@@ -214,6 +216,21 @@ do_run() {   # <截止> <过滤>
   echo "$rid"
 }
 
+do_join() {   # <run_id>：本机加入一批已经在别的机器上起了的回合（数据目录要共享，如 mm-dev4 / mm-dev4b 的 CPFS）
+  local rid=${1:?run_id（另一台机器上 bmk.sh run 打印的）}
+  local cfg="$SIM_ROOT/out/$rid/run_config.json"
+  [ -f "$cfg" ] && [ -d "$SIM_ROOT/runs/$rid/code" ] || { echo "没找到 $rid（$cfg 或 $SIM_ROOT/runs/$rid/code 不在）：两台机器的 SIM_ROOT 要是同一个共享目录"; return 1; }
+  local deadline policy man a2a ref
+  read -r deadline policy man a2a ref < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['deadline'].replace(' ','T'),c['policy'],c['manifest'],c['a2a_config'],c.get('ref_server') or 'tools/kosmo/ref_server.py')" "$cfg")
+  # Gemini 批：本机也要有代理（每台机器的规划器请求都发到自己的 127.0.0.1）
+  [ "$policy" = ref ] || ! grep -q ":$GEMINI_PROXY_PORT/" "$SIM_ROOT/runs/$rid/code/configs/agent2act/$a2a" || do_proxy || return 1
+  kit_dir
+  POLICY=$policy MANIFEST=$man A2A_CONFIG=$a2a REF_SERVER=$ref MAX_PARALLEL=${MAX_PARALLEL:-3} \
+    nohup bash "$SIM_ROOT/runs/$rid/code/tools/kosmo/p110_a2a_batch.sh" "$rid" "${deadline/T/ }" . \
+    > "$SIM_ROOT/out/$rid/batch_$(hostname -s).log" 2>&1 < /dev/null &
+  echo "$(hostname -s) 已加入 $rid（日志 $SIM_ROOT/out/$rid/batch_$(hostname -s).log）"
+}
+
 do_status() {
   local runs=("$@")
   [ ${#runs[@]} = 0 ] && mapfile -t runs < <(ls -t "$SIM_ROOT/out" 2>/dev/null | grep -E '^(a2a|ref|diag|smoke)_' | head -10)
@@ -280,6 +297,7 @@ case "$cmd" in
   doctor) do_doctor ;;
   proxy) do_proxy ;;
   run) do_run "$@" ;;
+  join) do_join "$@" ;;
   status) do_status "$@" ;;
   smoke) do_smoke ;;
   diag) do_diag "$@" ;;

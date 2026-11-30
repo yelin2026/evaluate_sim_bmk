@@ -147,8 +147,33 @@ def stop_schedulers():
     sh(f"pkill -f '[p]110_a2a_batch[_a-z]*.sh {a.run_id}'")   # 只停本 run 的调度，别的会话的批跑（参考解等）不动
 
 
+def withdraw_pending(tasks):
+    """批跑从 2026-11-30 起按回合队列取活（<run>/queue/pending/<序号>_<任务>_t<n>）：新调度接手的回合先从旧 run 的
+    待跑队列撤到 cancelled/，免得旧调度之后又把它跑一遍。返回已被别人取走、撤不下来的回合（不再接手）。"""
+    taken = set()
+    for r in st["runs"]:
+        q = OUT / r / "queue"
+        if not (q / "pending").is_dir():
+            continue
+        (q / "cancelled").mkdir(exist_ok=True)
+        for f in list((q / "pending").iterdir()):
+            task = f.name.split("_", 1)[-1].rsplit("_t", 1)[0]
+            if task in tasks:
+                try:
+                    os.rename(f, q / "cancelled" / f.name)
+                except OSError:
+                    taken.add(task)
+    return taken
+
+
 def launch(tasks_with_restore, par):
     """新起一个调度（新 run id，代码用初始 run 的那份），跑给定回合。"""
+    taken = withdraw_pending({t for t, _ in tasks_with_restore})
+    if taken:
+        log("这些回合已被原调度取走，不再接手：" + "、".join(sorted(taken)))
+        tasks_with_restore = [x for x in tasks_with_restore if x[0] not in taken]
+    if not tasks_with_restore:
+        return
     rid = f"{a.run_id}_w{len(st['runs'])}"
     od = OUT / rid
     od.mkdir(parents=True, exist_ok=True)

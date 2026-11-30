@@ -26,7 +26,8 @@ fi
 cat <<EOS | ssh "$P" "cat > $SIM/out/$RUN_ID/run.sh"
 #!/usr/bin/env bash
 set -uo pipefail
-exec {fd}>"$SIM/locks/gpu${G}_slot${K}.lock"
+mkdir -p "$SIM/locks/\$(hostname -s)"   # 与 p110_a2a_batch.sh 同一套锁（2026-11-30 起按机器名分目录）
+exec {fd}>"$SIM/locks/\$(hostname -s)/gpu${G}_slot${K}.lock"
 flock \$fd
 ENVS=()
 while IFS= read -r e; do ENVS+=(--env "\$e"); done < <(/usr/bin/python3.11 -c "import json;[print(e) for e in json.load(open('/mnt/data/yelin/geniesim4/config.json'))['config']['Env']]")

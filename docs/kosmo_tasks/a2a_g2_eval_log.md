@@ -76,3 +76,50 @@
   - K02 L0/L1 是 high + Read 桥，L2–L4 起是 medium + 内联桥。
   - K03 全部 medium + 内联桥。
   - 报告封面的“推理强度”按实际调用统计。
+
+## 2026-11-30 评测提速：规划器重试 / 对冲、按需渲染、队列与跨机分片
+
+背景：11-26 那轮 10 个回合（P110，67.7k s 墙钟）里，等规划器占 78%（每次决策约 162 s），两次决策之间的仿真占 22%（约 47 s）。
+Gemini 代理有 130 次调用失败（502 / 读超时），每次白等 13–600 s，合计约 43.5k s。
+
+改动（缺省都开）：
+- 规划器代理 tools/vertex_gemini_proxy.py：
+  - 上游超时 280 s（原来 600 s，比 Agent2Act 的 300 s 还长，Agent2Act 已放弃的调用代理还在等）。
+  - 120 s 没返回就再发一份（`--hedge-after`），谁先成功用谁。
+  - 429/5xx 在剩余时间多于 20 s 时重发，最多 3 次（`--max-attempts`）。
+  - 日志多记 attempts / hedged / winner。
+  - Claude 桥 tools/claude_messages_bridge.py 超时也改成 290 s。
+- 仿真（tools/kosmo/p110_a2a_episode.sh）：
+  - 按需渲染：BMK_ON_DEMAND_RENDER=1，加 `--app.on_demand_render=true`。原来物理每拍都用 rt2 渲染三路相机，一个控制步约 0.35 s 墙钟；现在只在要观测时渲染。
+  - 录像每 BMK_VIDEO_RENDER_EVERY=3 个控制步额外渲染一次，录像画面 10 Hz（帧数和时间轴不变）。
+  - 观测前等落稳的上限 BMK_SETTLE_TIMEOUT=1.0 仿真秒（原 2.0；11-26 约 70% 的决策等满也没落稳）。
+  - 回到原行为：`BMK_ON_DEMAND_RENDER=0 BMK_SETTLE_TIMEOUT=`。
+- 按需渲染带出的两个问题，已在 bmk/adapters/geniesim_launch.py 修：
+  - 恢复物理竞态：timeline.play 要等一次带渲染的 Kit 更新才生效。genie_sim 的 resume_physics 放渲染太早，物理停住，下一次物理线程调用 120 s 超时（mm-dev4b 开微波炉 L3 第 235 步）。
+    修法 `_resume`：拿着渲染直到 world.is_playing()。
+  - 不渲染的步读写被 PhysX 忽略（BMK_SYNC_PHYSICS_STEP=1，按需渲染时自动开）：
+    - 原因：Isaac 6.x 的 world.step(render=False) 走 IPhysxSimulation.simulate()，这是异步模拟、不 fetch。物理步事件的订阅者在 PhysX 后台线程已开算时执行，setDriveTarget / copyInternalStateToCache 被判 “not allowed while simulation is running” 忽略，关节目标丢、状态旧。
+    - 现象：未修的 spd2new 里 K03 推车每回合几百到三千条这类报错，参考解决策数约翻倍，move_orange L3 超时；旧配置 0 条。
+    - 只补 fetch_results、或把 genie_sim 回调推迟到步后，都去不掉（冲突来自 simulate 内部的订阅者）。
+    - 修法 `_sync_physics_step`：不渲染的步改调 omni.physx 的同步单步 `get_physx_interface().update_simulation(dt, t)`，这就是 Kit 主循环走的那条路。修后同一回合 120 步 0 条。
+    - 排查工具：BMK_DEBUG_THREADS=1 用 carb 日志打主循环步 / 物理回调 / 写关节目标的线程和毫秒时间，能和 PhysX 报错对齐。
+- 录像：webm 一直都有，是报告只认 clips/*_last11s.mp4，pick_clips.py 现在出 _fail / _success / _full。gen_pipeline_report.py 已改认这几种。
+- 队列 + 失败重排 + 跨机分片（tools/kosmo/p110_a2a_batch.sh，借鉴 RoboScope Kit 的持久队列）：
+  - 每轮 `$OUTB/queue/{pending,running,done,failed,cancelled}`，用 mv 认领；GPU 槽锁按机器名分目录 `$SIM/locks/<host>/`。
+  - 基础设施失败判据：没有回合目录 / preflight_failed / 没有 hook result.json 且不是超时 124。命中后：
+    - 失败目录挪到 `_retries/<task>.try<n>`，重新排队，最多 MAX_TRIES=3 次，离截止不足 30 分钟不再排；
+    - 记一行到 queue/retries.jsonl。
+  - 另一台机器加入同一轮：`BMK_SITE=… SITE_NAME=<机器> GPUS=… MAX_PARALLEL=… QUEUE_PAR_TOTAL=<两台合计并行> bash tools/bmk.sh join <run_id>`。它读 run_config.json，日志写 batch_<host>.log。
+  - 看门狗续跑前先把旧轮 pending 里同名任务挪到 cancelled，已被认领的不重复起。
+- 验证（2026-11-30，mm-dev4 / mm-dev4b，参考解，新配置对比旧配置）：
+
+  | 布局 | 旧配置（每拍渲染、落稳 2 s） | 新配置（按需渲染 + 同步单步、落稳 1 s） | 墙钟提速 |
+  |---|---|---|---|
+  | open_microwave_l2 | 成功，103 次决策，924 s | 成功，103 次决策，509 s | 1.82× |
+  | move_orange_l3 | 成功，87 次决策，1181 s | 成功，82 次决策，665 s | 1.78× |
+  | cart_drinks_l1 | 成功，619 次决策，5509 s | 成功，691 次决策，3721 s | 1.48× |
+
+  - PhysX “not allowed while simulation is running” 报错：每回合 0–1 条，和旧配置相同。
+  - 录像 10 Hz 更新。
+  - 队列：两台机器认领同一轮。被 SIGKILL 的回合判为基础设施失败，重排为 t2。
+  - spd2new_20261130_093522_11935 是未修同步单步时跑的，结果作废。

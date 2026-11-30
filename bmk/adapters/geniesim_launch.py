@@ -11,7 +11,9 @@ task_benchmark 模块第一次被导入、执行完之后，把 get_hook_callbac
 环境变量：BMK_SOFT_IK（逆解不收敛改为保持不动）、BMK_STEPOUT_SCALE（StepOut / TimeOut 上限乘以倍数）、
 BMK_SETTLE_TIMEOUT（观测前等落稳的上限，仿真秒）、BMK_CHASSIS_TUNE / BMK_SETTLE_CHASSIS_TOL / BMK_ATOMIC_OBS（底盘伺服限速限加速度按段长走 / 按需等停稳 / 观测同一物理步取，见 geniesim_chassis_tune.py）、BMK_NAV_FAST_FILE（这个文件存在时观测不取图、不等落稳：导航技能运行期间，见 geniesim_nav_fast.py）、BMK_WALL_DEADLINE（墙钟截止 epoch：到点 StepOut 判超时，回合正常结束）、BMK_POLICY_DONE_FILE / BMK_POLICY_DONE_GRACE_S（被测方宣布完成 / 放弃后再等几秒判定，没过就判失败结束）、
 BMK_CARD_END（回合何时结束由判定卡决定：Genie Sim 各段 StepOut 不再自己截断，判定卡判完 —— 成功、致命违规或 t_max 到 —— 时结束回合）、
-BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理）、
+BMK_SIM_PACED_HZ（第 k 个控制步对应仿真 k/HZ 秒：步内等物理走满、步间暂停物理；按需渲染时恢复物理拿着渲染直到 timeline 在播放，
+BMK_VIDEO_RENDER_EVERY=<N> 每 N 个控制步给录像渲染一次）、BMK_SYNC_PHYSICS_STEP（不渲染的步用 omni.physx 同步单步，按需渲染时必开）、
+BMK_DEBUG_THREADS（调试：打印各回调所在线程、用 carb 日志打带毫秒的时间标记）、
 BMK_RENDER_PROFILE（渲染档位 rt2 / pt，见 bmk/render_profiles.py；kosmo 茶水间资产按渲染优化报告设置）、
 BMK_GPU（宿主机模式、多张卡都可见时把 Isaac 钉到这张卡：SimulationApp active_gpu = physics_gpu，multi_gpu 关；
 CUDA_VISIBLE_DEVICES 不行，RTX 会找不到图形设备。站点配置 PIN_GPU=1 时由 p110_a2a_batch.sh 设）。
@@ -93,6 +95,90 @@ def _patch(mod):
         _policy_done(active, os.environ["BMK_POLICY_DONE_FILE"], float(os.environ.get("BMK_POLICY_DONE_GRACE_S") or 5))
     if float(os.environ.get("BMK_SIM_PACED_HZ") or 0) > 0:
         _sim_paced(float(os.environ["BMK_SIM_PACED_HZ"]))
+    if os.environ.get("BMK_SYNC_PHYSICS_STEP") not in (None, "", "0"):
+        _sync_physics_step()
+    if os.environ.get("BMK_DEBUG_THREADS"):
+        _debug_threads()
+
+
+def _debug_threads():
+    """调试用（BMK_DEBUG_THREADS=1）：打印主循环步、物理回调、写关节目标、控制步各在哪个线程（与 PhysX 报错里的线程号同为低 32 位）。"""
+    import threading
+    from isaacsim.core.api import World
+    from geniesim_benchmark.app.controllers import APICore
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    seen = {}
+
+    def tag(where):
+        key = (where, threading.get_ident())
+        n = seen.get(key, 0)
+        if n < 3:
+            seen[key] = n + 1
+            t = threading.current_thread()
+            print(f"[bmk-thr] {where} thread={threading.get_ident() & 0xffffffff} native={threading.get_native_id()} name={t.name}", flush=True)
+
+    import carb
+    cnt = [0]
+
+    def mark(msg):
+        if cnt[0] < 20000:
+            cnt[0] += 1
+            carb.log_warn(f"[bmk-mark] {msg} thr={threading.get_ident() & 0xffffffff}")
+
+    def wrap(cls, name):
+        orig = getattr(cls, name, None)
+        if orig is None:
+            return
+
+        def w(*a, _o=orig, **k):
+            tag(f"{cls.__name__}.{name}")
+            if name in ("step", "_set_joint_positions_batched", "_set_joint_positions", "physics_step"):
+                mark(f"> {cls.__name__}.{name} {k.get('render', '')}")
+                try:
+                    return _o(*a, **k)
+                finally:
+                    mark(f"< {cls.__name__}.{name}")
+            return _o(*a, **k)
+        setattr(cls, name, w)
+
+    for cls, name in ((World, "step"), (APICore, "physics_step"), (APICore, "_set_joint_positions_batched"),
+                      (APICore, "_set_joint_positions"), (APICore, "on_ros_tick"), (pi_env.PiEnv, "step")):
+        wrap(cls, name)
+    print("[bmk] 线程调试已开", flush=True)
+
+
+def _sync_physics_step():
+    """BMK_SYNC_PHYSICS_STEP=1（按需渲染时 p110_a2a_episode.sh 自动开）：不渲染的主循环步 world.step(render=False)
+    改用 omni.physx 的同步单步 update_simulation（Kit 主循环 app.update 走的就是它：步前事件 → simulate → fetch → 步后事件）。
+    原因：Isaac 6.x 的 PhysicsContext._step 调的是 IPhysxSimulation.simulate()（“asynchronous simulation”，不 fetch），
+    物理步事件的订阅者（Genie Sim 的 physics_step / on_ros_tick，以及场景里的关节控制节点）在 PhysX 后台线程已开算时执行，
+    它们的 setDriveTarget / copyInternalStateToCache 被判 “not allowed while simulation is running” 忽略 —— 关节目标丢、状态旧。
+    2026-11-30 mm-dev4b spd2new（按需渲染、未修）：K03 推车每回合几百到三千条这类报错，参考解决策数约翻倍，move_orange L3 超时；
+    旧配置（每拍渲染，走 app.update）0 条。在外面补 fetch / 推迟 Genie Sim 回调都去不掉（冲突来自 simulate 内部的订阅者）。"""
+    import omni.physx
+    from isaacsim.core.api import World
+
+    physx = omni.physx.get_physx_interface()
+    orig_step = World.step
+    warned = []
+
+    def step(self, *a, **k):
+        render = k.get("render", a[0] if a else True)
+        if render or warned:
+            return orig_step(self, *a, **k)
+        if not self.is_playing():
+            return None
+        try:
+            physx.update_simulation(float(self.get_physics_dt()), float(self.current_time))
+        except Exception as e:
+            warned.append(1)
+            print(f"[bmk] update_simulation 失败，改回 Isaac 原来的 simulate：{type(e).__name__}: {e}", flush=True)
+            return orig_step(self, *a, **k)
+        return None
+
+    World.step = step
+    print("[bmk] 不渲染的步：用 omni.physx update_simulation 同步单步（避免 PhysX 后台计算时读写被忽略）", flush=True)
 
 
 def _wall_deadline(deadline):
@@ -312,22 +398,61 @@ def _sim_paced(hz, wall_cap=5.0):
     - 物理快于控制步时反过来：同日工作站参考解开微波炉 420 控制步走了 32 仿真秒（13.5 Hz），动作比规划慢一倍多。
     做法：PiEnv.step 下发动作前恢复物理，返回前等仿真时间走到本步的目标时刻（按 k/hz 累计，单步超出的部分下一步扣回），
     然后暂停物理，直到下一步下发动作。回合结束的那一步不暂停（收尾、录像要物理照常跑）。
-    单步最多等 wall_cap 墙钟秒（物理卡住时不把回合拖死）。不设时行为不变。"""
+    单步最多等 wall_cap 墙钟秒（物理卡住时不把回合拖死）。不设时行为不变。
+    录像渲染（BMK_VIDEO_RENDER_EVERY=<N>，配合 --app.on_demand_render=true）：按需渲染时 Genie Sim 只在要观测的步渲染，
+    动作回放的步不渲染，录像里相机画面就停在上一次观测；这里每 N 个控制步额外要一次渲染，让录像按 30/N Hz 更新
+    （录像帧数和时间轴不变，只是画面更新频率降低）。0 或不设 = 不额外渲染。"""
+    import os
     import time
     from geniesim_benchmark.benchmark.envs import pi_env
 
     dt = 1.0 / hz
     orig = pi_env.PiEnv.step
     warned = []
+    warned_play = []
+    video_every = int(os.environ.get("BMK_VIDEO_RENDER_EVERY") or 0)
+    if video_every > 0:
+        print(f"[bmk] 按需渲染下每 {video_every} 个控制步给录像渲染一次（录像画面 {hz / video_every:g} Hz）", flush=True)
+
+    def _resume(api, world):
+        """恢复物理。按需渲染时 timeline.play() 要等主循环做一次带渲染的 Kit 更新才生效；Genie Sim 的 resume_physics 只
+        保证主循环跑过一轮，那一轮可能已经过了渲染那一步，play 就没生效：之后主循环只打印 “simulation paused”、物理不再走，
+        下一个要在物理线程上做的调用 120 s 超时，回合判失败（2026-11-30 mm-dev4b 开微波炉 L3 第 235 步）。
+        这里在恢复前要一次渲染、一直拿着，直到 timeline 确实在播放（最多 wall_cap 秒）才放。"""
+        if not getattr(api, "on_demand_render", False):
+            api.resume_physics()
+            return
+        api.request_render()
+        try:
+            api.resume_physics()
+            deadline = time.monotonic() + wall_cap
+            while not world.is_playing() and time.monotonic() < deadline:
+                time.sleep(0.002)
+            if not world.is_playing() and not warned_play:
+                warned_play.append(1)
+                print(f"[bmk] 恢复物理后 {wall_cap:g} 墙钟秒 timeline 还没在播放（之后不再提示）", flush=True)
+        finally:
+            api.release_render()
 
     def step(self, action, _orig=orig):
         api = getattr(self, "api_core", None)
         world = getattr(getattr(api, "ui_builder", None), "my_world", None)
         if action is None or world is None or not hasattr(api, "pause_physics"):
             return _orig(self, action)
+        self._bmk_pace_k = getattr(self, "_bmk_pace_k", 0) + 1
+        video = video_every > 0 and getattr(api, "on_demand_render", False) and self._bmk_pace_k % video_every == 0
+        if video:
+            api.request_render()
+        try:
+            return _paced_step(self, api, world, action, _orig)
+        finally:
+            if video:
+                api.release_render()
+
+    def _paced_step(self, api, world, action, _orig):
         if getattr(self, "_bmk_pace_paused", False):
             self._bmk_pace_paused = False
-            api.resume_physics()
+            _resume(api, world)
         t0 = float(world.current_time)
         target = getattr(self, "_bmk_pace_target", None)
         # 接着上一步的目标累计（物理多走的部分靠后面几步少走扣回）；时间倒退（重置回合）或跳出 1 s 以上（恢复存档）时从当前时刻重新起算

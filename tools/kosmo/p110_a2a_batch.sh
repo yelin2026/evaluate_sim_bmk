@@ -7,6 +7,12 @@
 # 与 tools/p110/p110_gpu_run.sh 同一套容器设置，区别：每张卡 3 个槽（SLOTS_PER_GPU），一张 96 GB 的卡同时跑 3 个仿真；
 # 只用 P110_GPUS（缺省 0 2 3 6 7，1/4/5 是别人的训练），卡上已用显存超过 MAX_USED_MB 就不再放。
 # 端口按槽推：Agent2Act 18700 + 10*GPU + 槽。所有回合同一个截止时间（到点被 timeout 截断，判定照常出结果）。
+# 回合队列（2026-11-30）：清单里的回合放进 $OUT/<run>/queue/pending/，调度从队列里取（改名到 running/，原子操作）。
+# - 基础设施失败自动重排（起不来、仿真崩了没有判定结果；不含做错、到时限、到截止），最多 MAX_TRIES 次（缺省 3），
+#   失败那次的目录挪到 <run>/_retries/<任务>.try<n>，重排记录在 queue/retries.jsonl；
+# - 多台机器共用一个数据目录（mm-dev4 / mm-dev4b 的 CPFS）时可以同时跑同一批：第二台用 bmk.sh join <run_id>，
+#   各自按本机 GPU 和并行数从同一个队列取回合，输出都在同一个 run 目录，报告照常 bmk.sh report。
+#   QUEUE_PAR_TOTAL=<所有机器并行数之和> 时按它给每个回合分墙钟（缺省按本机并行数算，偏保守）。
 set -uo pipefail
 RUN_ID=$1; DEADLINE_STR=$2; FILTER=${3:-.}
 . "$(dirname "$0")/site.sh"
@@ -16,11 +22,21 @@ OUTB=$SIM/out/$RUN_ID
 A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
 SLOTS=$SLOTS_PER_GPU
 DEADLINE=$(date -d "$DEADLINE_STR" +%s)
-mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
+HOST=$(hostname -s)
+# GPU 槽锁按机器分开：数据目录在共享盘上时，两台机器的“GPU 0 槽 0”是两张不同的卡，不能互相等
+LOCKD=$SIM/locks/$HOST
+Q=$OUTB/queue
+mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$LOCKD"
 site_chown "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
-echo "[batch] 站点 $SITE_NAME（$RUNNER），run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽"
+# 第一台建队列（CREATOR=1）：生成回合清单、批跑配置；后来加入的机器只等队列就绪，然后一起取回合
+CREATOR=0; mkdir "$Q.init" 2>/dev/null && CREATOR=1
+echo "[batch] 站点 $SITE_NAME（$RUNNER，$HOST），run $RUN_ID，截止 $DEADLINE_STR（$DEADLINE），GPU $GPUS × $SLOTS 槽$([ $CREATOR = 1 ] || echo '，加入已有队列')"
+mkdir -p "$OUTB/hosts"
+cat > "$OUTB/hosts/$HOST.json" <<JSON
+{"host": "$HOST", "site": "$SITE_NAME", "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": "${MAX_PARALLEL:-}", "creator": $CREATOR, "started": $(date +%s)}
+JSON
 # 批跑配置写进 run 目录：汇总 / 报告从这里读被测配置，不靠人记
-cat > "$OUTB/run_config.json" <<JSON
+[ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
  "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
@@ -55,6 +71,8 @@ fi
 
 # 每个回合的绑定 JSON、判定卡、夹爪力。EPISODES_FILE 给了就直接用（看门狗续跑 / 加并行时用：
 # 每行 "任务 判定卡 夹爪力 StepOut倍数 [恢复点]"，恢复点 = 容器里的 /runs/<旧 run>/<任务>/hook/<目录>/snapshots.jsonl@<秒>，绑定 JSON 已拷进 $OUTB）
+# 只有建队列的那台机器生成（加入的机器用它的）
+if [ $CREATOR = 1 ]; then
 if [ -n "${EPISODES_FILE:-}" ]; then
   cp "$EPISODES_FILE" "$OUTB/episodes.txt"
 else
@@ -100,6 +118,21 @@ for line in open(f"{outb}/episodes.txt"):
 json.dump({"execute_steps": ex, "sec_per_decision": spd, "need_wall_s": need}, open(f"{outb}/need_wall.json", "w"), indent=1)
 PY
 site_chown "$OUTB"/*.bind.json
+# 建队列：每个回合一个条目 <序号>_<任务>_t<第几次>，内容是 episodes.txt 的那一行；序号保留原来的交错顺序
+mkdir -p "$Q"/{pending,running,done,failed,cancelled}
+i=0
+while IFS= read -r line; do
+  [ -n "${line// }" ] || continue
+  printf '%s\n' "$line" > "$Q/pending/$(printf %03d $i)_${line%% *}_t1"
+  i=$((i + 1))
+done < "$OUTB/episodes.txt"
+echo $i > "$Q/total"
+site_chown -R "$Q"
+touch "$Q/ready"
+else
+  for _ in $(seq 120); do [ -f "$Q/ready" ] && break; sleep 2; done
+  [ -f "$Q/ready" ] || { echo "[batch] 等了 4 分钟队列还没就绪（$Q/ready），退出"; exit 3; }
+fi
 
 run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
   local task=$1 spec=$2 gf=$3 sc=$4 dl=$5 rs=${6:-}
@@ -108,7 +141,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
       used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
       [ "${used:-99999}" -lt "$MAX_USED_MB" ] || continue
       for k in $(seq 0 $((SLOTS - 1))); do
-        exec {fd}>"$SIM/locks/gpu${g}_slot${k}.lock"
+        exec {fd}>"$LOCKD/gpu${g}_slot${k}.lock"
         if flock -n $fd; then
           local port=$((18700 + 10 * g + k))
           echo "[batch] $task → GPU $g 槽 $k 端口 $port $(date +%T)"
@@ -154,26 +187,70 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
 
 # 最多 MAX_PARALLEL 个回合同时跑（2026-11-24 用户定 3：15 个并行一小时就把 Claude Code 额度用掉一半）。
 # 每起一个回合，按“剩余时间 × 并行数 ÷ 还没起的回合数”给它分墙钟，回合到点正常结束（BMK_WALL_DEADLINE），轮到后面的回合
+claim() {   # 从队列取一个回合：改名到 running/<条目>@<本机>（rename 原子，多台机器同时取只有一台成功），打印条目名
+  local f n
+  for f in "$Q"/pending/*; do
+    [ -e "$f" ] || return 1
+    n=${f##*/}
+    if mv "$f" "$Q/running/$n@$HOST" 2>/dev/null; then echo "$n"; return 0; fi
+  done
+  return 1
+}
+
+settle() {   # 回合结束后归档：$1 条目名 $2 任务 $3 第几次 $4 条目内容。基础设施失败重排，其余（含做错、到时限）都算跑完
+  local n=$1 task=$2 try=$3 line=$4 W=$OUTB/$2 why="" rc
+  rc=$(cat "$W/sim_rc" 2>/dev/null || echo 无)
+  if [ ! -d "$W" ]; then why="没起来（没等到空槽或回合目录没建出来）"
+  elif [ -f "$W/preflight_failed" ]; then why="起不来：$(head -1 "$W/preflight_failed")"
+  elif ! ls "$W"/hook/*/result.json >/dev/null 2>&1 && [ "$rc" != 124 ]; then why="仿真没出判定结果（sim_rc $rc，看 sim.log）"
+  fi
+  if [ -z "$why" ]; then mv "$Q/running/$n@$HOST" "$Q/done/$n@$HOST"; return; fi
+  if [ "$try" -lt "${MAX_TRIES:-3}" ] && [ "$(date +%s)" -lt $((DEADLINE - 1800)) ] && ! grep -qs "离截止不到" "$W/preflight_failed"; then
+    mkdir -p "$OUTB/_retries"
+    [ -d "$W" ] && mv "$W" "$OUTB/_retries/$task.try$try"
+    [ -f "$OUTB/$task.ctr.log" ] && mv "$OUTB/$task.ctr.log" "$OUTB/_retries/$task.try$try.ctr.log"
+    printf '%s\n' "$line" > "$Q/pending/${n%_t*}_t$((try + 1))"
+    rm -f "$Q/running/$n@$HOST"
+    printf '{"task": "%s", "try": %s, "host": "%s", "why": "%s", "at": %s}\n' "$task" "$try" "$HOST" "${why//\"/}" "$(date +%s)" >> "$Q/retries.jsonl"
+    echo "[batch] $task 第 $try 次$why，重新排队 $(date +%T)"
+  else
+    mv "$Q/running/$n@$HOST" "$Q/failed/$n@$HOST"
+    echo "[batch] $task 第 $try 次$why，不再重试 $(date +%T)"
+  fi
+}
+
+# 本机最多 MAX_PARALLEL 个回合同时跑（2026-11-24 用户定 3：15 个并行一小时就把 Claude Code 额度用掉一半）。
+# 每起一个回合，按“剩余时间 × 并行数 ÷ 还没起的回合数”给它分墙钟，回合到点正常结束（BMK_WALL_DEADLINE），轮到后面的回合。
+# 多台机器一起跑时并行数按 QUEUE_PAR_TOTAL（所有机器之和）算，没给就按本机的。
 PAR=${MAX_PARALLEL:-3}
-mapfile -t EPS < "$OUTB/episodes.txt"
-n=${#EPS[@]}
-for ((i = 0; i < n; i++)); do
-  read -r task spec gf sc rs <<< "${EPS[$i]}"
-  [ -n "$task" ] || continue
+PT=${QUEUE_PAR_TOTAL:-$PAR}
+n=$(cat "$Q/total")
+while true; do
   while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
+  [ "$(date +%s)" -lt $((DEADLINE - 600)) ] || { echo "[batch] 离截止不到 10 分钟，不再取新回合"; break; }
+  if ! item=$(claim); then
+    # 没有待跑的：本机或别的机器还有在跑的（可能失败重排回来），等一会儿再看；都跑完了才结束
+    if [ "$(jobs -rp | wc -l)" -gt 0 ] || compgen -G "$Q/running/*" >/dev/null; then sleep 30; continue; fi
+    break
+  fi
+  line=$(cat "$Q/running/$item@$HOST")
+  read -r task spec gf sc rs <<< "$line"
+  try=${item##*_t}
+  left=$(ls "$Q/pending" | wc -l)
   now=$(date +%s)
-  budget=$(( (DEADLINE - 600 - now) * PAR / (n - i) ))
+  budget=$(( (DEADLINE - 600 - now) * PT / (left + 1) ))
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
-  echo "[batch] 第 $((i + 1))/$n 个：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
+  budget=$(( dl - 600 - now ))
+  echo "[batch] 第 $((10#${item%%_*} + 1))/$n 个（第 $try 次，$HOST）：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
   need=$("$HOST_PY" - "$OUTB/need_wall.json" "$task" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1]))["need_wall_s"].get(sys.argv[2]) or 0)
 PY
 )
-  [ "$need" -gt 0 ] && [ "$budget" -lt "$need" ] && echo "[batch] 提醒：$task 走满判定卡时限约要 $((need / 60)) 分钟墙钟，只分到 $((budget / 60)) 分钟，成绩会被时间截断"
-  run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}" < /dev/null &
+  [ "${need:-0}" -gt 0 ] && [ "$budget" -lt "$need" ] && echo "[batch] 提醒：$task 走满判定卡时限约要 $((need / 60)) 分钟墙钟，只分到 $((budget / 60)) 分钟，成绩会被时间截断"
+  ( run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}"; settle "$item" "$task" "$try" "$line" ) < /dev/null &
   sleep 30     # 错开启动
 done
 wait
-echo "[batch] 全部结束 $(date +%T)"
+echo "[batch] 全部结束 $(date +%T)（$HOST：完成 $(ls "$Q/done" | wc -l)，放弃 $(ls "$Q/failed" | wc -l)，重排 $(cat "$Q/retries.jsonl" 2>/dev/null | wc -l) 次）"

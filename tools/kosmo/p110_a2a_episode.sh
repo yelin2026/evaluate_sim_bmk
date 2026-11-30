@@ -104,10 +104,24 @@ if [ -n "$RESTORE" ]; then export BMK_RESTORE="$RESTORE"; fi
 export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 \
   BMK_RENDER_PROFILE=${BMK_RENDER_PROFILE-rt2} BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_CONTROL_HZ=${BMK_CONTROL_HZ:-${BMK_SIM_PACED_HZ-30}} \
   BMK_WALL_DEADLINE=$(( DEADLINE - 600 ))
+# 省墙钟（2026-11-30，11-26 那轮：两次决策之间的仿真平均 47 s，占墙钟 22%）：
+# - 按需渲染（BMK_ON_DEMAND_RENDER=1，缺省开）：原来物理每拍都用 rt2 渲染三路相机，控制步约 0.35 s 墙钟；
+#   改成只在要观测时渲染（Genie Sim 自带 --app.on_demand_render），录像每 BMK_VIDEO_RENDER_EVERY 个控制步渲染一次（缺省 3 = 10 Hz）
+# - 观测前等落稳上限 BMK_SETTLE_TIMEOUT（缺省 1.0 仿真秒，Genie Sim 原来 2.0）：11-26 那轮约 70% 的决策等满 2 s 也没落稳
+#   （顶着门 / 底盘微动，判据是底盘 2 mm、0.1°），每次白耗 5–10 s 墙钟。设成空串恢复原来的 2.0
+# 设 BMK_ON_DEMAND_RENDER=0 / BMK_SETTLE_TIMEOUT= 回到原行为
+export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
+RENDER_ARGS=()
+if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
+  RENDER_ARGS=(--app.on_demand_render=true)
+  export BMK_VIDEO_RENDER_EVERY=${BMK_VIDEO_RENDER_EVERY-3}
+  # 不渲染的步 Isaac 只 simulate 不 fetch，PhysX 后台算时关节目标写入 / 状态读取被忽略；同步 fetch（geniesim_launch._sync_physics_step）
+  export BMK_SYNC_PHYSICS_STEP=${BMK_SYNC_PHYSICS_STEP-1}
+fi
 SIM_CMD=(timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" --
   --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF"
   --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim"
-  --benchmark.pause_physics_during_inference=true --app.headless=true)
+  --benchmark.pause_physics_during_inference=true --app.headless=true ${RENDER_ARGS[@]+"${RENDER_ARGS[@]}"})
 if [ -n "${RUNS_DIR:-}" ]; then
   # 宿主机模式（站点 RUNNER=host，p110_a2a_batch.sh 设 RUNS_DIR）：没有容器替我们收尾，仿真放进单独的进程组，结束后整组清掉，
   # 不留 Isaac / ROS 子进程占显存和端口

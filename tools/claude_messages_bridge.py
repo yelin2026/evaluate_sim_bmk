@@ -37,7 +37,9 @@ ap.add_argument("--work", required=True, help="存图片、系统提示文件、
 ap.add_argument("--log", default="", help="每个请求一行 JSON（用时、花费、轮数、是否出错）")
 ap.add_argument("--token-file", default="~/.config/robodojo/claude-experiment.token")
 ap.add_argument("--effort", default="", help="claude --effort；缺省用请求里的 output_config.effort")
-ap.add_argument("--timeout", type=float, default=600)
+ap.add_argument("--timeout", type=float, default=290,
+                help="claude -p 的上限（秒）。要短于 Agent2Act planner.timeout_s（300）：原来 600 时 Agent2Act 放弃重发后，"
+                     "旧的 claude -p 还在跑，白占额度和并发（2026-11-30）")
 ap.add_argument("--images", choices=["read", "inline"], default="read",
                 help="read：图片存文件让模型用 Read 看（旧）；inline：图片直接放进消息，一轮完成，省额度")
 a = ap.parse_args()
