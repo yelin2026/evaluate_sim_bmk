@@ -9,7 +9,9 @@ This proxy listens on 127.0.0.1, takes any POST whose path ends in /models/<mode
     https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>/publishers/google/models/<model>:generateContent
 
 with a bearer token refreshed from the gcloud application-default credentials (authorized_user: refresh_token;
-no google-auth needed). Status codes and bodies are passed through unchanged (429/5xx reach Agent2Act as they are,
+no google-auth needed). The credentials file is re-read whenever its mtime changes, so after
+`gcloud auth application-default login` (e.g. an expired refresh token, 400 invalid_rapt) the proxy picks up the new
+login on the next call without a restart. Status codes and bodies are passed through unchanged (429/5xx reach Agent2Act as they are,
 so the G1 bridge pauses on them). One jsonl line per call: model, status, seconds, usage tokens, modelVersion.
 
     python3 tools/gemini_vertex_proxy.py --port 18990 [--log calls.jsonl] [--location global] [--project P]
@@ -40,6 +42,7 @@ ap.add_argument("--log", default=None)
 args = ap.parse_args()
 
 ADC = json.load(open(args.adc))
+_adc_mtime = [os.path.getmtime(args.adc)]
 if ADC.get("type") != "authorized_user":
     raise SystemExit(f"credentials type {ADC.get('type')!r} not supported (need authorized_user)")
 PROJECT = args.project or ADC["quota_project_id"]
@@ -52,8 +55,26 @@ _log_lock = threading.Lock()
 LOG = open(args.log, "a", encoding="utf-8") if args.log else None
 
 
+def _reload_adc_if_changed():
+    """Re-read the credentials file after a re-login; drop the cached access token so the new one is used."""
+    try:
+        mt = os.path.getmtime(args.adc)
+        if mt == _adc_mtime[0]:
+            return
+        new = json.load(open(args.adc))
+    except (OSError, ValueError):
+        return      # mid-write or missing: keep the old credentials, try again next call
+    if new.get("type") == "authorized_user":
+        ADC.clear()
+        ADC.update(new)
+        _tok.update(value=None, exp=0.0)
+        _adc_mtime[0] = mt
+        log({"adc_reloaded": True, "adc_mtime": round(mt, 1)})
+
+
 def token():
     with _lock:
+        _reload_adc_if_changed()
         if _tok["value"] and time.time() < _tok["exp"] - 120:
             return _tok["value"]
         data = urllib.parse.urlencode({"grant_type": "refresh_token", "client_id": ADC["client_id"],
