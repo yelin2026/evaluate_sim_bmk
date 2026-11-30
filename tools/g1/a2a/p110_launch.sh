@@ -24,6 +24,12 @@ if [ "${CODE_FROM:-worktree}" = head ]; then   # exactly the committed HEAD (oth
   CODE_VER=$(ssh "$WS" "cd $REPO && git rev-parse --short HEAD")
   ssh "$WS" "cd $REPO && git archive --format=tar HEAD" \
     | ssh "$P" "mkdir -p /mnt/data/yelin/sim/runs/$RUN_ID/code && tar -C /mnt/data/yelin/sim/runs/$RUN_ID/code -xf - && echo '$CODE_VER' > /mnt/data/yelin/sim/runs/$RUN_ID/code/CODE_VERSION"
+  # git archive leaves submodules empty (tools/g1/sonic.py etc. are symlinks into unitree_g1_loco/): add each one
+  # at the commit HEAD pins (genie_sim_maxinsights stays out: P110 has its own genie_sim; SHIP_SUBMODULES=a|b)
+  for sm in $(ssh "$WS" "cd $REPO && git ls-tree -r HEAD" | awk -v re="^(${SHIP_SUBMODULES:-unitree_g1_loco})$" '$2=="commit" && $4 ~ re {print $3":"$4}'); do
+    ssh "$WS" "git -C $REPO/${sm#*:} archive --prefix=${sm#*:}/ ${sm%%:*}" \
+      | ssh "$P" "tar -C /mnt/data/yelin/sim/runs/$RUN_ID/code -xf -"
+  done
 else
   CODE_VER=$(ssh "$WS" "cd $REPO && echo \$(git rev-parse --short HEAD)\$(git diff --quiet HEAD -- bmk tools configs contracts specs || echo +local)")
   ssh "$WS" "tar --warning=no-file-changed -C $REPO --exclude=.git --exclude=out --exclude=.venv_agent --exclude=__pycache__ -cf - . || [ \$? -eq 1 ]" \
