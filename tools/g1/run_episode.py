@@ -609,9 +609,24 @@ WAIST_YAW_STAND = float(os.environ.get("WAIST_YAW_STAND", 1.0))
 WAIST_MOVE_OK = float(os.environ.get("WAIST_MOVE_OK", 0.25))   # test: 0 forces the wait (release path)
 # K01 a2f_k01_float L1: the torso leaned over the counter could not straighten (arm / torso against the table), so a
 # base_goal [-0.15, 0, 0] waited for the waist 20 s and timed out. Stepping away is what frees it: after
-# WAIST_WAIT_S of waiting the base moves anyway (waist target stays 0), once per goal.
+# WAIST_WAIT_S of waiting the base moves anyway (waist target stays 0), once per goal -- but only for a short pure
+# step back (RETREAT_*). Any other move with a bent torso stops instead: diag_20261130b K03_L0 (waist bend 0.52 rad
+# released after 2 s, the cart handle slipped out of the hand) and K02_L0 (a turn while reaching jammed the robot into
+# the counter) fell after such a release. The goal is then goal_blocked, goal_block_reason "waist_not_upright",
+# waist_abs = |waist| (rad); the waist target stays 0, and the next base_goal / nav_goal / base_vel waits again.
 WAIST_WAIT_S = 2.0
-WAIST_STATE = {"limited": False, "base_waiting": False, "wait_n": 0, "released": False}
+RETREAT_DX, RETREAT_DY, RETREAT_DYAW = 0.30, 0.05, 0.10      # pure step back: -dx <= 0.30 m, |dy|, |dyaw| small
+WAIST_STATE = {"limited": False, "base_waiting": False, "wait_n": 0, "released": False, "blocked": False,
+               "block_reason": None, "waist_abs": None}
+
+
+def is_retreat(bvel):
+    """The current move is a short pure step back (the one way out when the torso leans against furniture)."""
+    if GOAL is not None and GOAL.active and GOAL.goal is not None and GOAL.anchor is not None:
+        from tools.g1.base_goal import rel
+        dx, dy, dyaw = rel(GOAL.anchor, GOAL.goal)
+        return -RETREAT_DX <= dx < 0 and abs(dy) <= RETREAT_DY and abs(dyaw) <= RETREAT_DYAW
+    return bvel[0] < 0 and abs(bvel[1]) <= 0.01 and abs(bvel[2]) <= 0.01
 
 
 # Dex1 finger speed limit. Joint2_1 follows Joint1_1 through a soft PhysX mimic joint (kosmo physics layer, its own
@@ -659,16 +674,28 @@ def waist_guard(target, bvel):
     if moving:
         t[iw] = 0.0
         wmax = float(np.abs(robot.get_joint_positions()[iw]).max())
-        if wmax > WAIST_MOVE_OK and not WAIST_STATE["released"]:
+        WAIST_STATE["waist_abs"] = round(wmax, 3)
+        if WAIST_STATE["blocked"] and (wmax <= WAIST_MOVE_OK or (GOAL is not None and GOAL.active)):
+            # torso up again, or a new base_goal / nav_goal (GOAL.set re-activates it): wait for the torso afresh
+            WAIST_STATE.update(blocked=False, block_reason=None, wait_n=0, released=False)
+        if wmax > WAIST_MOVE_OK and not WAIST_STATE["released"] and not WAIST_STATE["blocked"]:
             WAIST_STATE["wait_n"] += 1
-            if WAIST_STATE["wait_n"] > WAIST_WAIT_S * args.control_hz:
+            if WAIST_STATE["wait_n"] <= WAIST_WAIT_S * args.control_hz:
+                waiting = True
+            elif is_retreat(bvel):
                 WAIST_STATE["released"] = True
-                print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): base moves anyway",
-                      flush=True)
+                print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): "
+                      f"short step back, base moves anyway", flush=True)
             else:
-                waiting, bvel = True, np.zeros(3)
-                if GOAL is not None:
-                    GOAL.cmd[:] = 0.0    # the goal command ramps up again once the torso is straight
+                WAIST_STATE.update(blocked=True, block_reason="waist_not_upright")
+                print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): base does "
+                      f"not move, goal_blocked (waist_not_upright)", flush=True)
+                if GOAL is not None and GOAL.active:
+                    GOAL.blocked, GOAL.active, GOAL.done = True, False, False
+        if waiting or WAIST_STATE["blocked"]:
+            bvel = np.zeros(3)
+            if GOAL is not None:
+                GOAL.cmd[:] = 0.0        # the goal command ramps up again once the torso is straight
     else:
         WAIST_STATE["wait_n"], WAIST_STATE["released"] = 0, False
         t[iw[0]] = float(np.clip(t[iw[0]], -WAIST_YAW_STAND, WAIST_YAW_STAND))
@@ -865,6 +892,9 @@ def observe(step, frames):
         if SONIC:
             obs["waist_limited"] = WAIST_STATE["limited"]          # waist target changed by the waist guard
             obs["base_waiting_waist"] = WAIST_STATE["base_waiting"]
+            # goal stopped by the waist guard: bent torso (|waist| rad) that did not straighten in WAIST_WAIT_S
+            obs["goal_block_reason"] = WAIST_STATE["block_reason"] if WAIST_STATE["blocked"] else None
+            obs["waist_abs"] = WAIST_STATE["waist_abs"]
             obs["base_height"] = round(float(p[2]), 3)            # pelvis height (m)
             obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"], "waist_bend": BEND["p"],
                               "carry_level": list(CARRY["sides"])}
