@@ -31,7 +31,7 @@
    - 它作为子模块挂在本仓库的 `genie_sim_maxinsights/`，锁定配套的提交。clone 时加 `--recursive` 就一起拿到；已经 clone 过的，补一句 `git submodule update --init`。站点配置的 `GENIE_SIM_DIR` 缺省就指向它：
 
      ```bash
-     git clone --recursive <maxinsights_sim_self 仓库>
+     git clone --recursive https://github.com/yelin2026/evaluate_sim_bmk.git
      ```
 
    - 想把 genie_sim 放在别处（比如多个检出共用一份）：单独 clone https://github.com/yelin2026/genie_sim_maxinsights ，检出 `git ls-tree HEAD genie_sim_maxinsights` 显示的提交，把 `GENIE_SIM_DIR` 指过去。
@@ -50,7 +50,7 @@
 ## 3. 安装
 
 ```bash
-git clone <本仓库> && cd maxinsights_sim_self          # 或从工作站 git bundle / rsync
+git clone --recursive https://github.com/yelin2026/evaluate_sim_bmk.git && cd evaluate_sim_bmk   # 或从工作站 git bundle / rsync
 cp configs/site/example.env configs/site/<机器名>.env    # 按注释改：数据目录、genie_sim、资产、RUNNER、GPU、Gemini 认证
 export BMK_SITE=<机器名>
 bash tools/bmk.sh install      # 建 $SIM_ROOT/{out,runs,report,locks,cache,fonts}，拷中文字体，然后逐项自检

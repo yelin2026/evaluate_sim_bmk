@@ -18,7 +18,7 @@ Docs:
 Our modified genie_sim (public repo [github.com/yelin2026/genie_sim_maxinsights](https://github.com/yelin2026/genie_sim_maxinsights)) is a **git submodule at `genie_sim_maxinsights/`**, pinned to the matching commit. Clone with `--recursive` to get both in one step. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work.
 
 ```bash
-git clone --recursive <maxinsights_sim_self repo> && cd maxinsights_sim_self   # already cloned without it: git submodule update --init
+git clone --recursive https://github.com/yelin2026/evaluate_sim_bmk.git && cd evaluate_sim_bmk   # already cloned without it: git submodule update --init
 cp configs/site/example.env configs/site/<machine>.env    # data dir, assets, RUNNER, GPUs, Gemini auth (GENIE_SIM_DIR defaults to ./genie_sim_maxinsights)
 export BMK_SITE=<machine>
 bash tools/bmk.sh install      # create dirs, then self-check; fix every ✗ before going on
