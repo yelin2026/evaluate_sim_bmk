@@ -336,7 +336,7 @@ if clips:
         w(f"<div class='cg'><h3>{E(g)}</h3><div class='clips'>")
         for c in [c for c in clips if c.get("bmk", "") == g]:
             w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='metadata'></video>"
-              f"<figcaption>{E(c['caption'])}</figcaption></figure>")
+              f"<figcaption>{E(c['caption'])}</figcaption><button type='button' class='zoom'>放大查看</button></figure>")
         w("</div></div>")
     w("</div>")
     w("""<script>(()=>{const box=document.getElementById('clipgroups');const figs=[...box.querySelectorAll('figure')];
@@ -346,6 +346,17 @@ const keys=[...new Set(figs.map(f=>f.dataset[k]))].sort();box.innerHTML='';
 keys.forEach(v=>{const g=document.createElement('div');g.className='cg';const h=document.createElement('h3');h.textContent=v;
 const c=document.createElement('div');c.className='clips';figs.filter(f=>f.dataset[k]===v).forEach(f=>c.appendChild(f));
 g.append(h,c);box.appendChild(g);});}));})();</script>""")
+    # 放大查看：正文最宽 1000 px，网格里每段视频只有一半宽左右；点开在遮罩里按原尺寸（最大 1920 宽）播放，接着当前进度
+    w("""<div id='lb' role='dialog' aria-modal='true' aria-label='放大查看视频'><div class='in'><div class='bar'><span id='lbcap'></span>
+<button type='button' id='lbx'>关闭（Esc）</button></div><video id='lbv' controls muted playsinline></video></div></div>
+<script>(()=>{const lb=document.getElementById('lb'),v=document.getElementById('lbv'),cap=document.getElementById('lbcap');let src=null;
+const close=()=>{if(!src)return;src.currentTime=v.currentTime;v.pause();v.removeAttribute('src');v.load();lb.classList.remove('on');src=null;};
+document.getElementById('clipgroups').addEventListener('click',e=>{const b=e.target.closest('.zoom');if(!b)return;
+const f=b.closest('figure');src=f.querySelector('video');src.pause();cap.textContent=f.querySelector('figcaption').textContent;
+const t0=src.currentTime;v.src=src.currentSrc||src.src;v.addEventListener('loadedmetadata',()=>{v.currentTime=t0;v.play().catch(()=>{});},{once:true});
+lb.classList.add('on');document.getElementById('lbx').focus();});
+document.getElementById('lbx').addEventListener('click',close);lb.addEventListener('click',e=>{if(e.target===lb)close();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});})();</script>""")
 w("</section>")
 
 # 10 安全、运营与版本

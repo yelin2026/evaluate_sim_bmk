@@ -277,55 +277,62 @@ PLATFORM_END = False     # main 里按 --platform-finished 或 result.json 的 p
 
 
 # ---------------- 画面板 ----------------
+S = 1.0      # 画面宽 / 1280：面板的位置、行距按它放大（main 里按 --width 设置）
+
+
+def u(v):
+    return int(round(v * S))
+
+
 def draw_panel(img, x0, y0, w, h, spec, bind_txt, snap, final, font, font_b, font_s):
     d = ImageDraw.Draw(img)
     d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=(28, 28, 32), outline=(70, 70, 80))
-    y = y0 + 8
-    d.text((x0 + 10, y), f"{spec['id']}  {spec.get('name_zh', '')}", font=font_b, fill=WHITE)
-    y += 28
-    d.text((x0 + 10, y), bind_txt, font=font_s, fill=GRAY)
-    y += 22
+    y = y0 + u(8)
+    d.text((x0 + u(10), y), f"{spec['id']}  {spec.get('name_zh', '')}", font=font_b, fill=WHITE)
+    y += u(28)
+    d.text((x0 + u(10), y), bind_txt, font=font_s, fill=GRAY)
+    y += u(22)
     if snap is None:
-        d.text((x0 + 10, y), "钩子未启动", font=font, fill=GRAY)
+        d.text((x0 + u(10), y), "钩子未启动", font=font, fill=GRAY)
         return
-    d.text((x0 + 10, y), snap["status"], font=font_b, fill=snap["color"])
-    y += 30
-    d.text((x0 + 10, y), snap.get("rows_title", "成功判据："), font=font_s, fill=GRAY)
-    y += 20
+    d.text((x0 + u(10), y), snap["status"], font=font_b, fill=snap["color"])
+    y += u(30)
+    d.text((x0 + u(10), y), snap.get("rows_title", "成功判据："), font=font_s, fill=GRAY)
+    y += u(20)
     for lab, v in snap["rows"]:
         mark, c = ("√", GREEN) if v is True else (("×", RED) if v is False else ("?", YELLOW))
-        d.text((x0 + 14, y), mark, font=font, fill=c)
-        d.text((x0 + 36, y + 2), lab if len(lab) < 60 else lab[:58] + "…", font=font_s, fill=WHITE)
-        y += 22
+        d.text((x0 + u(14), y), mark, font=font, fill=c)
+        d.text((x0 + u(36), y + u(2)), lab if len(lab) < 60 else lab[:58] + "…", font=font_s, fill=WHITE)
+        y += u(22)
         if isinstance(v, str):
-            d.text((x0 + 36, y), v, font=font_s, fill=YELLOW)
-            y += 20
-    y += 4
-    d.text((x0 + 10, y), "违规事件：" + ("无" if not snap["events"] else ""), font=font_s, fill=GRAY)
-    y += 20
+            d.text((x0 + u(36), y), v, font=font_s, fill=YELLOW)
+            y += u(20)
+    y += u(4)
+    d.text((x0 + u(10), y), "违规事件：" + ("无" if not snap["events"] else ""), font=font_s, fill=GRAY)
+    y += u(20)
     for e in snap["events"]:
         if e.startswith("loose_disturbed"):      # 散放区（购物车、篮子）里的商品被挤歪：只计数，不算违规，灰色显示
-            d.text((x0 + 14, y), "扰动（不计违规）" + e[len("loose_disturbed"):], font=font_s, fill=GRAY)
+            d.text((x0 + u(14), y), "扰动（不计违规）" + e[len("loose_disturbed"):], font=font_s, fill=GRAY)
         else:
-            d.text((x0 + 14, y), e, font=font_s, fill=RED)
-        y += 20
+            d.text((x0 + u(14), y), e, font=font_s, fill=RED)
+        y += u(20)
     if final:
-        y = max(y + 4, y0 + h - 70)
+        y = max(y + u(4), y0 + h - u(70))
         tags = [t for t in final["failure_tags"] if t]
-        d.text((x0 + 10, y), "最终：" + ("成功" if final["success"] else "失败"), font=font_b,
+        d.text((x0 + u(10), y), "最终：" + ("成功" if final["success"] else "失败"), font=font_b,
                fill=GREEN if final["success"] else RED)
         if tags:
-            d.text((x0 + 10, y + 28), "标签：" + ", ".join(tags), font=font_s, fill=YELLOW)
+            d.text((x0 + u(10), y + u(28)), "标签：" + ", ".join(tags), font=font_s, fill=YELLOW)
         if final.get("metrics"):
             m = ", ".join(f"{k}={v}" for k, v in final["metrics"].items())
-            d.text((x0 + 10, y + 48), "指标：" + m[:70], font=font_s, fill=GRAY)
+            d.text((x0 + u(10), y + u(48)), "指标：" + m[:70], font=font_s, fill=GRAY)
         elif "progress" in final:      # 子任务 / 任务卡
             m = f"进度分 {final['progress']}，首个失败步骤 {final['first_failed_step'] or '无'}，恢复 {final['recoveries']} 次"
-            d.text((x0 + 10, y + 48), m[:70], font=font_s, fill=GRAY)
+            d.text((x0 + u(10), y + u(48)), m[:70], font=font_s, fill=GRAY)
 
 
 def main():
-    global PLATFORM_END
+    global PLATFORM_END, S
     ap = argparse.ArgumentParser()
     ap.add_argument("run_dir")
     ap.add_argument("video_dir")
@@ -335,6 +342,9 @@ def main():
     ap.add_argument("--font", default=str(ROOT / "out/fonts/NotoSansCJK-Regular.ttc"))
     ap.add_argument("--title", default="")
     ap.add_argument("--cams", default="head,hand_right")
+    ap.add_argument("--width", type=int, default=1920,
+                    help="画面宽度。相机画面按同一高度并排铺满这个宽度（腕部相机原生 1280x1056，头部 640x400），"
+                         "面板和字号按 宽/1280 放大。原来是 1280 宽、相机高 400，腕部相机只剩 485x400")
     ap.add_argument("--timing", choices=["chain", "episode", "precondition"], default="chain",
                     help="原子卡的计时起点。chain（默认，同 CALVIN / Genie Sim）：第 1 张从回合开始，之后每张从上一张判成功时开始，"
                          "上一张失败则后面的不开始；episode：每张都从回合开始；precondition：从各自前置条件满足时开始")
@@ -387,32 +397,40 @@ def main():
                                   "stream=nb_read_frames", "-of", "csv=p=0", str(vdir / f"{cams[0]}.webm")],
                                  capture_output=True, text=True).stdout.strip() or 0)
     lead = max(0, n_video - len(times))   # 钩子启动前录的帧
-    TOP_H, W = 400, 1280
-    PANEL_H = 330
-    H = TOP_H + 40 + PANEL_H
-    font = ImageFont.truetype(a.font, 18)
-    font_b = ImageFont.truetype(a.font, 20)
-    font_s = ImageFont.truetype(a.font, 15)
-    font_t = ImageFont.truetype(a.font, 17)
+    ev2 = lambda v: int(v) // 2 * 2          # yuv420p 要求宽高是偶数
+    W = ev2(a.width)
+    S = W / 1280
+    GAP = u(4)
+    sizes = [probe(vdir / f"{c}.webm") for c in cams]
+    # 各路相机同一高度、并排铺满整个宽度；不超过最高那路的原生高度（不无谓放大）
+    TOP_H = ev2(min(max(h for _, h in sizes), (W - GAP * (len(cams) - 1)) / sum(w / h for w, h in sizes)))
+    tiles = [(ev2(w * TOP_H / h), TOP_H) for w, h in sizes]
+    x_start = max(0, (W - sum(t[0] for t in tiles) - GAP * (len(cams) - 1)) // 2)
+    STRIP_H, PANEL_H = ev2(40 * S), ev2(330 * S)
+    H = TOP_H + STRIP_H + PANEL_H
+    font = ImageFont.truetype(a.font, u(18))
+    font_b = ImageFont.truetype(a.font, u(20))
+    font_s = ImageFont.truetype(a.font, u(15))
+    font_t = ImageFont.truetype(a.font, u(17))
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                            "-r", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-                            "-preset", "veryfast", "-g", "15", a.out], stdin=subprocess.PIPE)
+                            "-r", "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                            "-preset", "veryfast", "-g", "30", a.out], stdin=subprocess.PIPE)
     si = [0] * len(judged)
     i = 0
     recs = []
     for imgs in zip(*gens):
         canvas = Image.new("RGB", (W, H), (15, 15, 18))
-        x = 0
+        x = x_start
         for k, im in enumerate(imgs):
             pil = Image.fromarray(im)
-            if pil.height != TOP_H:
-                pil = pil.resize((int(pil.width * TOP_H / pil.height), TOP_H), Image.LANCZOS)
+            if pil.size != tiles[k]:
+                pil = pil.resize(tiles[k], Image.LANCZOS)
             canvas.paste(pil, (x, 0))
-            x += pil.width + 4
+            x += pil.width + GAP
         t = None if i < lead else times[i - lead]
         d = ImageDraw.Draw(canvas)
         tt = "钩子未启动" if t is None else f"t = {t:6.2f} s"
-        d.text((10, TOP_H + 8), f"{tt}    帧 {i}    {a.title}"[:120], font=font_t, fill=WHITE)
+        d.text((u(10), TOP_H + u(8)), f"{tt}    帧 {i}    {a.title}"[:120], font=font_t, fill=WHITE)
         pw = W // len(judged)
         rec = {"i": i, "t": t, "specs": []}
         for k, (spec, bt, snaps, res) in enumerate(judged):
@@ -422,7 +440,7 @@ def main():
                     si[k] += 1
                 snap = snaps[si[k]][1] if snaps and snaps[si[k]][0] <= t + 1e-6 else None
             final = res if (t is not None and (t >= end_t - 1e-6 or i >= n_video - 1)) else None
-            draw_panel(canvas, k * pw, TOP_H + 40, pw, PANEL_H, spec, bt, snap, final, font, font_b, font_s)
+            draw_panel(canvas, k * pw, TOP_H + STRIP_H, pw, PANEL_H, spec, bt, snap, final, font, font_b, font_s)
             rec["specs"].append(None if snap is None else {k2: v for k2, v in snap.items() if k2 != "color"})
         recs.append(rec)
         enc.stdin.write(np.asarray(canvas).tobytes())
@@ -432,7 +450,7 @@ def main():
         enc.stdin.write(np.asarray(canvas).tobytes())
     enc.stdin.close()
     enc.wait()
-    data = {"fps": 30, "n_frames": i, "hold_frames": 60, "lead": lead, "title": a.title,
+    data = {"fps": 30, "width": W, "height": H, "n_frames": i, "hold_frames": 60, "lead": lead, "title": a.title,
             "specs": [{"id": sp["id"], "name_zh": sp.get("name_zh", ""), "bindings": bt, "t_max": sp["t_max"],
                        "t_hold": sp["t_hold"], "result": res} for sp, bt, _, res in judged],
             "frames": recs}

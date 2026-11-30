@@ -50,7 +50,10 @@ if not a.no_video:
     for task, lst in sorted(eps.items()):
         ep = sorted(lst, key=lambda p: p.stat().st_mtime)[-1]
         hooks = sorted(ep.glob("hook/*/frames.json"))
-        vids = sorted(ep.glob("video/*/head.webm"))
+        # P110（ctr）录像在 <回合>/video/<录制>/；host 方式（mm-dev4）在 <回合>/geniesim/<场景>/<任务>/<录制>/video/。
+        # 原来只认前一种，mm-dev4 的批次全都报“没有录像”（2026-11-30）
+        vids = sorted(list(ep.glob("video/*/head.webm")) + list(ep.glob("geniesim/*/*/*/video/head.webm")),
+                      key=lambda p: p.stat().st_mtime)
         if not hooks or not vids:
             print(f"[report] {task}：没有录像，不剪")
             continue
