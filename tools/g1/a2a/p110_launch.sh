@@ -34,5 +34,5 @@ ssh "$WS" "git -C $A2F_REPO archive $A2F_COMMIT" \
 ssh "$WS" "tar -C $KOSMO_WS -cf - tasks physics" | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim_assets/background/kosmo_appliances"
 ssh "$WS" "cd /home/yelin/codes/genie_sim && git ls-files -m -o --exclude-standard -- source | grep -v __pycache__ | tar -cf - -T -" \
   | ssh "$P" "tar -C /mnt/data/yelin/sim/genie_sim -xf - && chown -R 1234:1234 /mnt/data/yelin/sim/genie_sim/source"
-ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && ONLY='${ONLY:-}' A2A_CFG=$A2A_CFG BASE=$BASE ${CONTROL_HZ:+CONTROL_HZ=$CONTROL_HZ} ${START_POSE:+START_POSE=$START_POSE} MAX_S=${MAX_S:-95} nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/g1/a2a/p110_batch.sh $RUN_ID $TASK '$LEVELS' $REPS $PAR >> /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
+ssh "$P" "mkdir -p /mnt/data/yelin/sim/out/$RUN_ID && ONLY='${ONLY:-}' A2A_CFG=$A2A_CFG BASE=$BASE ${CONTROL_HZ:+CONTROL_HZ=$CONTROL_HZ} ${START_POSE:+START_POSE=$START_POSE} ${SPEC:+SPEC=$SPEC} MAX_S=${MAX_S:-95} nohup bash /mnt/data/yelin/sim/runs/$RUN_ID/code/tools/g1/a2a/p110_batch.sh $RUN_ID $TASK '$LEVELS' $REPS $PAR >> /mnt/data/yelin/sim/out/$RUN_ID/batch.log 2>&1 < /dev/null &"
 echo "$RUN_ID"

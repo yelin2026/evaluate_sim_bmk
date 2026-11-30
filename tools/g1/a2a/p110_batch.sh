@@ -25,6 +25,10 @@ EP_TIMEOUT=${EP_TIMEOUT:-14400}    # wall seconds per episode (90 s of sim at ~1
 mkdir -p "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv" "$SIM/locks"
 chown 1234:1234 "$OUTB" "$SIM/cache/kit" "$SIM/cache/ov" "$SIM/cache/nv"
 A2A_CFG=${A2A_CFG:-g1_dex1_gemini_argon.json}; BASE=${BASE:-fixed}
+# judge spec of the task (episode.sh defaults to K01, whose \$mw binding fails on the other tasks)
+case $TASK in open_microwave) DEF_SPEC=specs/tasks/K01.yaml;; move_orange_to_table) DEF_SPEC=specs/tasks/K02.yaml;;
+  cart_drinks_to_cart) DEF_SPEC=specs/tasks/K03.yaml;; *) DEF_SPEC=specs/tasks/K01.yaml;; esac
+SPEC=${SPEC:-$DEF_SPEC}
 A2F_HOST=$CODE_HOST/third_party/Agent2FootAct
 A2F_CFG=$A2F_HOST/src/agent2footact/robots/g1_dex1/$A2A_CFG
 [ -f "$A2F_CFG" ] || { echo "[g1batch] Agent2FootAct config $A2A_CFG not found under $A2F_HOST"; exit 3; }
@@ -34,7 +38,7 @@ cat > "$RC" <<JSON
 {"run_id": "$RUN_ID", "policy": "a2a", "planner_stack": "Agent2FootAct", "agent2footact_commit": "$(cat "$A2F_HOST/COMMIT" 2>/dev/null)",
  "robot": "$([ "$BASE" = floating ] && echo g1_dex1_floating || echo g1_dex1_base_fix)", "base": "$BASE",
  "pre_run": $([ "$BASE" = fixed ] && echo true || echo false), "task": "$TASK", "levels": "$LEVELS", "reps": $REPS,
- "a2a_config": "$A2A_CFG", "planner": $(/usr/bin/python3.11 -c "import json;p=json.load(open('$A2F_CFG'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','reasoning_effort')}))"),
+ "a2a_config": "$A2A_CFG", "spec": "$SPEC", "planner": $(/usr/bin/python3.11 -c "import json;p=json.load(open('$A2F_CFG'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','reasoning_effort')}))"),
  "start_pose": "${START_POSE:-$([ "$BASE" = floating ] && echo layout || echo oracle)}", "control_hz": "${CONTROL_HZ:-default}", "cams": "${CAMS:-head,left_wrist,right_wrist}",
  "max_s": ${MAX_S:-95}, "gpus": "$GPUS", "slots_per_gpu": $SLOTS, "max_parallel": $PAR, "episode_timeout_s": $EP_TIMEOUT,
  "manifest": "configs/kosmo_g1/a2a_manifest.json", "only": "${ONLY:-}", "code_version": "$(cat "$CODE_HOST/CODE_VERSION" 2>/dev/null)", "started": $(date +%s)}
@@ -79,7 +83,7 @@ run_one() {   # $1 level $2 rep
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
             --env CODE=/code --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out \
             --env A2A_CFG="$A2A_CFG" --env BASE="$BASE" ${START_POSE:+--env START_POSE="$START_POSE"} ${CONTROL_HZ:+--env CONTROL_HZ="$CONTROL_HZ"} --env CAMS="${CAMS:-head,left_wrist,right_wrist}" \
-            --env MAX_S="${MAX_S:-95}" --env VIDEO="${VIDEO:-1}" --env LLM_PORT="$LLM_PORT" \
+            --env MAX_S="${MAX_S:-95}" --env SPEC="$SPEC" --env VIDEO="${VIDEO:-1}" --env LLM_PORT="$LLM_PORT" \
             --mount "type=bind,src=$SIM/genie_sim_assets,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$SIM/genie_sim,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
