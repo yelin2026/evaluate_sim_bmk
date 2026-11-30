@@ -150,6 +150,7 @@ MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh report <名字>
 | `repo/configs/bmkgen/<项目>/` | 本仓库 | `manifest.json`、`cards/<任务>.yaml`（判定卡）、`contract.yaml`（资产契约：生成物体的类别和 prim 路径，判定器靠它找到物体） |
 | `genie_sim/` | 站点 `GENIE_SIM_DIR` | genie_sim 任务文件 `bmkgen_<项目>_*`（`config/`、`benchmark/config/eval_tasks/`、`llm_task/`） |
 | `genie_sim_assets/bmkgen_out/<项目>/` | 站点 `ASSETS_DIR`（容器里 `/geniesim_assets`） | 任务场景 USD、物体的物理覆盖层和它引用的标注 / 归一化层 |
+| `genie_sim_registry/robot_init_states.block.py` | 站点 `GENIE_SIM_DIR` 的 `benchmark/config/robot_init_states.py` | genie_sim 任务登记表里这个项目的一段（每个任务的机器人初始状态，genie 建环境时按任务名查）；同名旧段先删再追加，其他行不动 |
 
 场景引用、但不在包里的基础资产（背景、原始物体 USD）列在 `BMK_PACKAGE.json` 的 `requires` 里，装的时候检查本机 `ASSETS_DIR` 下有没有，缺了退出码 3 并列出来。
 

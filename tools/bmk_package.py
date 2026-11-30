@@ -7,6 +7,8 @@ generative-sim-bmk（https://github.com/yelin2026/generative-sim-bmk）的 `pyth
   repo/configs/bmkgen/<项目>/manifest.json、cards/*.yaml、contract.yaml   → 装进本仓库（路径相对仓库根目录）
   genie_sim/...                       genie_sim 任务文件（bmkgen_<项目>_*）  → 装进站点的 GENIE_SIM_DIR
   genie_sim_assets/bmkgen_out/<项目>/  任务场景 USD、物体的物理覆盖层        → 装进站点的 ASSETS_DIR（容器里 /geniesim_assets）
+  genie_sim_registry/robot_init_states.block.py   genie_sim 任务登记表里这个项目的一段（每个任务的机器人初始状态）
+                                      → 拼进 GENIE_SIM_DIR 的 robot_init_states.py（同名的旧段先删，其他行不动）
 
   python3 tools/bmk_package.py install <包.tar.gz 或解开的目录> --repo <本仓库> --genie-sim <GENIE_SIM_DIR> --assets <ASSETS_DIR>
   python3 tools/bmk_package.py summary <run 输出目录>... --manifest <manifest.json> [--code <本仓库>] [--out <目录>]
@@ -20,6 +22,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -83,6 +86,14 @@ def install(a) -> int:
         if bad:
             print(f"评测包校验没过（{len(bad)} 个文件 sha256 不对或缺失）：{bad[:5]}", file=sys.stderr)
             return 2
+        regs = info.get("genie_registry") or []
+        for r in regs:                       # 先查，免得装了一半
+            if not (re.fullmatch(r"# >>> bmkgen [\w.-]+", r.get("begin", "")) and re.fullmatch(r"# <<< bmkgen [\w.-]+", r.get("end", ""))):
+                print(f"评测包的 genie_registry 标记不对：{r}", file=sys.stderr)
+                return 2
+            if not os.path.isfile(os.path.join(a.genie_sim, r["file"])):
+                print(f"{os.path.join(a.genie_sim, r['file'])} 不存在：GENIE_SIM_DIR 不是 genie_sim 目录？", file=sys.stderr)
+                return 2
         dest = {"repo": a.repo, "genie_sim": a.genie_sim, "assets": a.assets}
         done = []
         for part, key in PARTS:
@@ -94,6 +105,13 @@ def install(a) -> int:
             print(f"  {part}/ → {dest[key]}（{n} 个文件）")
             for d in sorted(os.listdir(src)):        # 记下装进去的顶层目录（bmk.sh 改属主用）
                 done.append(os.path.join(dest[key], d))
+        for r in regs:                       # 和 generative-sim-bmk 的 s6 一样：删掉同名旧段，追加到文件末尾
+            p = os.path.join(a.genie_sim, r["file"])
+            s = open(p, encoding="utf-8").read()
+            s = re.sub(r"\n?^" + re.escape(r["begin"]) + r"(?=[ \t]|$).*?^" + re.escape(r["end"]) + r"$\n?", "\n", s, flags=re.S | re.M).rstrip() + "\n"
+            block = open(os.path.join(root, r["block"]), encoding="utf-8").read().strip("\n")
+            open(p, "w", encoding="utf-8").write(s + "\n" + block + "\n")
+            print(f"  {r['block']} → {p}（{r['begin']}）")
         if a.record:
             os.makedirs(os.path.dirname(os.path.abspath(a.record)), exist_ok=True)
             open(a.record, "w").write("\n".join(done) + "\n")

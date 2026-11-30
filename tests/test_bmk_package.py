@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "bmk_package.py")
 TASK = "bmkgen_t_pick_place__cup__a__b_l0"
 MAN = "configs/bmkgen/t/manifest.json"
+REG = "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/robot_init_states.py"
 
 
 def _write(path, txt):
@@ -28,9 +29,12 @@ def _package(d):
     _write(f"{d}/repo/configs/bmkgen/t/contract.yaml", "version: bmkgen-0.1\n")
     _write(f"{d}/genie_sim/source/geniesim_benchmark/src/geniesim_benchmark/config/{TASK}.yaml", "benchmark: {}\n")
     _write(f"{d}/genie_sim_assets/bmkgen_out/t/scenes/{TASK}.usda", "#usda 1.0\n")
+    _write(f"{d}/genie_sim_registry/robot_init_states.block.py", "# >>> bmkgen t (generated)\nNEW = 1\n# <<< bmkgen t\n")
     _write(f"{d}/BMK_PACKAGE.json", json.dumps({"format": "bmkgen-eval/1", "project": "t", "manifest": MAN, "tasks": 1,
                                                 "layouts": 1, "ref_success": "1/1", "platform": ["g2_crsb_90d"],
-                                                "requires": ["objects/cup.usda"]}))
+                                                "requires": ["objects/cup.usda"],
+                                                "genie_registry": [{"file": REG, "block": "genie_sim_registry/robot_init_states.block.py",
+                                                                    "begin": "# >>> bmkgen t", "end": "# <<< bmkgen t"}]}))
     files = sorted(os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs)
     _write(f"{d}/SHA256SUMS", "".join(f"{hashlib.sha256(open(os.path.join(d, f), 'rb').read()).hexdigest()}  {f}\n" for f in files))
 
@@ -49,10 +53,15 @@ def test_install_verify_summary(tmp_path):
     inst = ["install", str(tgz), "--repo", str(repo), "--genie-sim", str(genie), "--assets", str(assets),
             "--record", str(tmp_path / "rec.txt")]
     r = _run(*inst)
+    assert r.returncode == 2 and "robot_init_states.py" in r.stderr      # genie_sim without its task registry
+    _write(str(genie / REG), "TASK_INFO_DICT = {}\n# >>> bmkgen t\nOLD = 1\n# <<< bmkgen t\n# >>> bmkgen t2\nKEEP = 1\n# <<< bmkgen t2\n")
+    r = _run(*inst)
     assert r.returncode == 3 and "objects/cup.usda" in r.stderr           # a base asset the scene needs is not there
     _write(str(assets / "objects/cup.usda"), "#usda 1.0\n")
     r = _run(*inst)
     assert r.returncode == 0, r.stderr
+    reg = open(genie / REG).read()
+    assert "OLD = 1" not in reg and "NEW = 1" in reg and "KEEP = 1" in reg and reg.count("# >>> bmkgen t ") == 1
     assert (repo / MAN).is_file() and (assets / f"bmkgen_out/t/scenes/{TASK}.usda").is_file()
     assert (genie / f"source/geniesim_benchmark/src/geniesim_benchmark/config/{TASK}.yaml").is_file()
     assert sorted(open(tmp_path / "rec.txt").read().split()) == sorted([str(repo / "configs"), str(genie / "source"), str(assets / "bmkgen_out")])
