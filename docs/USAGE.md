@@ -130,6 +130,45 @@ bash tools/bmk.sh report round1_diag <对照组 run_id> --diag <各诊断批 run
 - 报告第 7.7 节显示各开关的提升与判定，以及开局距离的成功率曲线。
 - 每组 5 个回合时区间很宽，只能看方向；要下“瓶颈”结论，每组至少 20 个回合。
 
+### 4.7 跑 generative-sim-bmk 生成的 BMK
+
+[generative-sim-bmk](https://github.com/yelin2026/generative-sim-bmk)（Python 包 `bmkgen`）从场景和物体资产自动生成任务、判定卡和 layout，并用本仓库的判定钩子跑参考解验证。它和本仓库的交接物是**评测包**（格式 `bmkgen-eval/1`）：
+
+```bash
+# 建 BMK 的机器上（generative-sim-bmk 检出目录）
+.venv/bin/python -m bmkgen.cli export projects/<项目>.yaml        # → <out>/eval_package_<项目>.tar.gz；默认只收参考解成功的 layout，--select all 全收，--variants 加评测变体
+# 跑评测的机器上（本仓库检出目录）
+bash tools/bmk.sh install-bmk eval_package_<项目>.tar.gz
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run "<截止>" [任务过滤]
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh report <名字> <run_id>
+```
+
+`install-bmk`（`tools/bmk_package.py install`）先按 `SHA256SUMS` 校验，再装三部分：
+
+| 包里 | 装到 | 内容 |
+|---|---|---|
+| `repo/configs/bmkgen/<项目>/` | 本仓库 | `manifest.json`、`cards/<任务>.yaml`（判定卡）、`contract.yaml`（资产契约：生成物体的类别和 prim 路径，判定器靠它找到物体） |
+| `genie_sim/` | 站点 `GENIE_SIM_DIR` | genie_sim 任务文件 `bmkgen_<项目>_*`（`config/`、`benchmark/config/eval_tasks/`、`llm_task/`） |
+| `genie_sim_assets/bmkgen_out/<项目>/` | 站点 `ASSETS_DIR`（容器里 `/geniesim_assets`） | 任务场景 USD、物体的物理覆盖层和它引用的标注 / 归一化层 |
+
+场景引用、但不在包里的基础资产（背景、原始物体 USD）列在 `BMK_PACKAGE.json` 的 `requires` 里，装的时候检查本机 `ASSETS_DIR` 下有没有，缺了退出码 3 并列出来。
+
+**manifest 条目**（`run` 的 `MANIFEST`；kosmo 任务的清单也是同一格式，多出 `kosmo_task` 和 kosmo 专用的几何字段）：
+
+| 字段 | 含义 |
+|---|---|
+| `task`、`layout` | genie_sim 任务名（`geniesim benchmark run <task>`）、布局 |
+| `spec` | 判定卡，路径相对仓库根目录（也可以是绝对路径） |
+| `contract` | 资产契约；不给就用 `contracts/placeholder_geniesim.yaml`（kosmo 任务） |
+| `bindings` | 判定卡里的角色绑定到场景物体（`BMK_BINDINGS`） |
+| `platform`、`robot`、`instruction` | 机器人、起点、下发给被测模型的指令 |
+| `gripper_force`、`stepout_scale` | 夹爪最大力（N）、genie_sim StepOut 放大倍数；不给按 kosmo 任务的缺省 |
+| `ref` | 生成方参考解在这个 layout 上的结果（`ok`、用时） |
+| `source` | `generative-sim-bmk` 表示生成任务（`report` 据此出成功率汇总；`run` 据此检查任务文件装没装） |
+
+- 生成任务的参考解在 generative-sim-bmk 里跑（它的 s8），这里 `POLICY=ref` 只支持 `REF_SERVER=tools/kosmo/ref_server.py REF_ARGS="--task idle"`（站着不动，用来检查任务能加载、判定能出结果）。
+- `report` 对生成任务出 `summary.md` / `summary.json`：每个任务的有效回合、成功数、结束原因，旁边是参考解成功的 layout 数。五层报告的离线重判（`bmk/kosmo_metrics.py`）目前只认 K01–K03。
+
 ## 5. 一个回合的输出（`$SIM_ROOT/out/<run_id>/<任务>/`）
 
 | 文件 | 内容 |

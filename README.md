@@ -17,6 +17,8 @@ MaxInsights 仿真 BMK 测评代码：在 genie_sim + Isaac Sim 里让机器人�
 | K02 | 橘子拿到卡座桌 | 从台面拿起橘子，走到卡座区的桌子放下 | 180 s |
 | K03 | 推车装饮料 | 把购物车推到吧台，再把葡萄汁、橙汁、可乐逐瓶放进车里 | 300 s |
 
+除了这三个任务，也能跑 [generative-sim-bmk](https://github.com/yelin2026/generative-sim-bmk) 从仿真资产自动生成的 BMK：它导出一个评测包，用 `tools/bmk.sh install-bmk` 装上，同样用 `run` 跑、`report` 汇总成功率，见第 3 节 ⑩ 和 [docs/USAGE.md](docs/USAGE.md) 4.7。
+
 ### 1.2 被测方
 
 - **Agent2Act + 规划大模型**：缺省用 Gemini 4 Argon（经 Vertex AI），也可以换成 Claude 等。配置在 `configs/agent2act/`。
@@ -26,7 +28,8 @@ MaxInsights 仿真 BMK 测评代码：在 genie_sim + Isaac Sim 里让机器人�
 
 | 路径 | 内容 |
 |---|---|
-| `tools/bmk.sh` | 统一入口：install / doctor / proxy / smoke / run / status / report / diag |
+| `tools/bmk.sh` | 统一入口：install / doctor / proxy / smoke / run / status / report / diag / install-bmk |
+| `tools/bmk_package.py` | generative-sim-bmk 评测包：安装、校验、按在线判定汇总成功率 |
 | `genie_sim_maxinsights/` | 子模块：修改版 genie_sim（[yelin2026/genie_sim_maxinsights](https://github.com/yelin2026/genie_sim_maxinsights)），锁定配套提交 |
 | `unitree_g1_loco/` | 子模块：G1 运控（[yelin2026/unitree_g1_loco](https://github.com/yelin2026/unitree_g1_loco)，GEAR-SONIC 全身控制、走到位姿、导航、端物稳定）；`tools/g1/` 里的运控文件是指向它的符号链接，运行器 `run_episode.py` 和 A2A 对接留在本仓库 |
 | `configs/site/` | 站点配置，每台机器一个 `.env`（数据目录、GPU、起仿真方式、模型认证） |
@@ -132,6 +135,16 @@ bash tools/bmk.sh report round1_diag <对照组 run_id> --diag <诊断批 run_id
 ```
 
 每组至少 20 个回合，才能下“瓶颈”结论。
+
+**⑩ 跑 generative-sim-bmk 生成的 BMK**（可选）：在建 BMK 的机器上 `python -m bmkgen.cli export <项目>` 得到 `eval_package_<项目>.tar.gz`，拷到这台机器：
+
+```bash
+bash tools/bmk.sh install-bmk eval_package_<项目>.tar.gz          # 判定卡、资产契约、manifest 进本仓库，任务文件进 genie_sim，场景 USD 进资产目录
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run "2026-12-01 06:00"
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh report <名字> <run_id>   # summary.md：每个任务的成功数，旁边是参考解成功的 layout 数
+```
+
+生成任务用的判定钩子和 kosmo 任务是同一个（generative-sim-bmk 建 BMK 时跑参考解也挂的它），所以成功率可以直接和包里记录的参考解结果对照。五层报告的离线重判目前只认 K01–K03，生成任务的 `report` 出的是按在线判定汇总的成功率。
 
 ## 4. 运行环境
 

@@ -56,10 +56,15 @@ _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 M = None
 if a.manifest_task:
     M = next(m for m in json.load(open(a.manifest or os.path.join(_REPO, "configs/kosmo_g2/manifest.json"))) if m["task"] == a.manifest_task)
-    a.task = {"open_microwave": "open_microwave", "move_thermos_to_table": "move_thermos", "cart_drinks_to_cart": "cart_drinks"}[M["kosmo_task"]]
-    sys.path.insert(0, os.path.join(_REPO, "kosmo"))
-    import layouts as LAY                                # noqa: E402
-    LI = int(M["layout"][1])
+    if not M.get("kosmo_task"):   # 不是 kosmo 任务（如 generative-sim-bmk 生成的）：没有 kosmo 几何，只能 --task idle（站着不动）
+        if a.task != "idle":
+            ap.error(f"{a.manifest_task} 不是 kosmo 任务，参考解只能 --task idle")
+        M = None
+    else:
+        a.task = {"open_microwave": "open_microwave", "move_thermos_to_table": "move_thermos", "cart_drinks_to_cart": "cart_drinks"}[M["kosmo_task"]]
+        sys.path.insert(0, os.path.join(_REPO, "kosmo"))
+        import layouts as LAY                                # noqa: E402
+        LI = int(M["layout"][1])
 if a.task is None:
     ap.error("要给 --task 或 --manifest-task")
 if M is not None and a.waist_rate == 0.12:

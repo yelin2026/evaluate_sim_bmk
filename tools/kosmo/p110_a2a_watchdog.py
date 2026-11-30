@@ -79,11 +79,12 @@ os.environ["MANIFEST"] = MANIFEST_SPEC      # 子进程（make_reports.sh → me
 ALL = [m["task"] for m in MANIFEST]
 ORDER = {"open_microwave": 0, "move_thermos_to_table": 1, "move_orange_to_table": 1, "cart_drinks_to_cart": 2}
 ALL.sort(key=lambda t: (next(m["layout"] for m in MANIFEST if m["task"] == t),
-                        ORDER[next(m["kosmo_task"] for m in MANIFEST if m["task"] == t)]))
+                        ORDER.get(next(m.get("kosmo_task") for m in MANIFEST if m["task"] == t), 9)))
 LINE = {}
 for m in MANIFEST:
-    gf = 15 if m["kosmo_task"] == "move_thermos_to_table" else 4
-    sc = 1 if m["kosmo_task"] == "open_microwave" else 2
+    kt = m.get("kosmo_task")
+    gf = m.get("gripper_force") or (15 if kt == "move_thermos_to_table" else 4)
+    sc = m.get("stepout_scale") or (1 if kt == "open_microwave" else 2)
     LINE[m["task"]] = f"{m['task']} {m['spec']} {gf} {sc}"
 
 

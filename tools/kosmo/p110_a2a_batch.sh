@@ -58,20 +58,26 @@ fi
 if [ -n "${EPISODES_FILE:-}" ]; then
   cp "$EPISODES_FILE" "$OUTB/episodes.txt"
 else
-"$HOST_PY" - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" <<'PY'
-import json, re, sys
-code, mans, outb, flt = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-man = [m for f in mans.split(",") for m in json.load(open(f"{code}/{f}"))]   # MANIFEST 可给多份（逗号分隔）
+"$HOST_PY" - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" "$GENIE_SIM_DIR" <<'PY'
+import json, os, re, sys
+code, mans, outb, flt, genie = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+# MANIFEST 可给多份（逗号分隔）；路径相对代码根目录，也可以是绝对路径。条目格式见 docs/USAGE.md「接 generative-sim-bmk 生成的 BMK」
+man = [m for f in mans.split(",") for m in json.load(open(os.path.join(code, f)))]
 rows = []
 for m in man:
     if not re.search(flt, m["task"]):
         continue
+    gcfg = os.path.join(genie, "source/geniesim_benchmark/src/geniesim_benchmark/config", m["task"] + ".yaml")
+    if m.get("source") == "generative-sim-bmk" and not os.path.isfile(gcfg):     # 评测包没装到这台机器的 genie_sim
+        print(f"[batch] 跳过 {m['task']}：{gcfg} 不存在，先 bash tools/bmk.sh install-bmk <评测包>", file=sys.stderr)
+        continue
     json.dump(m["bindings"], open(f"{outb}/{m['task']}.bind.json", "w"), ensure_ascii=False)
-    gf = 15 if m["kosmo_task"] == "move_thermos_to_table" else 4    # 保温壶：28 N 时捏把手会转动掉落（见 kosmo 报告）
+    kt = m.get("kosmo_task")      # 只有 kosmo 任务有；生成的 BMK 在条目里直接给 gripper_force / stepout_scale
+    gf = m.get("gripper_force") or (15 if kt == "move_thermos_to_table" else 4)    # 保温壶：28 N 时捏把手会转动掉落（见 kosmo 报告）
     # genie_sim 每段检查器的 StepOut 加起来（保温壶 100 s、装饮料 210 s）短于 K02 / K03 的 t_max（180 / 300 s），
     # 任何一段超时 genie_sim 就结束回合；放大 2 倍，让时限由判定卡决定。开微波炉的 1800 步正好等于 K01 的 60 s
-    sc = 1 if m["kosmo_task"] == "open_microwave" else 2
-    rows.append((m["layout"], m["kosmo_task"], f"{m['task']} {m['spec']} {gf} {sc}"))
+    sc = m.get("stepout_scale") or (1 if kt == "open_microwave" else 2)
+    rows.append((m["layout"], kt or m.get("task_id") or m["task"], f"{m['task']} {m['spec']} {gf} {sc}"))
 # 交错排：开微波炉 L0、移保温壶 L0、装饮料 L0、开微波炉 L1……——额度或时间不够时三个任务都有数据
 order = {"open_microwave": 0, "move_thermos_to_table": 1, "move_orange_to_table": 1, "cart_drinks_to_cart": 2}
 rows.sort(key=lambda r: (r[0], order.get(r[1], 9)))      # K02 v0.2 是 move_orange_to_table：不在表里会 KeyError
@@ -81,7 +87,7 @@ fi
 # 每回合要多少墙钟才能走满判定卡时限：t_max ÷ 每次决策执行的仿真时间（execute_steps ÷ 30 Hz）× 每次决策耗时（SEC_PER_DECISION，缺省 25 s）。
 # 分到的墙钟不够时打印提醒（不改分配）；数字写进 need_wall.json 供报告用
 "$HOST_PY" - "$CODE_HOST" "$A2A_CONFIG" "$OUTB" "${SEC_PER_DECISION:-25}" "${POLICY:-a2a}" <<'PY'
-import json, re, sys
+import json, os, re, sys
 code, cfg, outb, spd, pol = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), sys.argv[5]
 ex = json.load(open(f"{code}/configs/agent2act/{cfg}"))["execution"]["execute_steps"] if pol != "ref" else None
 need = {}
@@ -89,7 +95,7 @@ for line in open(f"{outb}/episodes.txt"):
     if not line.strip():
         continue
     task, spec = line.split()[:2]
-    tmax = float(re.search(r"^t_max:\s*([\d.]+)", open(f"{code}/{spec}").read(), re.M).group(1))
+    tmax = float(re.search(r"^t_max:\s*([\d.]+)", open(os.path.join(code, spec)).read(), re.M).group(1))
     need[task] = round(tmax / (ex / 30.0) * spd) if ex else None
 json.dump({"execute_steps": ex, "sec_per_decision": spd, "need_wall_s": need}, open(f"{outb}/need_wall.json", "w"), indent=1)
 PY

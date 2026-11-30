@@ -25,7 +25,7 @@ date +%s > "$W/start_epoch"
 START=$(ORACLE="${ORACLE:-}" ALPHA="${SWEEP_START_ALPHA:-}" python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
 import json, math, os, sys
 code, task, mans = sys.argv[1], sys.argv[2], sys.argv[3]
-man = {m["task"]: m for f in mans.split(",") if f for m in json.load(open(f"{code}/{f}"))}
+man = {m["task"]: m for f in mans.split(",") if f for m in json.load(open(os.path.join(code, f)))}
 m = man.get(task)
 ref = json.load(open(f"{code}/specs/diagnosis/reference/kosmo_g2m.json"))
 o2, a = "O2" in os.environ["ORACLE"].split(","), os.environ["ALPHA"]
@@ -34,7 +34,7 @@ def get(path):
     for k in (path or "").split("."):
         v = v.get(k) if isinstance(v, dict) else None
     return v
-if m and (o2 or a):
+if m and m.get("kosmo_task") and (o2 or a):      # 起点插值只对 kosmo 任务定义了
     cfg = ref.get(m["kosmo_task"], {})
     st = get(cfg.get("stance"))
     if st:
@@ -54,14 +54,24 @@ SHIFT=$(echo "$START" | sed -n 2p); START=$(echo "$START" | sed -n 1p)
 if [ -n "$START" ]; then export BMK_ROBOT_START="$START"; echo "$START" > "$W/robot_start"; fi
 if [ -n "$SHIFT" ]; then export BMK_OBJ_SHIFT="$SHIFT"; echo "$SHIFT" > "$W/obj_shift"; fi
 [ -n "${ORACLE:-}" ] && echo "$ORACLE" > "$W/oracle"
+cpath() { case "$1" in /*) echo "$1" ;; *) echo "$CODE/$1" ;; esac; }   # manifest 里的路径：相对代码根目录，或绝对路径
+# 资产契约：条目给了 contract（generative-sim-bmk 生成的任务都给）就用它，判定器靠它找到物体；没给用缺省（kosmo 任务）
+CONTRACT=$(python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
+import json, os, sys
+code, task, mans = sys.argv[1:4]
+m = next((m for f in mans.split(",") if f for m in json.load(open(os.path.join(code, f))) if m["task"] == task), {})
+print(os.path.join(code, m["contract"]) if m.get("contract") else "")
+PY
+)
 [ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
 if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考解代替被测模型（tools/kosmo/ref_server.py）
   export BMK_TARGET_FILE="$W/targets.json"
-  MF=$(echo "${MANIFEST:-configs/kosmo_g2/manifest.json}" | tr , '\n' | while read -r f; do grep -q "\"$TASK\"" "$CODE/$f" && echo "$CODE/$f"; done | head -1)
+  MF=$(echo "${MANIFEST:-configs/kosmo_g2/manifest.json}" | tr , '\n' | while read -r f; do p=$(cpath "$f"); grep -q "\"$TASK\"" "$p" && echo "$p"; done | head -1)
   RS=${REF_SERVER:-tools/kosmo/ref_server.py}
   if [ "$RS" = auto ]; then    # D2 的 O5：按任务从 specs/diagnosis/reference/kosmo_g2m.json 取参考解（三个任务混在一批时用）
-    RS=$(python3 -c "import json,sys;m=[x for x in json.load(open(sys.argv[2])) if x['task']==sys.argv[3]][0];print(json.load(open(sys.argv[1]))[m['kosmo_task']]['ref_server'])" \
+    RS=$(python3 -c "import json,sys;m=[x for x in json.load(open(sys.argv[2])) if x['task']==sys.argv[3]][0];print(json.load(open(sys.argv[1])).get(m.get('kosmo_task') or '', {}).get('ref_server', ''))" \
          "$CODE/specs/diagnosis/reference/kosmo_g2m.json" "$MF" "$TASK")
+    [ -n "$RS" ] || { echo "$TASK 没有参考解（只有 kosmo 任务有；generative-sim-bmk 的参考解在它自己的 accept / s8 里跑，结果在评测包的 manifest 里）" > "$W/preflight_failed"; exit 5; }
   fi
   nohup python3 "$CODE/$RS" --manifest-task "$TASK" --manifest "$MF" \
     --port "$PORT" --targets-file "$W/targets.json" --log "$W/ref_log.jsonl" ${REF_ARGS:-} > "$W/server.log" 2>&1 &
@@ -90,7 +100,8 @@ LEFT=$(( DEADLINE - $(date +%s) ))
 cd "${WORKSPACE:-/workspace}"
 export GENIESIM_PY_CMD="$CODE/tools/bmk_python"
 if [ -n "$RESTORE" ]; then export BMK_RESTORE="$RESTORE"; fi
-export BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 \
+[ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
+export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 \
   BMK_RENDER_PROFILE=${BMK_RENDER_PROFILE-rt2} BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_CONTROL_HZ=${BMK_CONTROL_HZ:-${BMK_SIM_PACED_HZ-30}} \
   BMK_WALL_DEADLINE=$(( DEADLINE - 600 ))
 SIM_CMD=(timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" --

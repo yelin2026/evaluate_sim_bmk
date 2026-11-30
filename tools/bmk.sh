@@ -12,6 +12,10 @@
 #   BMK_SITE=<机器> bash tools/bmk.sh status [run_id...]       各批进度（回合数、跑完数、成功数）
 #   BMK_SITE=<机器> bash tools/bmk.sh report <数据目录名> <run_id>... [--diag <run_id>...] [--no-video]
 #                                                              汇总 + 视频 + 两份报告 → $SIM_ROOT/report/<数据目录名>/report/
+#                                                              （MANIFEST 是 generative-sim-bmk 评测包时：成功率汇总 summary.md / summary.json）
+#   BMK_SITE=<机器> bash tools/bmk.sh install-bmk <评测包.tar.gz 或目录>
+#                                                              装 generative-sim-bmk 生成的 BMK（manifest + 判定卡 + genie 任务 + 场景 USD），
+#                                                              之后 MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run …
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -253,13 +257,26 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     esac
   done
   local D="$SIM_ROOT/report/$name"; mkdir -p "$D"
+  if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
+    # generative-sim-bmk 生成的任务：五层报告的离线重判只认 K01–K03，这里按在线判定（hook/*/result.json）汇总成功率
+    "$HOST_PY" "$REPO/tools/bmk_package.py" summary "${args[@]}" --manifest "$MANIFEST" --code "$REPO" --out "$D"
+    return
+  fi
   MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
     ${diag[@]:+--diag "${diag[@]}"} "${nv[@]}"
   echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
 }
 
+do_install_bmk() {   # <generative-sim-bmk 评测包 .tar.gz 或解开的目录>
+  local pkg=${1:?评测包：generative-sim-bmk 的 bmkgen.cli export 产出的 .tar.gz}
+  "$HOST_PY" "$REPO/tools/bmk_package.py" install "$pkg" --repo "$REPO" --genie-sim "$GENIE_SIM_DIR" --assets "$ASSETS_DIR" \
+    --record "$SIM_ROOT/bmkgen_installed.txt" || return 1
+  local d; while read -r d; do site_chown -R "$d"; done < "$SIM_ROOT/bmkgen_installed.txt"   # ctr：容器用户要能读写
+}
+
 case "$cmd" in
   install) do_install ;;
+  install-bmk) do_install_bmk "$@" ;;
   doctor) do_doctor ;;
   proxy) do_proxy ;;
   run) do_run "$@" ;;
