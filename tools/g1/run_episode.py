@@ -639,6 +639,17 @@ def is_retreat(bvel):
 # clients should not snap the arms either (cart_push_policy tuck is interpolated).
 FINGER_V = float(os.environ.get("FINGER_V", 0.1))      # m/s, 0 = off (full Dex1 travel 0.07 m in 0.7 s)
 FINGER_PREV, FINGER_DES = {}, {}
+# Dex1 closed-contact point: the finger pads meet at q = 0.0245 (s1b bench, create_bmk 2026-11-30: 90.1 mm open at
+# -0.02, 0.1 mm at 0.025). The floating-base USD (g1_29dof_with_dex1_rev_1_0) has the limit at 0.05, so gripper = 1
+# drove an empty hand through itself (fingers do not collide with each other). The target stays 0.05 while something
+# is held (thin parts need the error for the 60 N cap: target 0.0245 on a 12 mm bar gave 16.7 N and it slipped 36 mm),
+# and drops to the contact point once the measured finger passes it (nothing in the hand). base_fix1: limit 0.0245.
+# Past the contact point the target moves at most FINGER_V_OVER even with FINGER_V = 0: an unlimited jump to 0.05 on an
+# empty hand flung finger 1 from 0.0255 to the limit within one 5 ms physics step and the mimic pair blew up
+# (s1b T6: 0.42 -> 0.34); ramped at 0.1 m/s it stopped at 0.0246 (max 0.0286), held parts unaffected.
+FINGER_CONTACT = float(os.environ.get("FINGER_CONTACT", 0.0245))
+FINGER_V_OVER = 0.1
+FINGER_EMPTY, FINGER_OVER = {}, {}
 
 
 def finger_rate_guard(target):
@@ -653,6 +664,20 @@ def finger_rate_guard(target):
             if p is not None and FINGER_V > 0:
                 t[i] = p + float(np.clip(t[i] - p, -step, step))
             FINGER_PREV[i] = float(t[i])
+    if FINGER_CONTACT > 0:
+        qm = robot.get_joint_positions()
+        for side in ("left", "right"):
+            for j in FINGER_JOINTS[side]:
+                i = idx[j]
+                if FINGER_SHUT[j] < FINGER_OPEN[j] or lim[i][1] <= FINGER_CONTACT + 1e-4 or t[i] <= FINGER_CONTACT:
+                    FINGER_EMPTY[i], FINGER_OVER[i] = False, FINGER_CONTACT   # limit at the contact point, or opening
+                    continue
+                if FINGER_EMPTY.get(i) or float(qm[i]) > FINGER_CONTACT - 0.001:
+                    FINGER_EMPTY[i] = True           # nothing between the pads
+                    t[i] = FINGER_CONTACT
+                else:                                # holding something: ramp the target on towards the limit
+                    t[i] = min(float(t[i]), FINGER_OVER.get(i, FINGER_CONTACT) + FINGER_V_OVER / args.control_hz)
+                FINGER_OVER[i] = float(t[i])
     return t
 
 
