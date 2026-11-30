@@ -70,6 +70,12 @@ do_doctor() {
     [ -e /geniesim_assets ] && ok "/geniesim_assets 链接在" \
       || bad "/geniesim_assets 不在：genie_sim 的任务文件按这个路径找资产（sudo ln -sfn $ASSETS_DIR /geniesim_assets）"
   fi
+  # G1 运控：子模块 unitree_g1_loco/，tools/g1 里的 sonic.py 等是指向它的符号链接
+  local lw lh; lw=$(git -C "$REPO" ls-tree HEAD unitree_g1_loco 2>/dev/null | awk '$2=="commit"{print $3}')
+  lh=$(git -c safe.directory="*" -C "$REPO/unitree_g1_loco" rev-parse HEAD 2>/dev/null)
+  if [ ! -f "$REPO/tools/g1/sonic.py" ]; then bad "G1 运控代码不在：tools/g1/sonic.py 指向子模块 unitree_g1_loco/（git submodule update --init unitree_g1_loco）"
+  elif [ -n "$lw" ] && [ "$lh" != "$lw" ]; then warn "G1 运控子模块在 ${lh:0:8}，不是本仓库锁定的 ${lw:0:8}（git submodule update unitree_g1_loco）"
+  else ok "G1 运控子模块 unitree_g1_loco ${lh:0:8}"; fi
   # genie_sim、资产
   [ -f "$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py" ] && ok "genie_sim $GENIE_SIM_DIR（Agent2Act $(cd "$GENIE_SIM_DIR/source/agent2act" 2>/dev/null && git -c safe.directory="*" describe --tags --always 2>/dev/null || echo '版本未知')）" \
     || bad "genie_sim 不对：$GENIE_SIM_DIR/source/agent2act/scripts/serve_llm.py 不存在"

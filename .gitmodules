@@ -2,3 +2,7 @@
 	path = genie_sim_maxinsights
 	url = https://github.com/yelin2026/genie_sim_maxinsights.git
 	branch = main
+[submodule "unitree_g1_loco"]
+	path = unitree_g1_loco
+	url = https://github.com/yelin2026/unitree_g1_loco.git
+	branch = main

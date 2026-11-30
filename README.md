@@ -28,6 +28,7 @@ MaxInsights 仿真 BMK 测评代码：在 genie_sim + Isaac Sim 里让机器人�
 |---|---|
 | `tools/bmk.sh` | 统一入口：install / doctor / proxy / smoke / run / status / report / diag |
 | `genie_sim_maxinsights/` | 子模块：修改版 genie_sim（[yelin2026/genie_sim_maxinsights](https://github.com/yelin2026/genie_sim_maxinsights)），锁定配套提交 |
+| `unitree_g1_loco/` | 子模块：G1 运控（[yelin2026/unitree_g1_loco](https://github.com/yelin2026/unitree_g1_loco)，GEAR-SONIC 全身控制、走到位姿、导航、端物稳定）；`tools/g1/` 里的运控文件是指向它的符号链接，运行器 `run_episode.py` 和 A2A 对接留在本仓库 |
 | `configs/site/` | 站点配置，每台机器一个 `.env`（数据目录、GPU、起仿真方式、模型认证） |
 | `configs/kosmo_g2m/` | 三个任务的回合清单 |
 | `configs/agent2act/` | 被测方配置（机器人、模型、推理强度） |
@@ -65,7 +66,7 @@ MaxInsights 仿真 BMK 测评代码：在 genie_sim + Isaac Sim 里让机器人�
 git clone --recursive https://github.com/yelin2026/evaluate_sim_bmk.git && cd evaluate_sim_bmk
 ```
 
-如果 clone 时忘了加 `--recursive`，补一句 `git submodule update --init`。
+如果 clone 时忘了加 `--recursive`，补一句 `git submodule update --init`。两个子模块（修改版 genie_sim、G1 运控）都会拉下来；G1 运控在 `unitree_g1_loco/` 里改、提交、推到它自己的仓库，再回本仓库提交子模块指针（见 `unitree_g1_loco/README.md` 第 4 节）。
 
 **② 准备镜像和资产**：它们不在 git 里，按 [INSTALL.md](docs/INSTALL.md) §2 准备：
 - geniesim4 镜像，约 32 GB；

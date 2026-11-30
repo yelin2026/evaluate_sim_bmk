@@ -64,6 +64,7 @@ export BMK_SITE=p110            # 或 mm-dev4，或你新建的 configs/site/<�
 
 ```bash
 git submodule update --init genie_sim_maxinsights   # 修改版 genie_sim（clone 时用了 --recursive 就已经有了）
+git submodule update --init unitree_g1_loco         # G1 运控（tools/g1 里的运控文件指向它）
 bash tools/bmk.sh install       # 建数据目录、拷字体，然后自动 doctor
 bash tools/genie_sim_overlay.sh apply kosmo_assets-<版本>.tar.gz <资产目录>/background/kosmo_appliances      # kosmo 资产包
 bash tools/bmk.sh doctor        # 每项都 ✓ 再往下
