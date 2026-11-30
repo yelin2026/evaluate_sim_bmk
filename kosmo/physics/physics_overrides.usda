@@ -75,14 +75,20 @@ over "World"
             # ~19 N on thin parts. Uncoupled fingers capped at 30 N each let the object + fingers shift ~1 cm
             # sideways in the hand when the robot turned (no common-mode stiffness); coupled: 0.9 mm.
             # Damping 300 -> closes in ~0.3 s. Policies still command both finger joints; finger 2's target is ignored.
-            over "right_hand_Joint1_1"
+            # Armature 0.03 kg on both finger joints (2026-11-30): the finger links weigh 8-40 g with inertia ~1e-7, and a
+            # hard mimic + limits + drive on such near-massless bodies blew up (finger 1 jumped to -1.2 / +1.3 a few s
+            # after opening -> G1 fell in K01 L2 and both diag_20261129c K03 falls). With it: no explosion; grasp tests
+            # all pass, closing disturbance 3.4-5.3 -> 1.2-2.3 mm, hold slip 0.8 -> 0.0 mm (README.md, "Dex1 armature").
+            over "right_hand_Joint1_1" (prepend apiSchemas = ["PhysxJointAPI"])
             {
+                float physxJoint:armature = 0.03
                 float drive:linear:physics:damping = 300
                 float drive:linear:physics:maxForce = 60
                 float drive:linear:physics:stiffness = 3000
             }
-            over "right_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX"])
+            over "right_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX", "PhysxJointAPI"])
             {
+                float physxJoint:armature = 0.03
                 float drive:linear:physics:damping = 0
                 float drive:linear:physics:maxForce = 0
                 float drive:linear:physics:stiffness = 0
@@ -91,14 +97,16 @@ over "World"
                 float physxMimicJoint:rotX:gearing = -1
                 float physxMimicJoint:rotX:offset = 0
             }
-            over "left_hand_Joint1_1"
+            over "left_hand_Joint1_1" (prepend apiSchemas = ["PhysxJointAPI"])
             {
+                float physxJoint:armature = 0.03
                 float drive:linear:physics:damping = 300
                 float drive:linear:physics:maxForce = 60
                 float drive:linear:physics:stiffness = 3000
             }
-            over "left_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX"])
+            over "left_hand_Joint2_1" (prepend apiSchemas = ["PhysxMimicJointAPI:rotX", "PhysxJointAPI"])
             {
+                float physxJoint:armature = 0.03
                 float drive:linear:physics:damping = 0
                 float drive:linear:physics:maxForce = 0
                 float drive:linear:physics:stiffness = 0

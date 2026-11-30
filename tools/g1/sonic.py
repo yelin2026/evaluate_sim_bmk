@@ -410,6 +410,7 @@ class SonicLoco:
         self.wp_int = 0.0                     # integral correction (waist PD kp 28 N m/rad sags under the torso)
         self.bend_gain_hook = None            # fn(active): stiffer waist-pitch PD while bending (bend_gain_hook())
         self.bend_on = False
+        self.arm_post = None                  # fn(out, q_full) -> out: direct-arm correction (carry_level.CarryLevel)
 
     def hold(self, target_full):
         """Before the controller starts (landing): body at the SONIC default, upper body at the caller's target."""
@@ -444,6 +445,8 @@ class SonicLoco:
         out[self.body] = tgt
         if self.arm_mode == "direct":
             out[self.arm_full] = tf[self.arm_full]
+            if self.arm_post is not None:
+                out = self.arm_post(out, q_full)
         if self.waist_direct and abs(tf[self.wp_full]) > BEND_MIN:
             des = float(tf[self.wp_full])
             self.wp_int = float(np.clip(self.wp_int + BEND_KI * (des - float(q_full[self.wp_full])) * CONTROL_DT,

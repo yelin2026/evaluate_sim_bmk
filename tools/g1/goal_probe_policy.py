@@ -55,7 +55,8 @@ class Probe:
                   f"base_vel={[round(v, 2) for v in obs['base_vel']]} tilt={obs.get('tilt_deg')} risk={obs.get('fall_risk')}",
                   flush=True)
         squat = isinstance(self.goals[self.i], dict) and ("squat" in self.goals[self.i] or "grip" in self.goals[self.i]
-                                                               or "bend" in self.goals[self.i]) \
+                                                               or "bend" in self.goals[self.i]
+                                                               or "level" in self.goals[self.i]) \
             if self.i >= 0 else False
         if self.i >= 0 and self.t_done is None and ((squat and t - self.t_sent >= 4.0) or (not squat and (
                 obs.get("goal_done") or obs.get("goal_blocked"))) or t - self.t_sent > self.timeout):
@@ -75,6 +76,8 @@ class Probe:
             self.t_sent, self.t_done = t, None
             if isinstance(g, dict) and "squat" in g:   # {"squat": pelvis z} -> base_height (null / >= 0.7 stands)
                 return {"base_height": g["squat"]}
+            if isinstance(g, dict) and "level" in g:   # {"level": true / false / "left" ...}: carry stabiliser
+                return {"carry_level": g["level"]}
             if isinstance(g, dict) and "bend" in g:    # {"bend": waist pitch rad} (null straightens), standing 4 s
                 return {"waist_bend": g["bend"]}
             if isinstance(g, dict) and "grip" in g:    # {"grip": [left, right]} 0 open .. 1 closed, standing 4 s

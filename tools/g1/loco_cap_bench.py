@@ -21,8 +21,10 @@ tests (ids, --tests is a comma list of ids or prefixes; "all"):
   ramp_D       walk up a D-degree ramp (5 / 8 / 12) onto a platform                           pass: done, no fall
   sill_H       cross a door sill H cm high (2 / 4)                                            pass: done, no fall
   push_*       lateral velocity kick 0.4 / 0.8 m/s while standing / walking                   pass: no fall
-  carry        tray-carry arm pose, walk 3 m then turn 90 deg                                 pass: palm z range <= 4 cm,
-                                                                                               palm tilt <= 10 deg
+  carry        tray pose (forearms forward, palms 0.28 m ahead), walk 3 m then turn 90 deg,  pass: palm z range <= 4 cm,
+               carry stabiliser on (carry_raw: same without it)                              palm tilt <= 10 deg
+  carry_hang   the former carry pose (elbow 83 deg = arms hanging almost straight on the G1), no stabiliser:
+               palm numbers reported only (no arm joint can raise a straight hanging palm)    pass: no fall
 Contacts: PhysX contact reports on the obstacle colliders; only robot links touching walls / blocks / door frames
 count (ramps and sills are walked on).
 """
@@ -59,6 +61,7 @@ from isaacsim.core.utils.types import ArticulationAction  # noqa: E402
 from bmk import sim_settings  # noqa: E402
 from tools.g1 import sonic as S  # noqa: E402
 from tools.g1.arm_ik import ArmKin, WAIST, arm_joints  # noqa: E402
+from tools.g1.carry_level import CarryLevel  # noqa: E402
 from tools.g1.base_goal import BaseGoal, compose, rel  # noqa: E402
 from tools.g1 import nav as NAV  # noqa: E402
 
@@ -213,7 +216,9 @@ for tid, v, walk in (("push_stand_0.4", 0.4, False), ("push_stand_0.8", 0.8, Fal
                      ("push_walk_0.4", 0.4, True), ("push_walk_0.8", 0.8, True)):
     test(tid, z, "push", v=v, walk=walk)
 z += 1
-test("carry", z, "carry")
+test("carry", z, "carry", level=True, pose="tray")
+test("carry_raw", z, "carry", level=False, pose="tray")
+test("carry_hang", z, "carry", level=False, pose="hang")
 
 sel = [t for t in TESTS if args.tests == "all" or any(t["id"].startswith(p) for p in args.tests.split(","))]
 print(f"[CAP] tests: {[t['id'] for t in sel]}", flush=True)
@@ -468,12 +473,44 @@ def palm_world(r):
     return out
 
 
+def palm_parts(r):
+    """per side: (pelvis z, palm z with the commanded arm joints, palm z with the measured ones)"""
+    x, y, zz, yaw, q = r.pose()
+    w, a, b, c = q
+    R = np.array([[1 - 2 * (b * b + c * c), 2 * (a * b - c * w), 2 * (a * c + b * w)],
+                  [2 * (a * b + c * w), 1 - 2 * (a * a + c * c), 2 * (b * c - a * w)],
+                  [2 * (a * c - b * w), 2 * (b * c + a * w), 1 - 2 * (a * a + b * b)]])
+    qj = robot.get_joint_positions()
+    out = []
+    for side in ("left", "right"):
+        jm = {n: float(qj[idx[n]]) for n in WAIST + arm_joints(side)}
+        jc = dict(jm)
+        for n in arm_joints(side):
+            jc[n] = float(r.q0[idx[n]])
+        out.append((zz, zz + (R @ kin.fk(side, jc)[:3, 3])[2], zz + (R @ kin.fk(side, jm)[:3, 3])[2]))
+    return out
+
+
+# tray: G1 elbow 0 is a right angle, so this has the forearms forward and slightly down, palms 0.28 m ahead of and
+# 0.08 m above the pelvis (palm height 2.6 cm per 0.1 rad of shoulder pitch: the stabiliser can work)
+TRAY = {"left_shoulder_pitch_joint": -11.5, "left_shoulder_roll_joint": 6.9, "left_elbow_joint": 17.2,
+        "right_shoulder_pitch_joint": -11.5, "right_shoulder_roll_joint": -6.9, "right_elbow_joint": 17.2}
+
+
 def run_carry(t):
-    r = Run(0.0, t["y0"], 0.0, arms=CARRY)
+    r = Run(0.0, t["y0"], 0.0, arms=TRAY if t["pose"] == "tray" else CARRY)
+    cl = CarryLevel(kin, names, S.CONTROL_DT, lambda: (*robot.get_world_pose(), robot.get_linear_velocity(),
+                                                         robot.get_angular_velocity()), stage)
     for _ in range(int(1.0 / S.CONTROL_DT)):
         r.tick((0, 0, 0))
+    if t.get("level"):                       # on once standing (reference = the robot as it stands now)
+        cl.set(("left", "right"))
+        loco.arm_post = cl
+        for _ in range(int(0.5 / S.CONTROL_DT)):
+            r.tick((0, 0, 0))
     ref = palm_world(r)
     zs, tilts = [], []
+    parts = []
     gb = BaseGoal(VEL_LO, VEL_HI)
     for leg in ((3.0, 0, 0), (0, 0, math.radians(90))):
         gb.set(r.pose2(), leg)
@@ -485,14 +522,29 @@ def run_carry(t):
                     break
             r.tick(cmd)
             pw = palm_world(r)
+            parts.append(palm_parts(r))
+            if args.trace and r.n % 5 == 0:
+                pp = parts[-1]
+                print(f"[TR] carry t={r.t:.2f} pel={pp[0][0]:.3f} cmdL={pp[0][1]:.3f} meaL={pp[0][2]:.3f} "
+                      f"cmdR={pp[1][1]:.3f} meaR={pp[1][2]:.3f} tiltL={tilts[-2] if tilts else 0:.1f}", flush=True)
             for k in range(2):
                 zs.append(pw[k][0][2] - ref[k][0][2])
                 # palm tilt: rotation angle of the palm (heading frame) relative to the start
                 c = (np.trace(ref[k][1].T @ pw[k][1]) - 1.0) / 2.0
                 tilts.append(math.degrees(math.acos(max(-1.0, min(1.0, float(c))))))
+    loco.arm_post = None
     res = dict(r.base(), palm_z_range=round(float(np.ptp(zs)), 3), palm_tilt_max=round(float(np.max(tilts)), 1),
                done=bool(gb.done), t=round(r.t, 1))
-    res["pass"] = bool(r.fell is None and gb.done and res["palm_z_range"] <= 0.04 and res["palm_tilt_max"] <= 10)
+    if parts:
+        P = np.array(parts)          # N x 2 x 3
+        res["ptp_pelvis"] = round(float(np.ptp(P[:, 0, 0])), 3)
+        res["ptp_palm_cmd"] = [round(float(np.ptp(P[:, k, 1])), 3) for k in range(2)]
+        res["ptp_palm_meas"] = [round(float(np.ptp(P[:, k, 2])), 3) for k in range(2)]
+        res["ptp_track"] = [round(float(np.ptp(P[:, k, 2] - P[:, k, 1])), 3) for k in range(2)]
+    if t["pose"] == "hang":
+        res["pass"] = bool(r.fell is None and gb.done)
+    else:
+        res["pass"] = bool(r.fell is None and gb.done and res["palm_z_range"] <= 0.04 and res["palm_tilt_max"] <= 10)
     return res
 
 

@@ -280,6 +280,39 @@ K03 参考解对手指时序极敏感：任何改变手指节奏的改动（限�
 python3 tools/g1/loco_cap_bench.py --tests bend,squat,kneel --trace     # 容器内，/isaac-sim/python.sh
 ```
 
+### 端物行走稳定器与 Dex1 手指 armature（2026-11-30）
+
+**端物（carry）测试一直不过，原因是测试姿势本身。** 旧 `carry` 姿势肘 83°，在 G1 上（肘 0 是直角、1.45 rad 接近伸直）其实是双臂几乎伸直下垂。这个姿势下任何关节都抬不动手掌（每 0.1 rad 不到 1 cm），手掌只能跟着骨盆每步约 5 cm 的起伏走。改动：
+
+- 新姿势 `tray`（端盘：肩俯仰 −11.5°、肩横滚 ±6.9°、肘 17°，小臂向前，手掌在骨盆前 0.28 m、上 0.08 m）：每 0.1 rad 肩俯仰手掌高度变 2.6 cm，可以补偿。
+- 新稳定器 `tools/g1/carry_level.py`（`CarryLevel`）：开启时冻结参考（骨盆离较低那只脚踝的高度：腿部 FK + 地面低通 0.5 s；骨盆横滚 / 俯仰；腰关节）。之后每个控制步按骨盆速度预测 0.03 s 后的位姿，用手臂雅可比做一步阻尼最小二乘（姿态权重 0.5、阻尼 0.06、单关节偏离 ≤ 0.4 rad），让手掌在世界系里保持高度和水平。挂在 SONIC 直驱手臂之后（`SonicLoco.arm_post`），默认关闭。
+- 运行器动作 `"carry_level": true | "both" | "left" | "right" | [sides] | false`（需要 `--sonic-arms direct`），观测 `posture.carry_level`；`goal_probe_policy.py` 支持 `{"level": true}`。
+- 试过但放弃：迭代 IK（尖峰 5 cm、倾斜 34°）、低通参考（会跟着走路时的下蹲一起沉）。预测提前量扫描：0 s 3.6 cm，0.03 s 2.9 cm，0.05 s 3.8 cm，0.08 s 10.7 cm，0.11 s 摔倒（手臂反作用经骨盆形成正反馈）。同一配置重复跑结果完全一致。
+
+| 测试（走 3 m 再转 90°） | 手掌高度极差 | 手掌最大倾斜 | 结果 |
+|---|---|---|---|
+| carry（tray + 稳定器） | 2.9 cm | 3.1° | 通过（≤ 4 cm、≤ 10°） |
+| carry_raw（tray，无稳定器） | 7.7 cm | 8.8° | 不过（仅对照） |
+| carry_hang（旧下垂姿势，无稳定器） | 6.5 cm | 9.6° | 通过（只要求不摔、走完） |
+
+运行器实测（K01 L2 场景，tray 姿势，`{"level": true}` 后退 0.6 m 再转 1.2 rad）：开、关都生效，所有目标完成，倾斜 ≤ 2.5°。回归（`arm_post` 为空时）：能力测试 24/35，与 11-28/29 相同的失败项（corridor 类、非导航 door_offset/door_angled、偶发 approach_fwd15），下蹲、跪、弯腰、推搡、门槛数值不变。
+
+**Dex1 手指爆炸（K01 L2 摔倒和 diag_20261129c 两次 K03 摔倒）。** 现象：一只手张开几秒后 `*_hand_Joint1_1` 突然跳到 −1.20 / +1.31，手指把机器人带倒。原因：手指连杆只有 8–40 g、惯量约 1e-7，硬联动 + 限位 + 驱动作用在近乎无质量的刚体上，数值不稳。修复：`kosmo/physics/physics_overrides.usda` 给四个手指关节加 `physxJoint:armature = 0.03`（反射惯量，`PhysxJointAPI`）。
+
+| 测试 | 无 armature | armature 0.03 |
+|---|---|---|
+| L2 探针 E（开合两次后横移，`FINGER_V=0`） | 7 s 摔倒，倾斜 167° | 40 s 跑满不摔，结束时倾斜 6° |
+| L2 探针 C（一手抓、一手开合同时横移） | — | 走完不摔 |
+| kosmo/physics 抓取 grape/orange/cola/thermos、搬运 ×3、放置 L0 | 8/8 通过 | 8/8 通过；合指扰动 3.4–5.3 → 1.2–2.3 mm，保持滑移 0.8 → 0.0 mm |
+
+**部署注意**：任务场景引用的是安装到资产目录的副本 `/geniesim_assets/background/kosmo_appliances/physics/physics_overrides.usda`，改了仓库里的文件之后要重新安装（`python3 kosmo/build_tasks.py` 会先 `install_physics_layer()`，或直接复制过去）。工作站上的副本之前停在 11-25，连 bee0a44 的微波炉求解器修复都没生效；11-30 已更新（旧副本留作 `.bak_20261125`）。
+
+K03 L0 参考解（`cart_push_policy.py`）加 armature 后第一瓶饮料掉在车外（drop_outside）。参考解本身很脆：第一瓶的放置点在骨盆侧方约 0.8 m，基线里 IK 代价已有 0.21，是碰巧放进去；推车滑行距离又取决于停车时的速度（0.13 m/s 滑 0.11 m，0.3 m/s 滑 0.36 m）。试过停车后往回拉车（−0.22、−0.4 m/s 都拉不动）和按速度提前停车（基线反而推翻车），都撤回了。所以 K03 参考解不再拿来判断物理改动，改用上面的抓取物理测试；K03 以 Agent2FootAct 实际跑的结果为准。
+
+```bash
+python3 tools/g1/loco_cap_bench.py --tests carry,carry_raw,carry_hang --trace   # 容器内，/isaac-sim/python.sh
+```
+
 ## K03 放饮料段（2026-11-26）：L0 全任务成功
 
 run 20261126-132325（L0，`cart_push_policy.py` 默认参数）：**success = True，进度分 1.0，无扣分标签**，用时 187.5 s（推车约 20 s，三瓶各约 45 s）。视频 `kosmo_sim_videos/g1_sonic_K03_L0_full_success_2x.mp4`（2 倍速）。

@@ -713,6 +713,31 @@ def set_base_height(z):
 BEND = {"p": None}
 
 
+# Carry stabiliser (action "carry_level", SONIC direct arms): true / "both" / "left" / "right" / [sides]; false or
+# null = off. Palms held level and at a steady height while walking (tools/g1/carry_level.py; bench carry: palm z
+# range 7.7-11.6 -> 2.9 cm, see README_sonic.md). Explicit only: it re-solves the arm joints every control step.
+CARRY = {"sides": ()}
+
+
+def set_carry_level(v):
+    global CARRY_LEVEL
+    sides = (("left", "right") if v is True or v == "both" else (v,) if isinstance(v, str)
+             else tuple(v) if isinstance(v, (list, tuple)) else ())
+    if CARRY_LEVEL is None and sides:
+        from tools.g1.carry_level import CarryLevel
+        CARRY_LEVEL = CarryLevel(armkin(), names, sonic_mod.CONTROL_DT, lambda: (
+            *robot.get_world_pose(), robot.get_linear_velocity(), robot.get_angular_velocity()), stage, ROBOT_ROOT)
+        loco.arm_post = CARRY_LEVEL
+    if CARRY_LEVEL is not None:
+        CARRY_LEVEL.set(sides)
+    if tuple(CARRY_LEVEL.sides if CARRY_LEVEL is not None else ()) != CARRY["sides"]:
+        CARRY["sides"] = tuple(CARRY_LEVEL.sides) if CARRY_LEVEL is not None else ()
+        log(f"carry_level {list(CARRY['sides']) or 'off'}")
+
+
+CARRY_LEVEL = None
+
+
 def set_waist_bend(p, why=""):
     if p is None or float(p) <= sonic_mod.BEND_MIN:
         if BEND["p"] is not None:
@@ -836,7 +861,8 @@ def observe(step, frames):
             obs["waist_limited"] = WAIST_STATE["limited"]          # waist target changed by the waist guard
             obs["base_waiting_waist"] = WAIST_STATE["base_waiting"]
             obs["base_height"] = round(float(p[2]), 3)            # pelvis height (m)
-            obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"], "waist_bend": BEND["p"]}
+            obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"], "waist_bend": BEND["p"],
+                              "carry_level": list(CARRY["sides"])}
     try:                     # palm poses (pelvis frame) from the measured joints, and the last "ee" IK residuals
         from tools.g1.arm_ik import T_to_pose7
         qd = {jn: float(qj[idx[jn]]) for jn in armkin().jp}
@@ -921,6 +947,8 @@ try:
                     fields.pop("base_vel")          # base-fix: ignored
             if SONIC and "base_height" in act:
                 set_base_height(act["base_height"])
+            if SONIC and args.sonic_arms == "direct" and "carry_level" in act:
+                set_carry_level(act["carry_level"])
             if SONIC and "waist_bend" in act:
                 set_waist_bend(act["waist_bend"])
             if FLOATING and GOAL is not None:
