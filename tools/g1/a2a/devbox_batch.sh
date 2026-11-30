@@ -41,8 +41,9 @@ run_one() {   # $1 task $2 level $3 name $4 lane
   echo "[dev4batch] $name ($task $lv) -> GPU $g ports $pb/$((pb + 1)) $(date +%T)"
   "$SIM/bin/geniesim-host-env.sh" env BMK_GPU="$g" CODE="$CODE" BASE="$BASE" A2A_CFG="$A2A_CFG" LLM_PORT="$LLM_PORT" \
     SPEC="${SPEC:-specs/tasks/$spec.yaml}" MAX_S="${MAX_S:-$maxs}" VIDEO="${VIDEO:-1}" \
-    PYTHONPATH="${PYTHONPATH:-}:/workspace/output/pylibs_sonic" \
-    bash "$CODE/tools/g1/a2a/episode.sh" "$task" "$lv" "$OUTB/$name" "$pb" > "$OUTB/$name.log" 2>&1
+    bash -c 'export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/workspace/output/pylibs_sonic"; exec bash "$0" "$@"' \
+    "$CODE/tools/g1/a2a/episode.sh" "$task" "$lv" "$OUTB/$name" "$pb" > "$OUTB/$name.log" 2>&1
+  # (PYTHONPATH is appended inside the host env: geniesim-host-env.sh puts its sitecustomize dir there)
   echo "[dev4batch] $name finished (rc $?) $(date +%T): $(grep -E 'done:' "$OUTB/$name/sim.log" 2>/dev/null | tail -1 | cut -c1-200)"
 }
 
