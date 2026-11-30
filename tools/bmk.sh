@@ -88,6 +88,12 @@ do_doctor() {
   else
     warn "$GENIE_SIM_DIR 不是 MaxInsights 修改版 genie_sim（不是 genie_sim_maxinsights 仓库，也没有发布包清单）：测评必须用修改版，见 docs/INSTALL.md"
   fi
+  if [ "$RUNNER" = ctr ] && [ -n "${CTR_UID:-}" ]; then
+    local d; for d in "${KIT_DIRS[@]}"; do
+      [ "$(stat -c %u "$GENIE_SIM_DIR/$d" 2>/dev/null)" = "$CTR_UID" ] \
+        || bad "$GENIE_SIM_DIR/$d 不属于容器用户 $CTR_UID：仿真启动时会 Permission denied（bash tools/bmk.sh install 会建好并改属主）"
+    done
+  fi
   local K="$ASSETS_DIR/background/kosmo_appliances"
   if [ -d "$K/tasks" ]; then
     local miss
@@ -154,10 +160,16 @@ PY
   return $FAILS
 }
 
+# 仿真在容器里以 CTR_UID 运行，启动时会在 genie_sim 里建 .kit/ 和 Documents/（Kit 运行目录）；git clone 出来的目录属于 root，
+# 要先建好这两个目录交给容器用户，否则 Permission denied
+KIT_DIRS=(.kit Documents)
+kit_dir() { local d; for d in "${KIT_DIRS[@]}"; do mkdir -p "$GENIE_SIM_DIR/$d" 2>/dev/null && site_chown -R "$GENIE_SIM_DIR/$d"; done; }
+
 do_install() {
   echo "建数据目录 $SIM_ROOT"
   mkdir -p "$SIM_ROOT"/{out,runs,report,locks,fonts,cache/kit,cache/ov,cache/nv} || { echo "建不了 $SIM_ROOT"; exit 1; }
   site_chown "$SIM_ROOT"/cache/kit "$SIM_ROOT"/cache/ov "$SIM_ROOT"/cache/nv "$SIM_ROOT/out"
+  kit_dir
   local f; f=$(find_font)
   if [ -n "$f" ] && [ ! -f "$SIM_ROOT/fonts/NotoSansCJK-Regular.ttc" ]; then cp "$f" "$SIM_ROOT/fonts/" && echo "字体：$f → $SIM_ROOT/fonts/"; fi
   chmod +x "$REPO/tools/bmk_python" 2>/dev/null
@@ -184,6 +196,7 @@ do_run() {   # <截止> <过滤>
   tar -C "$REPO" --exclude=.git --exclude=./genie_sim_maxinsights --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
   echo "$ver" > "$SIM_ROOT/runs/$rid/code/CODE_VERSION"
   site_chown -R "$SIM_ROOT/runs/$rid/code"
+  kit_dir
   POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \
     MAX_PARALLEL=${MAX_PARALLEL:-3} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} \
     nohup bash "$SIM_ROOT/runs/$rid/code/tools/kosmo/p110_a2a_batch.sh" "$rid" "$deadline" "$filter" \
