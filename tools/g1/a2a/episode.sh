@@ -39,7 +39,7 @@ A2F_PY="$A2A_DIR/src:$A2F/src"
 FL=(); [ "$BASE" = floating ] && FL=(--floating)
 PTYPE=$(python3 -c "import json;print(json.load(open('$A2F/src/agent2footact/robots/g1_dex1/$A2A_CFG'))['planner']['type'])")
 [ -n "$LLM_PORT" ] || LLM_PORT=$([ "$PTYPE" = gemini ] && echo 18990 || echo 18996)
-PYTHONPATH="$A2F_PY" /usr/bin/python3.12 -m agent2footact.config --template "$A2A_CFG" --control-hz "$CONTROL_HZ" "${FL[@]}" \
+PYTHONPATH="$A2F_PY${PYTHONPATH:+:$PYTHONPATH}" /usr/bin/python3.12 -m agent2footact.config --template "$A2A_CFG" --control-hz "$CONTROL_HZ" "${FL[@]}" \
   --llm-port "$LLM_PORT" --out "$W/a2a_config.json" || { echo "a2a config failed" > "$W/preflight_failed"; exit 3; }
 cd "$CODE"
 python3 -m bmk.kosmo_layout bindings --only "$KOSMO/tasks/$TASK/$LEVEL.usda" > "$W/bindings.json" || { echo "bindings failed" > "$W/preflight_failed"; exit 3; }
@@ -58,12 +58,12 @@ cat > "$W/episode.json" <<JSON
  "port_base": $PB, "host": "$(hostname)", "gpu": "${P110_GPU:-}"}
 JSON
 cd "$A2A_DIR"
-PYTHONPATH="$A2F_PY" A2A_DIR="$A2A_DIR" nohup /usr/bin/python3.12 -m agent2footact.serve --config "$W/a2a_config.json" --port "$PB" \
+PYTHONPATH="$A2F_PY${PYTHONPATH:+:$PYTHONPATH}" A2A_DIR="$A2A_DIR" nohup /usr/bin/python3.12 -m agent2footact.serve --config "$W/a2a_config.json" --port "$PB" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 A2A=$!
 for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PB") 2>/dev/null && break; sleep 1; done
 (exec 3<>/dev/tcp/127.0.0.1/"$PB") 2>/dev/null || { echo "Agent2Act not listening on $PB" > "$W/preflight_failed"; tail -20 "$W/server.log" >> "$W/preflight_failed"; kill $A2A; exit 3; }
-PYTHONPATH="$A2F_PY" A2A_SRC="$A2A_DIR/src" nohup /usr/bin/python3.12 -m agent2footact.bridge --port $((PB + 1)) --a2a "127.0.0.1:$PB" \
+PYTHONPATH="$A2F_PY${PYTHONPATH:+:$PYTHONPATH}" A2A_SRC="$A2A_DIR/src" nohup /usr/bin/python3.12 -m agent2footact.bridge --port $((PB + 1)) --a2a "127.0.0.1:$PB" \
   --urdf "$A2F/src/agent2footact/robots/g1_dex1/g1_dex1_fixed.urdf" --control-hz "$CONTROL_HZ" "${FL[@]}" \
   --task-name "$TASK" --log "$W/bridge.jsonl" > "$W/bridge.log" 2>&1 &
 BR=$!
