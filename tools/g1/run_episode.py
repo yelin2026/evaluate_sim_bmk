@@ -617,11 +617,37 @@ WAIST_MOVE_OK = float(os.environ.get("WAIST_MOVE_OK", 0.25))   # test: 0 forces 
 WAIST_WAIT_S = 2.0
 RETREAT_DX, RETREAT_DY, RETREAT_DYAW = 0.30, 0.05, 0.10      # pure step back: -dx <= 0.30 m, |dy|, |dyaw| small
 WAIST_STATE = {"limited": False, "base_waiting": False, "wait_n": 0, "released": False, "blocked": False,
-               "block_reason": None, "waist_abs": None, "last": None}
+               "block_reason": None, "waist_abs": None, "last": None, "arms_out": []}
+# The step back is released only with the arms in a normal pose. A2A K03_L2 g1a2a_dev4_v0113 (2026-11-30): the arm IK
+# parked the left arm overhead (shoulder pitch -2.3..-2.97) with shoulder yaw at its limit (-2.52); the waist yaw then
+# held at +0.26 rad however long it waited (SONIC keeps it there against the arm), two -0.25 m step backs were
+# released and the robot fell in the second one. Arms "out": shoulder pitch outside ARM_PITCH_OK (above the shoulder /
+# far behind the back) or a shoulder joint within ARM_LIMIT_MARGIN of its limit. Then the goal is blocked like any
+# other bent-torso move and obs "arms_out" lists those joints: the client lowers the arms, then sends the move again.
+ARM_PITCH_OK = (-1.75, 1.2)       # rad, shoulder pitch (-1.57 = arm straight forward)
+ARM_LIMIT_MARGIN = 0.10           # rad
 # The straightening itself moves at most WAIST_STRAIGHT_V: a one-step 0.87 -> 0 rad waist target swung the torso, the
 # pelvis turned 0.6 rad back while the base_goal 'waited' and a folded arm at its wrist limit flicked the left Dex1
 # finger through its limit (A2A K03_L2 g1a2a_dev4_v0112, 2026-11-30).
 WAIST_STRAIGHT_V = float(os.environ.get("WAIST_STRAIGHT_V", 0.6))     # rad/s
+
+
+def arms_out():
+    """Shoulder joints in an extreme pose (overhead, far back or at a limit): no bent-torso release then."""
+    q = robot.get_joint_positions()
+    out = []
+    for side in ("left", "right"):
+        for j in ("shoulder_pitch_joint", "shoulder_roll_joint", "shoulder_yaw_joint"):
+            n = f"{side}_{j}"
+            if n not in idx:
+                continue
+            v, (lo, hi) = float(q[idx[n]]), lim[idx[n]]
+            bad = v < lo + ARM_LIMIT_MARGIN or v > hi - ARM_LIMIT_MARGIN
+            if j == "shoulder_pitch_joint":
+                bad = bad or not (ARM_PITCH_OK[0] <= v <= ARM_PITCH_OK[1])
+            if bad:
+                out.append(n)
+    return out
 
 
 def is_retreat(bvel):
@@ -711,19 +737,20 @@ def waist_guard(target, bvel):
         WAIST_STATE["waist_abs"] = round(wmax, 3)
         if WAIST_STATE["blocked"] and (wmax <= WAIST_MOVE_OK or (GOAL is not None and GOAL.active)):
             # torso up again, or a new base_goal / nav_goal (GOAL.set re-activates it): wait for the torso afresh
-            WAIST_STATE.update(blocked=False, block_reason=None, wait_n=0, released=False)
+            WAIST_STATE.update(blocked=False, block_reason=None, wait_n=0, released=False, arms_out=[])
         if wmax > WAIST_MOVE_OK and not WAIST_STATE["released"] and not WAIST_STATE["blocked"]:
             WAIST_STATE["wait_n"] += 1
             if WAIST_STATE["wait_n"] <= WAIST_WAIT_S * args.control_hz:
                 waiting = True
-            elif is_retreat(bvel):
+            elif is_retreat(bvel) and not arms_out():
                 WAIST_STATE["released"] = True
                 print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): "
                       f"short step back, base moves anyway", flush=True)
             else:
-                WAIST_STATE.update(blocked=True, block_reason="waist_not_upright")
+                ao = arms_out()
+                WAIST_STATE.update(blocked=True, block_reason="waist_not_upright", arms_out=ao)
                 print(f"[g1] waist did not straighten in {WAIST_WAIT_S:.0f} s (|waist| {wmax:.2f} rad): base does "
-                      f"not move, goal_blocked (waist_not_upright)", flush=True)
+                      f"not move, goal_blocked (waist_not_upright)" + (f", arms out: {ao}" if ao else ""), flush=True)
                 if GOAL is not None and GOAL.active:
                     GOAL.blocked, GOAL.active, GOAL.done = True, False, False
         if waiting or WAIST_STATE["blocked"]:
@@ -930,6 +957,8 @@ def observe(step, frames):
             # goal stopped by the waist guard: bent torso (|waist| rad) that did not straighten in WAIST_WAIT_S
             obs["goal_block_reason"] = WAIST_STATE["block_reason"] if WAIST_STATE["blocked"] else None
             obs["waist_abs"] = WAIST_STATE["waist_abs"]
+            # with goal_block_reason: shoulder joints in an extreme pose (lower the arms, then move again)
+            obs["arms_out"] = WAIST_STATE["arms_out"] if WAIST_STATE["blocked"] else []
             obs["base_height"] = round(float(p[2]), 3)            # pelvis height (m)
             obs["posture"] = {"squat_z": POSTURE["z"], "rising": POSTURE["rising"], "waist_bend": BEND["p"],
                               "carry_level": list(CARRY["sides"])}
