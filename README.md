@@ -15,7 +15,7 @@ Docs:
 
 ### Quick start
 
-Our modified genie_sim (repo `genie_sim_maxinsights`) is a **git submodule at `genie_sim_maxinsights/`**, pinned to the matching commit. Clone with `--recursive` to get both in one step. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work.
+Our modified genie_sim (public repo [github.com/yelin2026/genie_sim_maxinsights](https://github.com/yelin2026/genie_sim_maxinsights)) is a **git submodule at `genie_sim_maxinsights/`**, pinned to the matching commit. Clone with `--recursive` to get both in one step. The eval code imports genie_sim at runtime, so upstream AgiBot genie_sim will not work.
 
 ```bash
 git clone --recursive <maxinsights_sim_self repo> && cd maxinsights_sim_self   # already cloned without it: git submodule update --init
