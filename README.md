@@ -1,4 +1,4 @@
-# maxinsights_sim_self
+# [evaluate_sim_bmk](https://github.com/yelin2026/evaluate_sim_bmk)
 
 MaxInsights simulation code. It runs in the Genie Sim container `geniesim4` (Isaac Sim 6.2).
 
