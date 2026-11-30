@@ -130,7 +130,12 @@ os.environ.setdefault("BMK_EE_LINKS", json.dumps(EE_LINKS))
 from isaacsim import SimulationApp  # noqa: E402
 
 need_render = bool(args.video or args.cams)
-app = SimulationApp({"headless": True, "renderer": "RayTracedLighting", "width": 640, "height": 480})
+_app_cfg = {"headless": True, "renderer": "RayTracedLighting", "width": 640, "height": 480}
+if os.environ.get("BMK_GPU", "").strip():   # host mode with several GPUs visible (mm-dev4): pin Isaac to one card
+    _g = int(os.environ["BMK_GPU"])         # (CUDA_VISIBLE_DEVICES breaks RTX there; same as bmk/adapters/geniesim_launch)
+    _app_cfg.update(active_gpu=_g, physics_gpu=_g, multi_gpu=False)
+    print(f"[g1] Isaac pinned to GPU {_g}", flush=True)
+app = SimulationApp(_app_cfg)
 from bmk import sim_settings  # noqa: E402
 SIM_SETTINGS = None
 if args.physics_settings == "canonical":
