@@ -32,6 +32,9 @@ class AssetContract:
         g = data.get("grip_nominal_n", 0.0)
         self.grip_nominal_n: Dict[str, float] = ({k: float(v) for k, v in g.items()} if isinstance(g, dict)
                                                  else {"left": float(g), "right": float(g)})
+        # 夹爪“闭合”阈值（rad）：关节离张开端超过它才算闭合（holding 需要闭合 + 指面接触）。不写则用钩子缺省 0.15
+        # （omnipicker 标定）；G2 crsB 夹爪抓 65 mm 的柠檬只合拢 0.141，generative-sim-bmk 的契约写 0.03（2026-12-01）
+        self.grip_delta: Optional[float] = float(data["grip_delta"]) if data.get("grip_delta") is not None else None
         # 支撑面：规格卡 place.on 用的语义名（counter / shelf_layer / path …）→ 契约里的物体或部位 "<id>.<part>"
         self.surfaces: Dict[str, str] = dict(data.get("surfaces") or {})
         # 填充商品：fill_container 往容器里预放的物体 id，按顺序取

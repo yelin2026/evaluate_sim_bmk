@@ -109,7 +109,7 @@ $MSS_CTR/tools/bmk_bench.sh g2op_manip_take_wrong_item_shelf --infer-host localh
 - 工作站的 **8999 端口被别的服务占用**，我们的推理服务用 18999。
 - 不接模型时可用 `tools/scripted_server.py` 让回合跑起来。它必须带推理延迟（默认 0.3 s），否则 Genie Sim 的动作步数会远快于物理时间，回合会被它的 StepOut 提前结束。
 - Genie Sim 各任务自带的步数上限（如 open_door 只有约 7 s）可能短于规格卡的 `t_max`。这时结束原因是 `episode_ended`。用 `BMK_STEPOUT_SCALE` 放宽，见“长程、无效回合重跑、存档恢复”。
-- omnipicker 夹爪的关节值 0 rad 是合死、0.785 rad 是全开，钩子按“离开张开端超过 0.15 rad”判闭合。换夹爪时用 `BMK_GRIP_OPEN` / `BMK_GRIP_DELTA` 重新标定。
+- omnipicker 夹爪的关节值 0 rad 是合死、0.785 rad 是全开，钩子按“离开张开端超过 0.15 rad”判闭合。换夹爪时用 `BMK_GRIP_OPEN` / `BMK_GRIP_DELTA` 重新标定。阈值也可以写在资产契约里（`grip_delta: 0.03`，generative-sim-bmk 生成的契约都带，G2 crsB 夹爪用）；优先级：环境变量 > 契约 > 0.15。
 
 **已在仿真里验证**（用 `BMK_SELFTEST` 直接驱动关节或挪动物体，不经过机械臂）
 | 原子操作 | 场景 | 结果 |
