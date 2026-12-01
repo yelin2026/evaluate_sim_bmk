@@ -86,8 +86,13 @@ if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考�
   nohup python3 "$CODE/$RS" --manifest-task "$TASK" --manifest "$MF" \
     --port "$PORT" --targets-file "$W/targets.json" --log "$W/ref_log.jsonl" ${REF_ARGS:-} > "$W/server.log" 2>&1 &
 else
-  cd "${WORKSPACE:-/workspace}/source/agent2act"
+  # A2A_DIR：换一份 Agent2Act 源码（验证还没装进 genie_sim 的分支时用）；缺省用 genie_sim 自带的
+  cd "${A2A_DIR:-${WORKSPACE:-/workspace}/source/agent2act}"
   SERVE=scripts/serve_llm.py
+  # 结构化作答（计数 / 追问 clarify / 拒绝 refuse / 完成声明 task_done / 记忆类的键，见 bmk/answers.py）：
+  # 钩子和 Agent2Act 用同一个答案文件。钩子回合开始时在它旁边写 answer_schema.json，Agent2Act 读它告诉模型能交哪些键，
+  # 模型在决策 JSON 里加 "answers" 字段提交（Agent2Act 的 application/answers.py）
+  export BMK_ANSWER_FILE="$W/answers.jsonl" AGENT2ACT_ANSWER_FILE="$W/answers.jsonl"
   # 诊断层 D2：O1 / O2 / O3 / O4 把真值提示接到指令后（O2 另外开局就把底座放到站位，见下）（tools/kosmo/a2a_oracle_serve.py）；O1 要钩子写真值文件
   if echo ",${ORACLE:-}," | grep -qE ",(O1|O2|O3|O4),"; then
     SERVE="$CODE/tools/kosmo/a2a_oracle_serve.py"
