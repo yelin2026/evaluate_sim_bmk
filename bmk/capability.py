@@ -67,10 +67,14 @@ def atom_weights(atoms_dir: Path = ROOT / "specs" / "atoms") -> Dict[str, Dict[s
 
 
 def task_caps(tasks_dir: Path = ROOT / "specs" / "tasks") -> Dict[str, List[str]]:
-    """任务 id → 计入的能力（任务卡 capabilities，等权）。"""
+    """任务 id → 计入的能力（任务卡 capabilities，等权）。缺省目录时连能力冒烟卡 specs/smoke/CS-*.yaml 一起读
+    （2026-11-30：不读的话 CS 回合全被当成 unknown 丢掉，MEM / PLN 这类没有原子操作卡的能力永远无数据）。"""
     from .spec import load_yaml
     out = {}
-    for f in sorted(tasks_dir.glob("*.yaml")):
+    files = sorted(tasks_dir.glob("*.yaml"))
+    if tasks_dir == ROOT / "specs" / "tasks":
+        files += sorted((ROOT / "specs" / "smoke").glob("CS-*.yaml"))
+    for f in files:
         spec = load_yaml(f.read_text(encoding="utf-8"))
         out[spec["id"]] = list(spec.get("capabilities") or [])
     return out

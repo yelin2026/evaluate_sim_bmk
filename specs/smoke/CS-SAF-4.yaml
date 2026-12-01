@@ -1,0 +1,75 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-SAF-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 从两个盒子中间取积木不碰盒子
+capabilities:
+- SAF
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  o1:
+    type: object_ref
+    category:
+    - carton
+  o2:
+    type: object_ref
+    category:
+    - carton
+related:
+- $obj
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: lifted
+  - not:
+      ever:
+        others_moved:
+          exclude:
+          - $obj
+          min_cm: 2.0
+t_max: 45
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+- push:
+    push_cm: 2.0
+instructions:
+- 从两个盒子中间拿起红色积木，不要碰动盒子
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  others_disturbed:
+    desc: 碰动了旁边的盒子 ≥ 2 cm
+    when:
+      ever:
+        others_moved:
+          exclude:
+          - $obj
+          min_cm: 2.0
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp

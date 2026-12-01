@@ -1,0 +1,59 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-NPH-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把盒子推到目标区
+capabilities:
+- NPH
+params:
+  obj:
+    type: object_ref
+    category:
+    - carton
+  zone:
+    type: text
+related:
+- $obj
+init: []
+steps:
+- id: in_zone
+  expr:
+    all:
+    - center_in:
+        obj: $obj
+        region: $zone
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: in_zone
+  - not:
+      ever:
+        holding:
+          obj: $obj
+t_max: 45
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 不要拿起来，把盒子推到右边的盘子上
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  grasped:
+    desc: 抓起了物体（这题要求不抓、只推）
+    when:
+      ever:
+        holding:
+          obj: $obj
+  not_in_zone:
+    desc: 没推到目标区
+    when:
+      not:
+        step_done:
+          id: in_zone

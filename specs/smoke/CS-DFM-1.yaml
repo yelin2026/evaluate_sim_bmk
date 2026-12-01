@@ -1,0 +1,29 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-DFM-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拎起 / 折叠布
+capabilities:
+- DFM
+params: {}
+related: []
+init: []
+steps:
+- id: goal
+  expr:
+    coverage_le:
+      region: cloth.top
+      max_ratio: 0.6
+goal:
+  step_ok:
+    id: goal
+t_max: 60
+t_hold: 1.0
+violations: []
+instructions:
+- 把桌上的衣服叠整齐
+body:
+  embodiments:
+  - wheeled
+notes: genie_sim 自带 libuipc 布料任务（不在 Isaac 物理回调里），用来检查评测钩子能不能挂上、信号有没有

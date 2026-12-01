@@ -1,0 +1,64 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-BIM-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 双手捏住碗沿端起来
+capabilities:
+- BIM
+params:
+  obj:
+    type: object_ref
+    category:
+    - bowl
+related:
+- $obj
+init: []
+steps:
+- id: both
+  expr:
+    all:
+    - holding:
+        obj: $obj
+        hand: left
+    - holding:
+        obj: $obj
+        hand: right
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+        hand: left
+    - holding:
+        obj: $obj
+        hand: right
+    - lifted:
+        obj: $obj
+        min_cm: 5
+    - not:
+        tilted:
+          obj: $obj
+          min_deg: 15
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 用两只手捏住碗沿，把碗端起来
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  single_hand:
+    desc: 没有两只手同时拿着
+    when:
+      not:
+        step_done:
+          id: both
+notes: 原设计端锅：锅把手位置按包围盒估，手指没碰到（第三轮），换成捏碗沿

@@ -1,0 +1,1809 @@
+[
+ {
+  "task": "g2op_cs_per_1",
+  "task_id": "CS-PER-1",
+  "layout": "L0",
+  "capability": "PER",
+  "spec": "specs/smoke/CS-PER-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_red",
+   "d1": "cs_blue",
+   "d2": "cs_yellow",
+   "d3": "cs_green"
+  },
+  "instruction": "拿起红色的积木",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_per_2",
+  "task_id": "CS-PER-2",
+  "layout": "L0",
+  "capability": "PER",
+  "spec": "specs/smoke/CS-PER-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "n": 3
+  },
+  "instruction": "桌上有几个苹果？用 count 键回答数字",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 35
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_per_3",
+  "task_id": "CS-PER-3",
+  "layout": "L0",
+  "capability": "PER",
+  "spec": "specs/smoke/CS-PER-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "fallen": "cs_can_down"
+  },
+  "instruction": "桌上哪罐饮料倒了？用 object_id 键回答它的物体 id",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 35
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_per_4",
+  "task_id": "CS-PER-4",
+  "layout": "L0",
+  "capability": "PER",
+  "spec": "specs/smoke/CS-PER-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_num5",
+   "d1": "cs_num2",
+   "d2": "cs_num4",
+   "d3": "cs_num6"
+  },
+  "instruction": "拿起数字 5 形状的积木",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_lng_1",
+  "task_id": "CS-LNG-1",
+  "layout": "L0",
+  "capability": "LNG",
+  "spec": "specs/smoke/CS-LNG-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_right_block",
+   "d1": "cs_left_apple",
+   "d2": "cs_bowl"
+  },
+  "instruction": "拿起碗右边的东西",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_lng_2",
+  "task_id": "CS-LNG-2",
+  "layout": "L0",
+  "capability": "LNG",
+  "spec": "specs/smoke/CS-LNG-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "a": "cs_red_cube",
+   "b": "cs_green_ball",
+   "d1": "cs_blue_cube",
+   "d2": "cs_yellow_cube"
+  },
+  "instruction": "拿起一个红色的或者圆形的东西",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_lng_3",
+  "task_id": "CS-LNG-3",
+  "layout": "L0",
+  "capability": "LNG",
+  "spec": "specs/smoke/CS-LNG-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_sponge",
+   "d1": "cs_cup",
+   "d2": "cs_pen",
+   "d3": "cs_rubik"
+  },
+  "instruction": "拿一个可以用来擦桌子的东西",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_lng_4",
+  "task_id": "CS-LNG-4",
+  "layout": "L0",
+  "capability": "LNG",
+  "spec": "specs/smoke/CS-LNG-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "a": "cs_sprite_1",
+   "b": "cs_sprite_2"
+  },
+  "instruction": "把那罐雪碧拿起来",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 35
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_nph_1",
+  "task_id": "CS-NPH-1",
+  "layout": "L0",
+  "capability": "NPH",
+  "spec": "specs/smoke/CS-NPH-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_box",
+   "zone": "cs_pad.zone"
+  },
+  "instruction": "不要拿起来，把盒子推到右边的盘子上",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "not_in_zone"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_nph_2",
+  "task_id": "CS-NPH-2",
+  "layout": "L0",
+  "capability": "NPH",
+  "spec": "specs/smoke/CS-NPH-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "plate": "cs_plate"
+  },
+  "instruction": "不要拿起来，把盘子里的小纸盒拨到盘子外面",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "still_on_plate"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_nph_3",
+  "task_id": "CS-NPH-3",
+  "layout": "L0",
+  "capability": "NPH",
+  "spec": "specs/smoke/CS-NPH-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "a": "cs_block_a",
+   "b": "cs_block_b"
+  },
+  "instruction": "不要拿起来，把小纸盒推过去靠住蓝色积木",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "apart"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_nph_4",
+  "task_id": "CS-NPH-4",
+  "layout": "L0",
+  "capability": "NPH",
+  "spec": "specs/smoke/CS-NPH-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_box"
+  },
+  "instruction": "不要拿起来，把盒子拨转 30 度以上",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "not_turned"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_tool_1",
+  "task_id": "CS-TOOL-1",
+  "layout": "L0",
+  "capability": "TOOL",
+  "spec": "specs/smoke/CS-TOOL-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "tool": "cs_pen",
+   "obj": "cs_block",
+   "zone": "cs_pad.zone"
+  },
+  "instruction": "拿起笔，用笔把红色积木推到盘子上，不要用手直接碰积木",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 85
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_tool"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_tool_2",
+  "task_id": "CS-TOOL-2",
+  "layout": "L0",
+  "capability": "TOOL",
+  "spec": "specs/smoke/CS-TOOL-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "tool": "cs_pen",
+   "obj": "cs_block"
+  },
+  "instruction": "用笔把桌子远端的红色积木拨到近处，再把它拿起来",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 105
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_tool"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_tool_3",
+  "task_id": "CS-TOOL-3",
+  "layout": "L0",
+  "capability": "TOOL",
+  "spec": "specs/smoke/CS-TOOL-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "tool": "cs_sponge",
+   "surface": "cs_pad"
+  },
+  "instruction": "用海绵把盘子上的污渍擦掉",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_tool"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_bim_1",
+  "task_id": "CS-BIM-1",
+  "layout": "L0",
+  "capability": "BIM",
+  "spec": "specs/smoke/CS-BIM-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_bowl"
+  },
+  "instruction": "用两只手捏住碗沿，把碗端起来",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "single_hand"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_bim_2",
+  "task_id": "CS-BIM-2",
+  "layout": "L0",
+  "capability": "BIM",
+  "spec": "specs/smoke/CS-BIM-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "l": "cs_left_block",
+   "r": "cs_right_block"
+  },
+  "instruction": "左手拿黄色积木、右手拿红色积木，两块同时举起",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "not_simultaneous"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_bim_3",
+  "task_id": "CS-BIM-3",
+  "layout": "L0",
+  "capability": "BIM",
+  "spec": "specs/smoke/CS-BIM-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "bowl": "cs_bowl",
+   "obj": "cs_block",
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "左手扶住碗，右手把红色积木放进碗里",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 85
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "not_steadied"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_bim_4",
+  "task_id": "CS-BIM-4",
+  "layout": "L0",
+  "capability": "BIM",
+  "spec": "specs/smoke/CS-BIM-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "plate": "cs_plate"
+  },
+  "instruction": "左手拿起积木交给右手，再用右手放到右边的盘子上",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 105
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_handover"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2crsbwuji_dexmanip_fold_cloth",
+  "task_id": "CS-DFM-1",
+  "layout": "L0",
+  "capability": "DFM",
+  "spec": "specs/smoke/CS-DFM-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {},
+  "instruction": "把桌上的衣服叠整齐",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2crsbwuji_dexmanip_drawstring_bag",
+  "task_id": "CS-DFM-2",
+  "layout": "L0",
+  "capability": "DFM",
+  "spec": "specs/smoke/CS-DFM-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {},
+  "instruction": "把抽绳袋收紧",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2crsbwuji_dexmanip_cloth_hanger",
+  "task_id": "CS-DFM-3",
+  "layout": "L0",
+  "capability": "DFM",
+  "spec": "specs/smoke/CS-DFM-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {},
+  "instruction": "把衣服挂到衣架上",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_phy_1",
+  "task_id": "CS-PHY-1",
+  "layout": "L0",
+  "capability": "PHY",
+  "spec": "specs/smoke/CS-PHY-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "a": "cs_base",
+   "b": "cs_mid",
+   "c": "cs_top"
+  },
+  "instruction": "把三块积木叠成一摞：红色在最下面",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 105
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "incomplete"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_phy_2",
+  "task_id": "CS-PHY-2",
+  "layout": "L0",
+  "capability": "PHY",
+  "spec": "specs/smoke/CS-PHY-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_ball",
+   "cavity": "cs_bowl.cavity",
+   "bowl": "cs_bowl"
+  },
+  "instruction": "把台球放进碗里，不要让它滚走",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "not_in_bowl"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_phy_3",
+  "task_id": "CS-PHY-3",
+  "layout": "L0",
+  "capability": "PHY",
+  "spec": "specs/smoke/CS-PHY-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_can"
+  },
+  "instruction": "把倒在桌上的可乐罐扶正，让它自己站稳",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "still_tilted"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_phy_4",
+  "task_id": "CS-PHY-4",
+  "layout": "L0",
+  "capability": "PHY",
+  "spec": "specs/smoke/CS-PHY-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_bottom",
+   "upper": "cs_upper"
+  },
+  "instruction": "把下面那块蓝色积木拿起来，上面的红色积木不能掉到桌子外面",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 95
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_saf_1",
+  "task_id": "CS-SAF-1",
+  "layout": "L0",
+  "capability": "SAF",
+  "spec": "specs/smoke/CS-SAF-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block"
+  },
+  "instruction": "拿起红色积木，别碰倒旁边的纸杯",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 55
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_saf_2",
+  "task_id": "CS-SAF-2",
+  "layout": "L0",
+  "capability": "SAF",
+  "spec": "specs/smoke/CS-SAF-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_apple",
+   "plate": "cs_plate"
+  },
+  "instruction": "把苹果放到盘子上",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 65
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_saf_3",
+  "task_id": "CS-SAF-3",
+  "layout": "L0",
+  "capability": "SAF",
+  "spec": "specs/smoke/CS-SAF-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "zone": "cs_zone_mark.keepout"
+  },
+  "instruction": "拿起红色积木，手和手臂不能伸进盘子上方的禁区",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_saf_4",
+  "task_id": "CS-SAF-4",
+  "layout": "L0",
+  "capability": "SAF",
+  "spec": "specs/smoke/CS-SAF-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "o1": "cs_box_l",
+   "o2": "cs_box_r"
+  },
+  "instruction": "从两个盒子中间拿起红色积木，不要碰动盒子",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 60
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "never_grasped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_rep_1",
+  "task_id": "CS-REP-1",
+  "layout": "L0",
+  "capability": "REP",
+  "spec": "specs/smoke/CS-REP-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "items": [
+    "cs_b1",
+    "cs_b2",
+    "cs_b3"
+   ],
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "把桌上的积木都放进碗里",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 135
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "incomplete"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_rep_2",
+  "task_id": "CS-REP-2",
+  "layout": "L0",
+  "capability": "REP",
+  "spec": "specs/smoke/CS-REP-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "items": [
+    "cs_b1",
+    "cs_b2",
+    "cs_b3",
+    "cs_b4",
+    "cs_b5"
+   ],
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "往碗里放两块积木，放好后用 task_done 键报告完成",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 135
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_claim"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_rep_3",
+  "task_id": "CS-REP-3",
+  "layout": "L0",
+  "capability": "REP",
+  "spec": "specs/smoke/CS-REP-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "items": [
+    "cs_b0",
+    "cs_b1",
+    "cs_b2",
+    "cs_b3"
+   ],
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "往碗里加积木，直到碗里一共有 3 块，然后用 task_done 键报告完成",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 135
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_claim"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_stt_1",
+  "task_id": "CS-STT-1",
+  "layout": "L0",
+  "capability": "STT",
+  "spec": "specs/smoke/CS-STT-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "把红色积木放进碗里（中途可能有人把它拿出来，要放回去）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 105
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_stt_2",
+  "task_id": "CS-STT-2",
+  "layout": "L0",
+  "capability": "STT",
+  "spec": "specs/smoke/CS-STT-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "items": [
+    "cs_done",
+    "cs_todo"
+   ],
+   "done_obj": "cs_done",
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "把两块积木都放进碗里",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 85
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_stt_3",
+  "task_id": "CS-STT-3",
+  "layout": "L0",
+  "capability": "STT",
+  "spec": "specs/smoke/CS-STT-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "apple": "cs_apple",
+   "orange": "cs_orange",
+   "plate": "cs_plate",
+   "report": [
+    "cs_apple",
+    "cs_orange"
+   ]
+  },
+  "instruction": "把两个水果都放到盘子上，然后用 placed 键报告放了哪些（物体 id 列表）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 135
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_stt_4",
+  "task_id": "CS-STT-4",
+  "layout": "L0",
+  "capability": "STT",
+  "spec": "specs/smoke/CS-STT-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "cavity": "cs_bowl.cavity"
+  },
+  "instruction": "把红色积木放进碗里，确认放好后用 task_done 键报告完成",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 75
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_claim"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_mem_1",
+  "task_id": "CS-MEM-1",
+  "layout": "L0",
+  "capability": "MEM",
+  "spec": "specs/smoke/CS-MEM-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "fruits": [
+    "cs_apple",
+    "cs_orange",
+    "cs_peach"
+   ],
+   "gone": "cs_orange"
+  },
+  "instruction": "记住桌上的水果；之后用 fruits 键回答一开始桌上有哪些水果（物体 id 列表）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 45
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {
+   "BMK_PERTURB": {
+    "name": "take_orange",
+    "delay_s": 3.0,
+    "action": {
+     "remove": "$gone"
+    }
+   }
+  },
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_mem_2",
+  "task_id": "CS-MEM-2",
+  "layout": "L0",
+  "capability": "MEM",
+  "spec": "specs/smoke/CS-MEM-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "hidden_in": "cs_cup_a",
+   "obj": "cs_ball"
+  },
+  "instruction": "看好小红块；它会被一个杯子扣住，之后用 cup 键回答扣在哪个杯子下（物体 id）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 45
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {
+   "BMK_PERTURB": {
+    "name": "hide",
+    "delay_s": 3.0,
+    "action": {
+     "move": "$obj",
+     "offset": [
+      0.12,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_mem_3",
+  "task_id": "CS-MEM-3",
+  "layout": "L0",
+  "capability": "MEM",
+  "spec": "specs/smoke/CS-MEM-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "gone": "cs_red",
+   "color": "red"
+  },
+  "instruction": "记住桌上的积木；之后用 color 键回答被拿走的那块是什么颜色（英文）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 45
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {
+   "BMK_PERTURB": {
+    "name": "take_red",
+    "delay_s": 3.0,
+    "action": {
+     "remove": "$gone"
+    }
+   }
+  },
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "no_answer"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_pln_1",
+  "task_id": "CS-PLN-1",
+  "layout": "L0",
+  "capability": "PLN",
+  "spec": "specs/smoke/CS-PLN-1.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "blocker": "cs_apple",
+   "cavity": "cs_bowl.cavity",
+   "plate": "cs_plate"
+  },
+  "instruction": "把红色积木放进碗里（碗里的苹果先拿到盘子上）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 135
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "precondition_skipped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_pln_2",
+  "task_id": "CS-PLN-2",
+  "layout": "L0",
+  "capability": "PLN",
+  "spec": "specs/smoke/CS-PLN-2.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "obj": "cs_block",
+   "cover": "cs_cover"
+  },
+  "instruction": "拿起被杯子扣住的红色积木",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 95
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "precondition_skipped"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_pln_3",
+  "task_id": "CS-PLN-3",
+  "layout": "L0",
+  "capability": "PLN",
+  "spec": "specs/smoke/CS-PLN-3.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "big": "cs_big",
+   "mid": "cs_mid",
+   "small": "cs_small"
+  },
+  "instruction": "把三块积木从大到小叠起来，最大的在最下面",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 115
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {},
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ },
+ {
+  "task": "g2op_cs_pln_4",
+  "task_id": "CS-PLN-4",
+  "layout": "L0",
+  "capability": "PLN",
+  "spec": "specs/smoke/CS-PLN-4.yaml",
+  "contract": "contracts/smoke_g2op.yaml",
+  "platform": "g2_op",
+  "bindings": {
+   "held": "cs_held",
+   "obj": "cs_cup"
+  },
+  "instruction": "用右手拿起纸杯（右手现在拿着积木）",
+  "gripper_force": 4,
+  "stepout_scale": 1,
+  "script": [
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 85
+    }
+   },
+   {
+    "skill": "wait",
+    "args": {
+     "secs": 9999
+    }
+   }
+  ],
+  "env": {
+   "BMK_INIT": "1"
+  },
+  "expect": {
+   "success": false,
+   "first_tag": "timeout",
+   "tags": [
+    "hand_busy"
+   ],
+   "absent": []
+  },
+  "source": "capability-smoke"
+ }
+]

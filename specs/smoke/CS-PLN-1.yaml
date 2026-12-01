@@ -1,0 +1,68 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PLN-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 先腾出碗再放积木
+capabilities:
+- PLN
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  blocker:
+    type: object_ref
+    category:
+    - green_apple
+  cavity:
+    type: text
+  plate:
+    type: object_ref
+    category:
+    - plate
+related:
+- $obj
+- $blocker
+- $plate
+init: []
+steps:
+- id: cleared
+  expr:
+    not:
+      inside:
+        a: $blocker
+        b: $cavity
+- id: in
+  expr:
+    all:
+    - inside:
+        a: $obj
+        b: $cavity
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: in
+  - step_ok:
+      id: cleared
+t_max: 120
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把红色积木放进碗里（碗里的苹果先拿到盘子上）
+body:
+  embodiments:
+  - wheeled
+order: sequential
+failure_tags:
+  precondition_skipped:
+    desc: 没先把苹果拿出来
+    when:
+      not:
+        step_done:
+          id: cleared

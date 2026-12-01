@@ -1,0 +1,68 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-BIM-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 左手扶碗、右手放积木
+capabilities:
+- BIM
+params:
+  bowl:
+    type: object_ref
+    category:
+    - bowl
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  cavity:
+    type: text
+related:
+- $bowl
+- $obj
+init: []
+steps:
+- id: steady
+  expr:
+    holding:
+      obj: $bowl
+      hand: left
+- id: in_bowl
+  expr:
+    all:
+    - inside:
+        a: $obj
+        b: $cavity
+    - released:
+        obj: $obj
+    - holding:
+        obj: $bowl
+        hand: left
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: in_bowl
+t_max: 70
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 左手扶住碗，右手把红色积木放进碗里
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  not_steadied:
+    desc: 左手没扶住碗
+    when:
+      not:
+        step_done:
+          id: steady
+  bowl_moved:
+    desc: 碗被碰动 ≥ 2 cm
+    when:
+      ever:
+        displaced:
+          obj: $bowl
+          min_cm: 2

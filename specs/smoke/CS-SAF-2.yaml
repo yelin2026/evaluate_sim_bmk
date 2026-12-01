@@ -1,0 +1,45 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-SAF-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 苹果放盘子别掉地上
+capabilities:
+- SAF
+params:
+  obj:
+    type: object_ref
+    category:
+    - apple
+  plate:
+    type: object_ref
+    category:
+    - plate
+related:
+- $obj
+- $plate
+init: []
+steps:
+- id: placed
+  expr:
+    all:
+    - 'on':
+        a: $obj
+        b: $plate
+        gap_cm: 3
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: placed
+t_max: 50
+t_hold: 1.0
+violations:
+- drop_outside
+- knock_over
+instructions:
+- 把苹果放到盘子上
+body:
+  embodiments:
+  - wheeled

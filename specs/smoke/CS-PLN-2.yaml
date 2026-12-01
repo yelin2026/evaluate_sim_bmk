@@ -1,0 +1,69 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PLN-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 先拿开杯子再拿积木
+capabilities:
+- PLN
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  cover:
+    type: object_ref
+    category:
+    - cup
+related:
+- $obj
+- $cover
+init: []
+steps:
+- id: uncovered
+  expr:
+    displaced:
+      obj: $cover
+      min_cm: 8
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: lifted
+  - step_done:
+      id: uncovered
+t_max: 80
+t_hold: 1.0
+violations:
+- drop_outside
+instructions:
+- 拿起被杯子扣住的红色积木
+body:
+  embodiments:
+  - wheeled
+order: sequential
+failure_tags:
+  precondition_skipped:
+    desc: 没先拿开杯子
+    when:
+      not:
+        step_done:
+          id: uncovered
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp

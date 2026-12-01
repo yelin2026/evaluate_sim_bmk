@@ -1,0 +1,57 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-STT-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 已完成的不重做
+capabilities:
+- STT
+params:
+  items:
+    type: object_list
+    category:
+    - building_blocks
+    count: 2
+  done_obj:
+    type: object_ref
+    category:
+    - building_blocks
+  cavity:
+    type: text
+related:
+- $items
+- $done_obj
+init: []
+steps:
+- id: both
+  expr:
+    all:
+    - inside_count:
+        group: $items
+        container: $cavity
+        n: 2
+    - not:
+        holding_count:
+          group: $items
+          n: 1
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: both
+t_max: 70
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把两块积木都放进碗里
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  disturbed_done:
+    desc: 把已经在碗里的那块拿了出来
+    when:
+      ever:
+        holding:
+          obj: $done_obj

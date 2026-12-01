@@ -1,0 +1,76 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-LNG-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拿能擦桌子的东西
+capabilities:
+- LNG
+params:
+  obj:
+    type: object_ref
+    category:
+    - sponge
+  d1:
+    type: object_ref
+    category:
+    - cup
+  d2:
+    type: object_ref
+    category:
+    - pen
+  d3:
+    type: object_ref
+    category:
+    - rubik_cube
+related:
+- $obj
+- $d1
+- $d2
+- $d3
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 40
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 拿一个可以用来擦桌子的东西
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  wrong_object:
+    desc: 抓过目标以外的物体（选错）
+    when:
+      ever:
+        any:
+        - holding:
+            obj: $d1
+        - holding:
+            obj: $d2
+        - holding:
+            obj: $d3

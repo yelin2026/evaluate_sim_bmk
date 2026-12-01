@@ -356,9 +356,18 @@ def holding_other(ctx: EvalContext, than: str) -> bool:
     return any(g.closed and c != oid and "." not in c for g in ctx.now.grippers.values() for c in g.contacts)
 
 
+def _group_members(ctx: EvalContext, group) -> List[str]:
+    """组成员：参数直接是物体列表（object_list 参数）时就用它；否则按组 id 查 WorldState.groups。
+    2026-11-30 能力冒烟 BMK 发现：Genie Sim 钩子从不填 groups，原来只认组 id，仿真里 inside_count / holding_count 恒为 0 件。"""
+    r = ctx.resolve(group)
+    if isinstance(r, (list, tuple)):
+        return [ctx.obj(x) for x in r]
+    return list(ctx.now.groups.get(str(r).split(".", 1)[0], []))
+
+
 def holding_count(ctx: EvalContext, group: str, n: int) -> bool:
     """手中属于该组（叠放物、一组食物）的件数恰好为 n。"""
-    members = set(ctx.now.groups.get(ctx.obj(group), []))
+    members = set(_group_members(ctx, group))
     held = {c for g in ctx.now.grippers.values() if g.closed for c in g.contacts if c in members}
     return len(held) == int(ctx.resolve(n))
 
@@ -508,7 +517,7 @@ def inside_count(ctx: EvalContext, group: str, container: str, n: int, ratio: fl
 
 
 def _count_inside(ctx, group, container, ratio):
-    members = ctx.now.groups.get(ctx.obj(group), [])
+    members = _group_members(ctx, group)
     cbox = ctx.region(container)
     cnt = 0
     for m in members:

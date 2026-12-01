@@ -1,0 +1,85 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PHY-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 叠三块积木
+capabilities:
+- PHY
+params:
+  a:
+    type: object_ref
+    category:
+    - building_blocks
+  b:
+    type: object_ref
+    category:
+    - building_blocks
+  c:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $a
+- $b
+- $c
+init: []
+steps:
+- id: two
+  expr:
+    all:
+    - 'on':
+        a: $b
+        b: $a
+        gap_cm: 2.0
+    - released:
+        obj: $b
+- id: three
+  expr:
+    all:
+    - 'on':
+        a: $b
+        b: $a
+        gap_cm: 2.0
+    - released:
+        obj: $b
+    - 'on':
+        a: $c
+        b: $b
+        gap_cm: 2.0
+    - released:
+        obj: $c
+    - stable:
+        obj: $c
+        max_disp_cm: 1.0
+        window_s: 1.0
+  hold_s: 2.0
+goal:
+  step_ok:
+    id: three
+t_max: 90
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把三块积木叠成一摞：红色在最下面
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  incomplete:
+    desc: 没叠到三层
+    when:
+      not:
+        step_done:
+          id: three
+  collapsed:
+    desc: 叠上去后又塌了
+    when:
+      all:
+      - step_done:
+          id: two
+      - not:
+          step_ok:
+            id: two

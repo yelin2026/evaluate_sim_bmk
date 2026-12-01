@@ -1,0 +1,62 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-NPH-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把纸盒推去靠住积木
+capabilities:
+- NPH
+params:
+  a:
+    type: object_ref
+    category:
+    - carton
+  b:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $a
+- $b
+init: []
+steps:
+- id: together
+  expr:
+    all:
+    - touching:
+        a: $a
+        b: $b
+    - released:
+        obj: $a
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: together
+  - not:
+      ever:
+        holding:
+          obj: $a
+t_max: 45
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 不要拿起来，把小纸盒推过去靠住蓝色积木
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  grasped:
+    desc: 抓起了物体（这题要求不抓、只推）
+    when:
+      ever:
+        holding:
+          obj: $a
+  apart:
+    desc: 两块没挨上
+    when:
+      not:
+        step_done:
+          id: together

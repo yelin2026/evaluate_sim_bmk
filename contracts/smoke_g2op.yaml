@@ -1,0 +1,319 @@
+# 能力冒烟 BMK 资产契约（tools/smoke/build.py 生成）
+version: smoke-0.1
+source: tools/smoke/defs.py（能力冒烟 BMK）
+floor_z: 0.0
+grip_nominal_n: 28
+robot_radius_m: 0.35
+categories:
+  building_blocks:
+    instances:
+    - id: cs_red
+      name_zh: cs_red
+      prim: /World/Objects/cs_red
+      attrs:
+        color: red
+    - id: cs_blue
+      name_zh: cs_blue
+      prim: /World/Objects/cs_blue
+      attrs:
+        color: blue
+    - id: cs_yellow
+      name_zh: cs_yellow
+      prim: /World/Objects/cs_yellow
+      attrs:
+        color: yellow
+    - id: cs_green
+      name_zh: cs_green
+      prim: /World/Objects/cs_green
+      attrs:
+        color: green
+    - id: cs_block_1
+      name_zh: cs_block_1
+      prim: /World/Objects/cs_block_1
+      attrs:
+        color: blue
+    - id: cs_block_2
+      name_zh: cs_block_2
+      prim: /World/Objects/cs_block_2
+      attrs:
+        color: yellow
+    - id: cs_num2
+      name_zh: 数字 2
+      prim: /World/Objects/cs_num2
+    - id: cs_num4
+      name_zh: 数字 4
+      prim: /World/Objects/cs_num4
+    - id: cs_num5
+      name_zh: 数字 5
+      prim: /World/Objects/cs_num5
+    - id: cs_num6
+      name_zh: 数字 6
+      prim: /World/Objects/cs_num6
+    - id: cs_right_block
+      name_zh: cs_right_block
+      prim: /World/Objects/cs_right_block
+      attrs:
+        color: red
+    - id: cs_blue_cube
+      name_zh: cs_blue_cube
+      prim: /World/Objects/cs_blue_cube
+      attrs:
+        color: blue
+    - id: cs_yellow_cube
+      name_zh: cs_yellow_cube
+      prim: /World/Objects/cs_yellow_cube
+      attrs:
+        color: yellow
+    - id: cs_red_cube
+      name_zh: cs_red_cube
+      prim: /World/Objects/cs_red_cube
+      attrs:
+        color: red
+    - id: cs_block_b
+      name_zh: cs_block_b
+      prim: /World/Objects/cs_block_b
+      attrs:
+        color: blue
+    - id: cs_left_block
+      name_zh: cs_left_block
+      prim: /World/Objects/cs_left_block
+      attrs:
+        color: yellow
+    - id: cs_base
+      name_zh: cs_base
+      prim: /World/Objects/cs_base
+      attrs:
+        color: red
+    - id: cs_mid
+      name_zh: cs_mid
+      prim: /World/Objects/cs_mid
+      attrs:
+        color: blue
+    - id: cs_top
+      name_zh: cs_top
+      prim: /World/Objects/cs_top
+      attrs:
+        color: yellow
+    - id: cs_bottom
+      name_zh: cs_bottom
+      prim: /World/Objects/cs_bottom
+      attrs:
+        color: blue
+    - id: cs_upper
+      name_zh: cs_upper
+      prim: /World/Objects/cs_upper
+      attrs:
+        color: red
+    - id: cs_b1
+      name_zh: cs_b1
+      prim: /World/Objects/cs_b1
+      attrs:
+        color: red
+    - id: cs_b2
+      name_zh: cs_b2
+      prim: /World/Objects/cs_b2
+      attrs:
+        color: blue
+    - id: cs_b3
+      name_zh: cs_b3
+      prim: /World/Objects/cs_b3
+      attrs:
+        color: green
+    - id: cs_b4
+      name_zh: cs_b4
+      prim: /World/Objects/cs_b4
+      attrs:
+        color: yellow
+    - id: cs_b5
+      name_zh: cs_b5
+      prim: /World/Objects/cs_b5
+      attrs:
+        color: purple
+    - id: cs_b0
+      name_zh: 开局就在碗里
+      prim: /World/Objects/cs_b0
+      attrs:
+        color: red
+    - id: cs_done
+      name_zh: 开局就在碗里
+      prim: /World/Objects/cs_done
+      attrs:
+        color: blue
+    - id: cs_todo
+      name_zh: cs_todo
+      prim: /World/Objects/cs_todo
+      attrs:
+        color: red
+    - id: cs_big
+      name_zh: cs_big
+      prim: /World/Objects/cs_big
+      attrs:
+        color: red
+    - id: cs_small
+      name_zh: cs_small
+      prim: /World/Objects/cs_small
+      attrs:
+        color: teal
+    - id: cs_held
+      name_zh: 开局握在右手里
+      prim: /World/Objects/cs_held
+      attrs:
+        color: red
+  apple:
+    instances:
+    - id: cs_apple_1
+      name_zh: cs_apple_1
+      prim: /World/Objects/cs_apple_1
+    - id: cs_apple_2
+      name_zh: cs_apple_2
+      prim: /World/Objects/cs_apple_2
+    - id: cs_apple_3
+      name_zh: cs_apple_3
+      prim: /World/Objects/cs_apple_3
+    - id: cs_apple
+      name_zh: cs_apple
+      prim: /World/Objects/cs_apple
+  beverage_bottle:
+    instances:
+    - id: cs_can_up
+      name_zh: cs_can_up
+      prim: /World/Objects/cs_can_up
+      attrs:
+        color: red
+    - id: cs_can_down
+      name_zh: cs_can_down
+      prim: /World/Objects/cs_can_down
+      attrs:
+        color: green
+    - id: cs_sprite_1
+      name_zh: cs_sprite_1
+      prim: /World/Objects/cs_sprite_1
+      attrs:
+        color: green
+    - id: cs_sprite_2
+      name_zh: cs_sprite_2
+      prim: /World/Objects/cs_sprite_2
+      attrs:
+        color: green
+    - id: cs_can
+      name_zh: cs_can
+      prim: /World/Objects/cs_can
+      attrs:
+        color: red
+  bowl:
+    instances:
+    - id: cs_bowl
+      name_zh: cs_bowl
+      prim: /World/Objects/cs_bowl
+      parts:
+        cavity:
+          derive: aabb_shrink
+          factor: 0.9
+          extend_up_m: 0.05
+  green_apple:
+    instances:
+    - id: cs_left_apple
+      name_zh: cs_left_apple
+      prim: /World/Objects/cs_left_apple
+      attrs:
+        color: green
+  billiards:
+    instances:
+    - id: cs_green_ball
+      name_zh: cs_green_ball
+      prim: /World/Objects/cs_green_ball
+      attrs:
+        color: green
+    - id: cs_ball
+      name_zh: cs_ball
+      prim: /World/Objects/cs_ball
+      attrs:
+        color: red
+  sponge:
+    instances:
+    - id: cs_sponge
+      name_zh: cs_sponge
+      prim: /World/Objects/cs_sponge
+  cup:
+    instances:
+    - id: cs_cup
+      name_zh: cs_cup
+      prim: /World/Objects/cs_cup
+    - id: cs_cup_a
+      name_zh: cs_cup_a
+      prim: /World/Objects/cs_cup_a
+    - id: cs_cup_b
+      name_zh: cs_cup_b
+      prim: /World/Objects/cs_cup_b
+    - id: cs_cover
+      name_zh: 扣在积木上的杯子
+      prim: /World/Objects/cs_cover
+  pen:
+    instances:
+    - id: cs_pen
+      name_zh: cs_pen
+      prim: /World/Objects/cs_pen
+  rubik_cube:
+    instances:
+    - id: cs_rubik
+      name_zh: cs_rubik
+      prim: /World/Objects/cs_rubik
+  carton:
+    instances:
+    - id: cs_box
+      name_zh: cs_box
+      prim: /World/Objects/cs_box
+    - id: cs_block
+      name_zh: 小纸盒
+      prim: /World/Objects/cs_block
+    - id: cs_block_a
+      name_zh: 小纸盒
+      prim: /World/Objects/cs_block_a
+    - id: cs_box_l
+      name_zh: 旁边的盒子
+      prim: /World/Objects/cs_box_l
+    - id: cs_box_r
+      name_zh: 旁边的盒子
+      prim: /World/Objects/cs_box_r
+  plate:
+    instances:
+    - id: cs_pad
+      name_zh: 绿色目标区（扁盘）
+      prim: /World/Objects/cs_pad
+      parts:
+        cavity:
+          derive: aabb_shrink
+          factor: 0.95
+        zone:
+          derive: aabb_above
+          height_m: 0.2
+        spill:
+          derive: aabb_top_band
+          height_m: 0.01
+    - id: cs_plate
+      name_zh: cs_plate
+      prim: /World/Objects/cs_plate
+      parts:
+        cavity:
+          derive: aabb_shrink
+          factor: 0.95
+    - id: cs_zone_mark
+      name_zh: 禁区标记（红色区域）
+      prim: /World/Objects/cs_zone_mark
+      parts:
+        cavity:
+          derive: aabb_shrink
+          factor: 0.95
+        keepout:
+          derive: aabb_above
+          height_m: 0.3
+  orange:
+    instances:
+    - id: cs_orange
+      name_zh: cs_orange
+      prim: /World/Objects/cs_orange
+  peach:
+    instances:
+    - id: cs_peach
+      name_zh: cs_peach
+      prim: /World/Objects/cs_peach

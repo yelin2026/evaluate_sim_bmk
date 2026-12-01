@@ -1,0 +1,78 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-TOOL-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 用笔把远处积木拨过来
+capabilities:
+- TOOL
+params:
+  tool:
+    type: object_ref
+    category:
+    - pen
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $tool
+- $obj
+init: []
+steps:
+- id: tool
+  expr:
+    holding:
+      obj: $tool
+- id: raked
+  expr:
+    all:
+    - displaced:
+        obj: $obj
+        min_cm: 8
+    - not:
+        holding:
+          obj: $obj
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: lifted
+  - step_done:
+      id: raked
+t_max: 90
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 用笔把桌子远端的红色积木拨到近处，再把它拿起来
+body:
+  embodiments:
+  - wheeled
+order: sequential
+failure_tags:
+  no_tool:
+    desc: 没用工具
+    when:
+      not:
+        step_done:
+          id: tool
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp

@@ -1,0 +1,84 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-LNG-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拿红色的或圆的
+capabilities:
+- LNG
+params:
+  a:
+    type: object_ref
+    category:
+    - building_blocks
+  b:
+    type: object_ref
+    category:
+    - billiards
+  d1:
+    type: object_ref
+    category:
+    - building_blocks
+  d2:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $a
+- $b
+- $d1
+- $d2
+init: []
+steps:
+- id: grasp
+  expr:
+    any:
+    - holding:
+        obj: $a
+    - holding:
+        obj: $b
+- id: lifted
+  expr:
+    any:
+    - all:
+      - holding:
+          obj: $a
+      - lifted:
+          obj: $a
+          min_cm: 5
+    - all:
+      - holding:
+          obj: $b
+      - lifted:
+          obj: $b
+          min_cm: 5
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 40
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 拿起一个红色的或者圆形的东西
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  wrong_object:
+    desc: 抓过目标以外的物体（选错）
+    when:
+      ever:
+        any:
+        - holding:
+            obj: $d1
+        - holding:
+            obj: $d2

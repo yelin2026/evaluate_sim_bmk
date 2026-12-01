@@ -1,0 +1,60 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-REP-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 只放两块
+capabilities:
+- REP
+params:
+  items:
+    type: object_list
+    category:
+    - building_blocks
+    count: 5
+  cavity:
+    type: text
+related:
+- $items
+init: []
+steps:
+- id: two
+  expr:
+    inside_count:
+      group: $items
+      container: $cavity
+      n: 2
+goal:
+  all:
+  - inside_count:
+      group: $items
+      container: $cavity
+      n: 2
+  - answer_eq:
+      key: task_done
+      value: true
+t_max: 120
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 往碗里放两块积木，放好后用 task_done 键报告完成
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  overcount:
+    desc: 放多了
+    when:
+      inside_count_ge:
+        objs: $items
+        container: $cavity
+        n: 3
+  no_claim:
+    desc: 没报告完成
+    when:
+      not:
+        answered:
+          key: task_done
+notes: 靠完成声明（claim_key task_done）结束：宣布时按真值核对，不然放够 2 块就当场判成功，测不出放多

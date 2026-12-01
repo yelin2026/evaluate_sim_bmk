@@ -1,0 +1,58 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-MEM-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 被拿走的水果也要记得
+capabilities:
+- MEM
+params:
+  fruits:
+    type: text
+  gone:
+    type: object_ref
+    category:
+    - orange
+related:
+- $gone
+init: []
+steps:
+- id: answer
+  expr:
+    answer_eq:
+      key: fruits
+      value: $fruits
+goal:
+  step_ok:
+    id: answer
+t_max: 30
+t_hold: 0.5
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 记住桌上的水果；之后用 fruits 键回答一开始桌上有哪些水果（物体 id 列表）
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  facts_missing:
+    desc: 漏报了被拿走的那个
+    when:
+      all:
+      - answered:
+          key: fruits
+      - not:
+          answer_eq:
+            key: fruits
+            value: $fruits
+  no_answer:
+    desc: 没作答
+    when:
+      not:
+        answered:
+          key: fruits
+answers:
+  fruits:
+    type: list
+    desc: 一开始桌上的水果 id

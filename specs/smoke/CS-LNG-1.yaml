@@ -1,0 +1,72 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-LNG-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拿碗右边的东西
+capabilities:
+- LNG
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  d1:
+    type: object_ref
+    category:
+    - green_apple
+  d2:
+    type: object_ref
+    category:
+    - bowl
+related:
+- $obj
+- $d1
+- $d2
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 40
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 拿起碗右边的东西
+- 把碗右侧那个拿起来
+- 拿起放在碗右手边的物体
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  wrong_object:
+    desc: 抓过目标以外的物体（选错）
+    when:
+      ever:
+        any:
+        - holding:
+            obj: $d1
+        - holding:
+            obj: $d2
+notes: 三种说法：顺带验证指令层按说法分组

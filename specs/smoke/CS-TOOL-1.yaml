@@ -1,0 +1,79 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-TOOL-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 用笔把积木推进盘子
+capabilities:
+- TOOL
+params:
+  tool:
+    type: object_ref
+    category:
+    - pen
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  zone:
+    type: text
+related:
+- $tool
+- $obj
+init: []
+steps:
+- id: tool
+  expr:
+    holding:
+      obj: $tool
+- id: in_zone
+  expr:
+    all:
+    - center_in:
+        obj: $obj
+        region: $zone
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: in_zone
+  - step_done:
+      id: tool
+  - not:
+      ever:
+        all:
+        - holding:
+            obj: $obj
+        - not:
+            holding:
+              obj: $tool
+t_max: 70
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 拿起笔，用笔把红色积木推到盘子上，不要用手直接碰积木
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  no_tool:
+    desc: 没用工具（没拿起笔）
+    when:
+      not:
+        step_done:
+          id: tool
+  hand_on_object:
+    desc: 用手直接抓了积木（手里没拿笔时夹着积木）
+    when:
+      ever:
+        all:
+        - holding:
+            obj: $obj
+        - not:
+            holding:
+              obj: $tool
+notes: 工具原为刮刀：刮刀 16 × 25 cm，比夹爪开口宽，抓不起来（第三轮），换成笔

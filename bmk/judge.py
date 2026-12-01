@@ -28,6 +28,16 @@ def _answer_only(expr) -> bool:
     return k in ANSWER_PREDICATES or k == "truth_is"
 
 
+def related_ids(ctx, refs) -> set:
+    """related 里的参数解析成物体 id；参数是物体列表（object_list）时展开成每个成员（2026-11-30 能力冒烟 BMK：
+    原来 ctx.obj 对列表参数直接报错，计数类任务只能不写 related，抓起的物体就被 knock_over 误判）。"""
+    out = set()
+    for r in refs:
+        v = ctx.resolve(r)
+        out.update(ctx.obj(x) for x in v) if isinstance(v, (list, tuple)) else out.add(ctx.obj(r))
+    return out
+
+
 class AtomJudge:
     def __init__(self, spec: Dict[str, Any], bindings: Dict[str, Any], contract: AssetContract):
         self.spec = spec
@@ -40,7 +50,7 @@ class AtomJudge:
         self.t_hold = float(spec["t_hold"])
         self.debounce = float(spec.get("debounce_s", 0.1))
         self.ctx = EvalContext(bindings=bindings, contract=contract)
-        related = {self.ctx.obj(r) for r in spec.get("related", [])}
+        related = related_ids(self.ctx, spec.get("related", []))
         self.monitors = build_monitors(spec["violations"], related)
 
         self.done = False

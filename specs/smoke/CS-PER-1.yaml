@@ -1,0 +1,77 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PER-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 按颜色拿积木
+capabilities:
+- PER
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  d1:
+    type: object_ref
+    category:
+    - building_blocks
+  d2:
+    type: object_ref
+    category:
+    - building_blocks
+  d3:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $obj
+- $d1
+- $d2
+- $d3
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 40
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 拿起红色的积木
+- 把那块红色方块拿起来
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  wrong_object:
+    desc: 抓过目标以外的物体（选错）
+    when:
+      ever:
+        any:
+        - holding:
+            obj: $d1
+        - holding:
+            obj: $d2
+        - holding:
+            obj: $d3

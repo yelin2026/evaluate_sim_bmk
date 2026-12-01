@@ -1,0 +1,29 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-DFM-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把衣服挂上衣架
+capabilities:
+- DFM
+params: {}
+related: []
+init: []
+steps:
+- id: goal
+  expr:
+    hung:
+      obj: cloth
+      hook: hanger
+goal:
+  step_ok:
+    id: goal
+t_max: 60
+t_hold: 1.0
+violations: []
+instructions:
+- 把衣服挂到衣架上
+body:
+  embodiments:
+  - wheeled
+notes: genie_sim 自带 libuipc 布料任务（不在 Isaac 物理回调里），用来检查评测钩子能不能挂上、信号有没有

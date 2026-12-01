@@ -1,0 +1,58 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-BIM-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 两手各举一块
+capabilities:
+- BIM
+params:
+  l:
+    type: object_ref
+    category:
+    - building_blocks
+  r:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $l
+- $r
+init: []
+steps:
+- id: both_up
+  expr:
+    all:
+    - holding:
+        obj: $l
+        hand: left
+    - holding:
+        obj: $r
+        hand: right
+    - lifted:
+        obj: $l
+        min_cm: 5
+    - lifted:
+        obj: $r
+        min_cm: 5
+  hold_s: 2.0
+goal:
+  step_ok:
+    id: both_up
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 左手拿黄色积木、右手拿红色积木，两块同时举起
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  not_simultaneous:
+    desc: 两块没有同时在手里举着
+    when:
+      not:
+        step_done:
+          id: both_up

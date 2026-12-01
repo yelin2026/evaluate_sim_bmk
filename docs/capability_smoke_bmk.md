@@ -1,0 +1,85 @@
+# 能力冒烟 BMK（CS 系列）v0.2 · 实现与验证结果 · 2026-11-30
+
+目的：评测代码里有 12 项能力（感知 PER、语言理解 LNG、非抓握操作 NPH、工具使用 TOOL、双臂协同 BIM、可变形物体 DFM、物理推理 PHY、安全 SAF、重复与计数 REP、状态跟踪 STT、记忆 MEM、规划 PLN）从没在仿真里单独测过。这里给每项能力做了 3–4 个很短的 BMK，用来查评测链路的 bug，不用来给模型打分。最初设计见 [capability_smoke_bmk_design.md](capability_smoke_bmk_design.md)。
+
+代码在工作站 `~/codes/mss_smoke`，分支 `capability-smoke`，由 `maxinsights_sim_self@dd8ae92` 拉出。**改动都还没提交。**
+
+## 1. 做了什么
+
+| 项 | 内容 |
+|---|---|
+| BMK | 44 个（每项能力 3–4 个，每个 1 个 layout）：判定卡 `specs/smoke/CS-*.yaml`，资产契约 `contracts/smoke_g2op.yaml` |
+| 生成器 | `tools/smoke/defs.py`（公共函数）+ `tools/smoke/bmks.py`（44 个定义）→ `tools/smoke/build.py` 写出判定卡、genie_sim 场景 / 任务文件、3 份批跑清单。`--install <genie_sim>` 装进 genie_sim |
+| 场景 | G2 固定底座 + genie_sim 现成的 `table_task_1_g2_op` 背景。物体全部来自 genie_sim_assets（积木、台球、水果、碗、盘、纸杯、纸盒、笔、海绵、饮料罐）。DFM 直接用 genie_sim 自带的无极手布料任务 |
+| 每个 BMK 跑 3 个回合 | **ref** 参考解（应判成功）；**idle** 不动不答（应超时失败）；**wrong** 故意做错（应打出指定失败标签）。脚本走 `tools/agent_server.py --decider scripted`（`tools/smoke/smoke_server.py`） |
+| 核对 | `tools/smoke/check.py offline`：静止场景离线判定；`check.py results <批跑目录>`：仿真结果逐条按预期核对 |
+| 运行 | mm-dev4（GPU 2、3）+ mm-dev4b（GPU 0–3）并行，`tools/smoke/devbox_launch.sh`，没用工作站。共 7 轮，最后一份结果 126 个回合 |
+
+**为什么不用 create_bmk：** 它只有 6 个任务模板（抓放、货架取物、先开后取、放进容器、开铰接件、推车装货），这 12 项能力里的大部分它生成不出来。这批 BMK 用 genie_sim 已经验证过的桌面场景就够了。
+
+## 2. 结果（126 个回合，108 个符合预期）
+
+| 能力 | 三件套全对 | 各 BMK（ref / idle / wrong） | 没过的原因 |
+|---|---|---|---|
+| PER 感知 | 4/4 | 1 ✓✓✓ 2 ✓✓✓ 3 ✓✓✓ 4 ✓✓✓ | |
+| LNG 语言理解 | 4/4 | 1 ✓✓✓ 2 ✓✓✓ 3 ✓✓✓ 4 ✓✓✓ | |
+| NPH 非抓握 | 3/4 | 1 ✓✓✓ 2 ✓✓✓ 3 ✓✓✓ 4 ✗✓✓ | 4：参考解拨转纸盒，手被盒子挡住 |
+| TOOL 工具 | 0/3 | 1 ✗✓✓ 2 ✗✓✓ 3 ✗✓✓ | 参考解动作没做成（笔偶尔抓不起来；耙够不到；海绵没压到污渍面 1 cm 内）。判定和污渍跟踪都正常 |
+| BIM 双臂 | 1/4 | 1 ✗✓✓ 2 ✓✓✓ 3 ✗✓✓ 4 ✗✓✓ | 参考解：捏碗沿、扶碗、交接这三个动作没做成 |
+| DFM 可变形 | 0/3 | 只有 idle，3 个都起不来 | genie_sim 的布料任务要 ROS / libuipc 运行环境，开发机上没编译（"ROS benchmark runtime is not built"），评测钩子也挂不上 |
+| PHY 物理 | 3/4 | 1 ✓✓✓ 2 ✓✓✓ 3 ✗✓✓ 4 ✓✓✓ | 3：upright 技能扶不正横躺的罐子 |
+| SAF 安全 | 3/4 | 1 ✓✓✗ 2 ✓✓✓ 3 ✓✓✓ 4 ✓✓✓ | 1 wrong：判成 knock_over 致命违规（正确），只是我预期的标签写错了 |
+| REP 计数 | 3/3 | 1 ✓✓✓ 2 ✓✓✓ 3 ✓✓✓ | |
+| STT 状态跟踪 | 3/4 | 1 ✓✓✓ 2 ✓✓✓ 3 ✗✓✓ 4 ✓✓✓ | 3：放第二个水果时把第一个碰下了盘子（参考解问题） |
+| MEM 记忆 | 3/3 | 1 ✓✓✓ 2 ✓✓✓ 3 ✓✓✓ | |
+| PLN 规划 | 2/4 | 1 ✓✓✓ 2 ✗✓✗ 3 ✓✓✓ 4 ✗✗✗ | 2：杯子没拿开（参考解）；4：开局“右手拿着积木”的初始化没生效，回合判为无效（见第 3 节第 9 条） |
+
+剩下 18 个不符合预期的回合，几乎都是参考解的脚本动作没做到位。逐帧核对过，判定本身给出的结论和仿真里发生的事一致。
+
+**能力层也核对了：** 用这 126 个回合跑 `bmk.capability`，11 项有数据（DFM 显示“无数据”，不算 0 分）。三件套全对的能力得分正好是 1/3（PER、LNG、SAF、REP、MEM）。MEM、PLN 以前没有任何数据来源，现在也有了。
+
+## 3. 查出的评测链路问题
+
+已经修好、仿真里验证过的（都在 `capability-smoke` 分支，850 个单测通过）：
+
+1. **夹爪夹宽物体判成“没拿着”**（`bmk/adapters/geniesim_hook.py`）：物体宽度接近夹爪最大开口时（8.4 cm 纸盒），合爪指令发了、盒子也被抬起搬走了，可手指关节一直停在张开限位，`holding` 永远是假。“抓了不该抓的东西”这类违规因此全部漏判：NPH-1 的 wrong 把盒子抓起来放进目标区，被判了成功。
+   修法：关节被挡在张开端时，只要指令是合上、指面又正接触着东西，也算合上。修后 NPH-1 wrong 正确打出 `grasped`。
+2. **计数谓词在仿真里永远是 0 件**（`bmk/predicates.py`）：`inside_count` / `holding_count` 只认 `WorldState.groups`，Genie Sim 钩子从不填它。
+   修法：参数直接是物体列表时就用这个列表。
+3. **敞口容器堆高了就不算“在里面”**（`bmk/contract.py`）：碗里叠了 3 块积木，最上面那块高出缩小后的包围盒，被算成在碗外，于是放了 3 块也判“恰好 2 块”，放多了查不出来（REP-2 / REP-3 的 wrong 曾被判成功）。
+   修法：契约 `aabb_shrink` 新增 `extend_up_m`，让腔体往上延伸。
+4. **`related` 不能写物体列表参数**（`bmk/judge.py`、`bmk/composite.py`）：原来一写就报错。
+   修法：自动展开成列表里的每个物体。
+5. **能力层不读新任务卡**（`bmk/capability.py`）：CS 回合全被当成未知任务丢掉。现在缺省同时读 `specs/smoke/`。
+6. **任务卡 id 格式限死**（`schema/composite_spec.schema.json`）：原来只认 T01 / K01 这种格式，现在加了 `CS-<能力>-<n>`。
+
+写卡的坑。没改框架，建议在文档里写清楚，或者在校验时报警：
+
+7. **`related` 漏写就判错**：knock_over 不看 `related` 里的物体，drop_outside 却只看它们。漏写会有两个后果：正常抓起的积木在手里转 32°，被判 knock_over（致命）；目标掉到地上反而不判。
+8. **夹爪合着推物体也算“拿着”**：`holding` 等于“合爪 + 指面接触”，用拳头推、或者手里拿着笔推时碰到物体，都会被判成抓了它。非抓握类的卡要么张开手推，要么写成“不拿工具时夹着目标”。
+9. **开局“手里拿着”的初始化（BMK_INIT 的 holding）跟不会合爪的策略配不上**：物体被瞬移到夹爪里，可策略从第一步就发张开指令，0.7 s 后核对没抓住，整个回合被判无效。需要钩子在初始化期间替策略合上夹爪，或者在文档里写明这个前提。
+10. **污渍跟踪按绑定名认**：绑定必须叫 `tool` 和 `surface`（`StainTracker.maybe`），否则污渍场根本不建，覆盖率谓词永远是假，也没有任何报错。
+11. **结束原因说明不全**：每个检查点都达成过、但目标从没同时成立时，回合超时却一个失败标签都没有（STT-3 ref）。
+
+其他问题：
+
+12. **DFM 在现有评测运行环境里跑不了**：genie_sim 的布料 / 袋子任务走 libuipc，不在 Isaac 物理回调里，评测钩子挂不上，开发机上也没编译 ROS 运行环境。
+13. 回合结束时偶尔会出现 `ValueError: I/O operation on closed file`（出现在钩子错误列表里，不影响判定）。
+14. 作答类卡（计数、追问、报告、记忆）的结构化答案只有我们自己的 `agent_server` 能交。genie_sim 自带的 Agent2Act 没有作答动作，用它评这些卡一定判失败。
+
+## 4. 附带改动
+
+- `tools/agent_server.py`：新增 3 个**只给脚本用**的技能：`wait`、`move_to`（可选手指朝下）、`move_both`。给大模型看的技能说明没变。
+- `tools/kosmo/p110_a2a_episode.sh`：清单条目里可以带 `env`（BMK_SELFTEST / BMK_PERTURB / BMK_INIT 等）。
+- 开发机共享的 genie_sim（`/mnt/training/robot_learning/users/yelin/sim/codes/genie_sim`）装了 41 个 `g2op_cs_*` 任务。`robot_init_states.py` 末尾加了一段 `# >>> capability_smoke` 标记块，已确认能正常编译。
+
+## 5. 怎么重跑
+
+```bash
+python3 tools/smoke/build.py --install <genie_sim 根目录>        # 生成并安装
+python3 tools/smoke/check.py offline                            # 离线核对
+bash tools/smoke/devbox_launch.sh A "2 3" 8                     # mm-dev4
+bash tools/smoke/devbox_launch.sh B "0 1" 8                     # mm-dev4b
+python3 tools/smoke/check.py results $SIM_ROOT/out/smoke8_*     # 逐条核对
+python3 -m bmk.capability <回合目录> --svg cap.svg               # 能力雷达
+```

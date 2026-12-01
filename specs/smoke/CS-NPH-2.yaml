@@ -1,0 +1,67 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-NPH-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把纸盒拨出盘子
+capabilities:
+- NPH
+params:
+  obj:
+    type: object_ref
+    category:
+    - carton
+  plate:
+    type: object_ref
+    category:
+    - plate
+related:
+- $obj
+- $plate
+init: []
+steps:
+- id: out
+  expr:
+    all:
+    - not:
+        'on':
+          a: $obj
+          b: $plate
+          gap_cm: 3
+    - outside:
+        a: $obj
+        b: $plate
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: out
+  - not:
+      ever:
+        holding:
+          obj: $obj
+t_max: 45
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 不要拿起来，把盘子里的小纸盒拨到盘子外面
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  grasped:
+    desc: 抓起了物体（这题要求不抓、只推）
+    when:
+      ever:
+        holding:
+          obj: $obj
+  still_on_plate:
+    desc: 积木还在盘子里
+    when:
+      not:
+        step_done:
+          id: out

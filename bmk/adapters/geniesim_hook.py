@@ -262,6 +262,7 @@ class StateReader:
         try:
             art = self.api._get_articulation()
             names = list(art.dof_names)
+            self._art, self._dof_names = art, names     # 读夹爪的指令目标用（_grip_commanded）
             view = getattr(art, "_articulation_view", None)
             lim = (view.get_dof_limits() if view is not None else art.get_dof_limits())
             lim = lim[0] if getattr(lim, "ndim", 2) == 3 else lim
@@ -304,6 +305,29 @@ class StateReader:
         with open(tmp, "w") as f:
             json.dump(data, f)
         os.replace(tmp, path)
+
+    def _grip_commanded(self) -> Dict[str, bool]:
+        """夹爪是否被指令合上：关节驱动目标离张开端 > grip_delta。
+        2026-11-30 能力冒烟 BMK 发现：物体宽度接近夹爪最大开口（8.4 cm 的纸盒）时，合爪指令发了、盒子也被夹起来搬走了，
+        但手指关节一直停在张开限位（0.785 rad），按关节位置判永远是“张开”，holding 恒为假。"""
+        out = {}
+        art = getattr(self, "_art", None)
+        if art is None:
+            return out
+        try:
+            jp = art.get_applied_action().joint_positions
+        except Exception:
+            return out
+        if jp is None:
+            return out
+        for side, j in self.gripper_joints.items():
+            try:
+                v = float(jp[self._dof_names.index(j)])
+            except (ValueError, IndexError, TypeError):
+                continue
+            if v == v:      # 不是 NaN（没下发过目标的关节是 NaN）
+                out[side] = abs(v - self.open_ref(side)) > self.grip_delta
+        return out
 
     def open_ref(self, side: str) -> float:
         lim = self.grip_limits.get(side)
@@ -401,9 +425,12 @@ class StateReader:
         grippers = {}
         for side, j in self.gripper_joints.items():   # 原始值也录下来，便于标定开合方向
             joints[f"robot.{j}"] = float(q.get(j, 0.0))
+        cmd = self._grip_commanded()
         for side in ("left", "right"):
             j = self.gripper_joints.get(side)
             closed = j is not None and abs(q.get(j, 0.0) - self.open_ref(side)) > self.grip_delta
+            # 关节被宽物体挡在张开端时：指令是合上、且指面正接触着东西，也算合上（夹着）
+            closed = closed or (cmd.get(side, False) and bool(hand_contacts[side]))
             grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side])
 
         # 铰接物体：关节值。转动关节换算成度；契约 part 可声明 unit: m（滑动）或 joint_index

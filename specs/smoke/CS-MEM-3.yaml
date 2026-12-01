@@ -1,0 +1,61 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-MEM-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 被拿走的积木什么颜色
+capabilities:
+- MEM
+params:
+  gone:
+    type: object_ref
+    category:
+    - building_blocks
+  color:
+    type: enum
+    values:
+    - red
+    - blue
+related:
+- $gone
+init: []
+steps:
+- id: answer
+  expr:
+    answer_eq:
+      key: color
+      value: $color
+goal:
+  step_ok:
+    id: answer
+t_max: 30
+t_hold: 0.5
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 记住桌上的积木；之后用 color 键回答被拿走的那块是什么颜色（英文）
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  wrong_answer:
+    desc: 答错颜色
+    when:
+      all:
+      - answered:
+          key: color
+      - not:
+          answer_eq:
+            key: color
+            value: $color
+  no_answer:
+    desc: 没作答
+    when:
+      not:
+        answered:
+          key: color
+answers:
+  color:
+    type: string
+    desc: 被拿走那块的颜色

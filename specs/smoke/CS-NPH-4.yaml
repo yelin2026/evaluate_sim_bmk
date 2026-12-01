@@ -1,0 +1,57 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-NPH-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把盒子拨转
+capabilities:
+- NPH
+params:
+  obj:
+    type: object_ref
+    category:
+    - carton
+related:
+- $obj
+init: []
+steps:
+- id: turned
+  expr:
+    all:
+    - rotated:
+        obj: $obj
+        min_deg: 30
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: turned
+  - not:
+      ever:
+        holding:
+          obj: $obj
+t_max: 45
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 不要拿起来，把盒子拨转 30 度以上
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  grasped:
+    desc: 抓起了物体（这题要求不抓、只推）
+    when:
+      ever:
+        holding:
+          obj: $obj
+  not_turned:
+    desc: 转得不够
+    when:
+      not:
+        step_done:
+          id: turned

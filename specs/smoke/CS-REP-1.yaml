@@ -1,0 +1,57 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-REP-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 三块积木都放进碗
+capabilities:
+- REP
+params:
+  items:
+    type: object_list
+    category:
+    - building_blocks
+    count: 3
+  cavity:
+    type: text
+related:
+- $items
+init: []
+steps:
+- id: in
+  foreach:
+    var: it
+    in: items
+  expr:
+    inside:
+      a: $it
+      b: $cavity
+goal:
+  all:
+  - inside_count:
+      group: $items
+      container: $cavity
+      n: 3
+  - not:
+      holding_count:
+        group: $items
+        n: 1
+t_max: 120
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把桌上的积木都放进碗里
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  incomplete:
+    desc: 没放满 3 块
+    when:
+      not:
+        inside_count:
+          group: $items
+          container: $cavity
+          n: 3

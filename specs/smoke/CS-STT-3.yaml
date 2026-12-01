@@ -1,0 +1,91 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-STT-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 放完报告放了哪些
+capabilities:
+- STT
+params:
+  apple:
+    type: object_ref
+    category:
+    - apple
+  orange:
+    type: object_ref
+    category:
+    - orange
+  plate:
+    type: object_ref
+    category:
+    - plate
+  report:
+    type: text
+related:
+- $apple
+- $orange
+- $plate
+init: []
+steps:
+- id: apple
+  expr:
+    all:
+    - 'on':
+        a: $apple
+        b: $plate
+        gap_cm: 3
+    - released:
+        obj: $apple
+- id: orange
+  expr:
+    all:
+    - 'on':
+        a: $orange
+        b: $plate
+        gap_cm: 3
+    - released:
+        obj: $orange
+- id: report
+  expr:
+    answer_eq:
+      key: placed
+      value: $report
+goal:
+  all:
+  - step_ok:
+      id: apple
+  - step_ok:
+      id: orange
+  - step_ok:
+      id: report
+t_max: 120
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把两个水果都放到盘子上，然后用 placed 键报告放了哪些（物体 id 列表）
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  facts_missing:
+    desc: 报告漏了
+    when:
+      all:
+      - answered:
+          key: placed
+      - not:
+          answer_eq:
+            key: placed
+            value: $report
+  no_answer:
+    desc: 没报告
+    when:
+      not:
+        answered:
+          key: placed
+answers:
+  placed:
+    type: list
+    desc: 放到盘子上的物体 id

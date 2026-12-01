@@ -1,0 +1,78 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-BIM-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 左手交给右手
+capabilities:
+- BIM
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  plate:
+    type: object_ref
+    category:
+    - plate
+related:
+- $obj
+- $plate
+init: []
+steps:
+- id: left_hold
+  expr:
+    holding:
+      obj: $obj
+      hand: left
+- id: handover
+  expr:
+    all:
+    - holding:
+        obj: $obj
+        hand: left
+    - holding:
+        obj: $obj
+        hand: right
+- id: placed
+  expr:
+    all:
+    - 'on':
+        a: $obj
+        b: $plate
+        gap_cm: 2.0
+    - released:
+        obj: $obj
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: placed
+t_max: 90
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 左手拿起积木交给右手，再用右手放到右边的盘子上
+body:
+  embodiments:
+  - wheeled
+order: sequential
+failure_tags:
+  no_handover:
+    desc: 没有双手交接
+    when:
+      not:
+        step_done:
+          id: handover
+  dropped:
+    desc: 交接前后掉了
+    when:
+      all:
+      - step_done:
+          id: left_hold
+      - not:
+          step_done:
+            id: placed
+      - released:
+          obj: $obj

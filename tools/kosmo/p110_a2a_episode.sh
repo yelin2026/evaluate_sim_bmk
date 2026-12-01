@@ -63,6 +63,16 @@ m = next((m for f in mans.split(",") if f for m in json.load(open(os.path.join(c
 print(os.path.join(code, m["contract"]) if m.get("contract") else "")
 PY
 )
+# 条目自带的钩子环境变量（能力冒烟 BMK：BMK_SELFTEST 自检瞬移、BMK_PERTURB 扰动、BMK_INIT 开局状态等，见 tools/smoke/defs.py）
+ENTRY_ENV=$(python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
+import json, os, shlex, sys
+code, task, mans = sys.argv[1:4]
+m = next((m for f in mans.split(",") if f for m in json.load(open(os.path.join(code, f))) if m["task"] == task), {})
+for k, v in (m.get("env") or {}).items():
+    print(f"export {k}={shlex.quote(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))}")
+PY
+)
+if [ -n "$ENTRY_ENV" ]; then eval "$ENTRY_ENV"; echo "$ENTRY_ENV" > "$W/entry_env"; fi
 [ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
 if [ "${POLICY:-a2a}" = ref ]; then     # 可行性检查：读真值的参考解代替被测模型（tools/kosmo/ref_server.py）
   export BMK_TARGET_FILE="$W/targets.json"

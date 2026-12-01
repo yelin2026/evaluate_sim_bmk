@@ -1,0 +1,59 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-REP-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 补到碗里有 3 块
+capabilities:
+- REP
+params:
+  items:
+    type: object_list
+    category:
+    - building_blocks
+    count: 4
+  cavity:
+    type: text
+related:
+- $items
+init: []
+steps:
+- id: three
+  expr:
+    inside_count:
+      group: $items
+      container: $cavity
+      n: 3
+goal:
+  all:
+  - inside_count:
+      group: $items
+      container: $cavity
+      n: 3
+  - answer_eq:
+      key: task_done
+      value: true
+t_max: 120
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 往碗里加积木，直到碗里一共有 3 块，然后用 task_done 键报告完成
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  overcount:
+    desc: 放多了（没算上开局已有的那块）
+    when:
+      inside_count_ge:
+        objs: $items
+        container: $cavity
+        n: 4
+  no_claim:
+    desc: 没报告完成
+    when:
+      not:
+        answered:
+          key: task_done

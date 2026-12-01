@@ -1,0 +1,54 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PHY-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 把倒下的罐子立稳
+capabilities:
+- PHY
+params:
+  obj:
+    type: object_ref
+    category:
+    - beverage_bottle
+related:
+- $obj
+init: []
+steps:
+- id: upright
+  expr:
+    all:
+    - not:
+        tilted:
+          obj: $obj
+          min_deg: 15
+          absolute: true
+    - released:
+        obj: $obj
+    - stable:
+        obj: $obj
+        max_disp_cm: 1.0
+        window_s: 1.0
+  hold_s: 2.0
+goal:
+  step_ok:
+    id: upright
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把倒在桌上的可乐罐扶正，让它自己站稳
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  still_tilted:
+    desc: 最后还是倒着 / 歪着
+    when:
+      tilted:
+        obj: $obj
+        min_deg: 15
+        absolute: true
+notes: PHY 第 3 题原设计“碗套碗”：碗比夹爪开口宽，参考解抓不起来（第三轮），换成扶正罐子

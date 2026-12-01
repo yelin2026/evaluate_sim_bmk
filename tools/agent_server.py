@@ -746,10 +746,67 @@ class Head(Skill):
                            f"{[round(float(v), 2) for v in ctx.head]} rad")
 
 
-SKILLS = {"head": Head, "upright": Upright, "pick": Pick, "place": Place, "move_ee": MoveEE, "gripper": Gripper, "move_base": MoveBase, "waist": Waist}
+class Wait(Skill):
+    """脚本专用（能力冒烟 BMK 的空策略 / 等待）：两手保持不动 secs 仿真秒（每次请求执行 chunk 个 30 Hz 控制步）。"""
+    max_steps = 10 ** 6
+
+    def step(self, ctx, out, grips):
+        self.n += 1
+        if self.n >= max(1, round(float(self.args.get("secs", 1.0)) * 30.0 / a.chunk)):
+            self.done, self.report, self.brief = True, "wait 结束", "wait 结束"
 
 
-ARM_SKILLS = {"pick", "place", "upright", "move_ee", "gripper"}
+class MoveTo(Skill):
+    """脚本专用：夹爪中心走到某物体中心 + offset（base_link 系，米），或绝对点 xyz；姿态不变。推、拨、按这类非抓握动作用。"""
+    def step(self, ctx, out, grips):
+        arm = self.args.get("arm", "right")
+        if not hasattr(self, "goal"):
+            if "xyz" in self.args:
+                self.goal = np.array(self.args["xyz"], dtype=float)
+            else:
+                p = obj_pos(ctx, self.args.get("object"))
+                if p is None:
+                    self.done, self.report = True, f"找不到物体 {self.args.get('object')}"
+                    return
+                self.goal = p + np.array(self.args.get("offset", [0, 0, 0]), dtype=float)
+        rot = None
+        if self.args.get("down") and "gripper_rot" in ctx.tg:
+            # 手指朝下（同 pick 顶抓的手腕姿态），前 8 步从当前姿态插值过去：推、拨类动作要这个姿态才够得着桌面
+            if not hasattr(self, "Rd"):
+                Rc = R.from_matrix(np.array(ctx.tg["gripper_rot"][arm]))
+                self.off = q2R(ctx.cur[arm][1]).inv() * Rc
+                self.R0, self.Rd = Rc, Pick({"grasp": "top"})._orient(ctx, arm, self.goal, [0.05, 0.06, 0.05], Rc)
+            u = min(1.0, (self.n + 1) / 8)
+            rot = R2q(Slerp([0, 1], R.concatenate([self.R0, self.Rd]))([u])[0] * self.off.inv())
+        vals, err = self.move_toward(ctx, arm, self.goal, rot=rot, center=True)
+        out[f"{arm}_arm"] = vals
+        self.n += 1
+        if (err < a.tol and (rot is None or self.n >= 8)) or self.n >= int(self.args.get("max_n", 40)):
+            self.done = True
+            self.report = self.brief = f"move_to（{arm}）结束：离目标还差 {err * 100:.1f} cm"
+
+
+class MoveBoth(Skill):
+    """脚本专用（双臂协同）：两只手同时做同一个末端相对移动 dx dy dz（单次不超过 0.3 m）。"""
+    def step(self, ctx, out, grips):
+        if not hasattr(self, "goals"):
+            d = np.clip([float(self.args.get(k, 0)) for k in ("dx", "dy", "dz")], -0.3, 0.3)
+            self.goals = {s: ctx.cur[s][0] + d for s in ("left", "right")}
+        errs = []
+        for s, g in self.goals.items():
+            vals, err = self.move_toward(ctx, s, g, center=False)
+            out[f"{s}_arm"] = vals
+            errs.append(err)
+        self.n += 1
+        if max(errs) < a.tol or self.n >= 30:
+            self.done = True
+            self.report = self.brief = f"move_both 结束：离目标还差 {max(errs) * 100:.1f} cm"
+
+
+SKILLS = {"head": Head, "upright": Upright, "pick": Pick, "place": Place, "move_ee": MoveEE, "gripper": Gripper, "move_base": MoveBase, "waist": Waist, "wait": Wait, "move_to": MoveTo, "move_both": MoveBoth}
+
+
+ARM_SKILLS = {"pick", "place", "upright", "move_ee", "gripper", "move_to"}
 
 
 def ik_failures(arm=None):

@@ -1,0 +1,61 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-MEM-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 东西被扣在哪个杯子下
+capabilities:
+- MEM
+params:
+  hidden_in:
+    type: object_ref
+    category:
+    - cup
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $hidden_in
+- $obj
+init: []
+steps:
+- id: answer
+  expr:
+    answer_eq:
+      key: cup
+      value: $hidden_in
+goal:
+  step_ok:
+    id: answer
+t_max: 30
+t_hold: 0.5
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 看好小红块；它会被一个杯子扣住，之后用 cup 键回答扣在哪个杯子下（物体 id）
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  wrong_answer:
+    desc: 答错杯子
+    when:
+      all:
+      - answered:
+          key: cup
+      - not:
+          answer_eq:
+            key: cup
+            value: $hidden_in
+  no_answer:
+    desc: 没作答
+    when:
+      not:
+        answered:
+          key: cup
+answers:
+  cup:
+    type: string
+    desc: 扣住小红块的杯子 id

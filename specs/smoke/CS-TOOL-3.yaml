@@ -1,0 +1,62 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-TOOL-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 用海绵擦污渍
+capabilities:
+- TOOL
+params:
+  tool:
+    type: object_ref
+    category:
+    - sponge
+  surface:
+    type: object_ref
+    category:
+    - plate
+related:
+- $tool
+- $surface
+init: []
+steps:
+- id: tool
+  expr:
+    holding:
+      obj: $tool
+- id: clean
+  expr:
+    coverage_le:
+      region: cs_pad.spill
+      max_ratio: 0.1
+  hold_s: 0.5
+goal:
+  all:
+  - step_ok:
+      id: clean
+  - step_done:
+      id: tool
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 用海绵把盘子上的污渍擦掉
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  no_tool:
+    desc: 没拿海绵
+    when:
+      not:
+        step_done:
+          id: tool
+  not_wiped:
+    desc: 没擦干净
+    when:
+      not:
+        step_done:
+          id: clean
+notes: 污渍网格见 bmk/stain.py：绑定名必须叫 tool 和 surface（StainTracker.maybe 按名字认），台面要在契约里标 spill；本卡用扁盘标出污渍区

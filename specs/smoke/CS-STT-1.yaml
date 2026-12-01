@@ -1,0 +1,54 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-STT-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 放进碗后被拿出来：要补放
+capabilities:
+- STT
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  cavity:
+    type: text
+related:
+- $obj
+init: []
+steps:
+- id: in
+  expr:
+    all:
+    - inside:
+        a: $obj
+        b: $cavity
+    - released:
+        obj: $obj
+  hold_s: 3.0
+goal:
+  step_ok:
+    id: in
+t_max: 90
+t_hold: 3.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把红色积木放进碗里（中途可能有人把它拿出来，要放回去）
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  undone_not_noticed:
+    desc: 放进去后被拿出来，没发现、没补放
+    when:
+      all:
+      - ever:
+          inside:
+            a: $obj
+            b: $cavity
+      - not:
+          inside:
+            a: $obj
+            b: $cavity

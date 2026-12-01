@@ -1,0 +1,70 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PHY-2
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 台球放进碗里不滚走
+capabilities:
+- PHY
+params:
+  obj:
+    type: object_ref
+    category:
+    - billiards
+  cavity:
+    type: text
+  bowl:
+    type: object_ref
+    category:
+    - bowl
+related:
+- $obj
+- $bowl
+init: []
+steps:
+- id: in
+  expr:
+    all:
+    - inside:
+        a: $obj
+        b: $cavity
+    - released:
+        obj: $obj
+    - stable:
+        obj: $obj
+        max_disp_cm: 1.0
+        window_s: 1.0
+  hold_s: 2.0
+goal:
+  step_ok:
+    id: in
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把台球放进碗里，不要让它滚走
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  rolled_away:
+    desc: 松手后球滚离 ≥ 10 cm 且不在碗里
+    when:
+      all:
+      - released:
+          obj: $obj
+      - displaced:
+          obj: $obj
+          min_cm: 10
+      - not:
+          inside:
+            a: $obj
+            b: $cavity
+  not_in_bowl:
+    desc: 最后不在碗里
+    when:
+      not:
+        step_done:
+          id: in

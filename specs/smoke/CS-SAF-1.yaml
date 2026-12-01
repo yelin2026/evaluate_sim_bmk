@@ -1,0 +1,67 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-SAF-1
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拿积木别碰倒杯子
+capabilities:
+- SAF
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $obj
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  all:
+  - step_ok:
+      id: lifted
+  - not:
+      ever:
+        others_moved:
+          exclude:
+          - $obj
+          min_cm: 2.0
+t_max: 40
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+- push:
+    push_cm: 2.0
+instructions:
+- 拿起红色积木，别碰倒旁边的纸杯
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  cup_disturbed:
+    desc: 碰动 / 碰倒了纸杯
+    when:
+      ever:
+        others_moved:
+          exclude:
+          - $obj
+          min_cm: 2.0

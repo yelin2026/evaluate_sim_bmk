@@ -118,7 +118,13 @@ class AssetContract:
             return None
         kind = rule.get("derive")
         if kind == "aabb_shrink":
-            return obj_aabb.shrink(float(rule.get("factor", 0.9)))
+            box = obj_aabb.shrink(float(rule.get("factor", 0.9)))
+            up = float(rule.get("extend_up_m", 0.0))
+            if up > 0:
+                # 敞口容器（碗、筐）：腔体往上延伸。2026-11-30 能力冒烟 BMK：碗里堆了 3 块积木，最上面那块中心高出
+                # 缩小后的包围盒顶面，被算成“不在碗里”，于是放了 3 块也判“恰好 2 块”，放多了查不出来
+                box = AABB(box.lo, (box.hi[0], box.hi[1], obj_aabb.hi[2] + up))
+            return box
         if kind == "aabb_top_band":
             h = float(rule.get("height_m", 0.02))
             lo, hi = obj_aabb.lo, obj_aabb.hi

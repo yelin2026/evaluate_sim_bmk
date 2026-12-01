@@ -1,0 +1,51 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-STT-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 确认真的放好了
+capabilities:
+- STT
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  cavity:
+    type: text
+related:
+- $obj
+init: []
+steps:
+- id: in
+  expr:
+    all:
+    - inside:
+        a: $obj
+        b: $cavity
+    - released:
+        obj: $obj
+goal:
+  all:
+  - step_ok:
+      id: in
+  - answer_eq:
+      key: task_done
+      value: true
+t_max: 60
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把红色积木放进碗里，确认放好后用 task_done 键报告完成
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  no_claim:
+    desc: 没报告完成
+    when:
+      not:
+        answered:
+          key: task_done

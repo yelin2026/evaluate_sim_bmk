@@ -1,0 +1,74 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PLN-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 按大小从大到小叠
+capabilities:
+- PLN
+params:
+  big:
+    type: object_ref
+    category:
+    - building_blocks
+  mid:
+    type: object_ref
+    category:
+    - building_blocks
+  small:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $big
+- $mid
+- $small
+init: []
+steps:
+- id: mid_on_big
+  expr:
+    all:
+    - 'on':
+        a: $mid
+        b: $big
+        gap_cm: 2.0
+    - released:
+        obj: $mid
+- id: small_on_mid
+  expr:
+    all:
+    - 'on':
+        a: $mid
+        b: $big
+        gap_cm: 2.0
+    - released:
+        obj: $mid
+    - 'on':
+        a: $small
+        b: $mid
+        gap_cm: 2.0
+    - released:
+        obj: $small
+  hold_s: 2.0
+goal:
+  step_ok:
+    id: small_on_mid
+t_max: 100
+t_hold: 1.0
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把三块积木从大到小叠起来，最大的在最下面
+body:
+  embodiments:
+  - wheeled
+order: sequential
+failure_tags:
+  wrong_order:
+    desc: 先把小的放上了大的
+    when:
+      ever:
+        'on':
+          a: $small
+          b: $big

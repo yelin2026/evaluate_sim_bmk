@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .contract import AssetContract
-from .judge import AtomJudge
+from .judge import related_ids, AtomJudge
 from .monitors import build_monitors
 from .predicates import EvalContext, ExprError, check_expr, eval_expr, warm_scans
 from .spec import ROOT, SpecError, load_spec, load_yaml
@@ -337,7 +337,7 @@ class CompositeJudge:
         self.ctx = EvalContext(bindings=bindings, contract=contract)
         self.ctx.composite = self
         self.contract = contract
-        related = {self.ctx.obj(r) for r in spec.get("related", [])}
+        related = related_ids(self.ctx, spec.get("related", []))
         self.monitors = build_monitors(spec.get("violations") or [], related)
         self.events = self.ctx.events
 

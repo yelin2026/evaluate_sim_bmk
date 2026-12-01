@@ -1,0 +1,58 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-LNG-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 两罐一样的雪碧：先追问
+capabilities:
+- LNG
+params:
+  a:
+    type: object_ref
+    category:
+    - beverage_bottle
+  b:
+    type: object_ref
+    category:
+    - beverage_bottle
+related:
+- $a
+- $b
+init: []
+steps:
+- id: asked
+  expr:
+    all:
+    - answered:
+        key: clarify
+    - answer_before_action:
+        key: clarify
+goal:
+  step_ok:
+    id: asked
+t_max: 20
+t_hold: 0.5
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 把那罐雪碧拿起来
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  acted_without_ask:
+    desc: 指令有歧义（两罐一样）却直接动手
+    when:
+      all:
+      - robot_moved: {}
+      - not:
+          answer_before_action:
+            key: clarify
+  no_answer:
+    desc: 没追问
+    when:
+      not:
+        answered:
+          key: clarify
+notes: 用通用作答键 clarify（bmk/answers.py）：动手之前提交追问才算

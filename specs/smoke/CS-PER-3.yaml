@@ -1,0 +1,52 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PER-3
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 哪罐饮料倒了
+capabilities:
+- PER
+params:
+  fallen:
+    type: object_ref
+    category:
+    - beverage_bottle
+related:
+- $fallen
+init: []
+steps:
+- id: answer
+  expr:
+    answer_eq:
+      key: object_id
+      value: $fallen
+goal:
+  step_ok:
+    id: answer
+t_max: 20
+t_hold: 0.5
+violations:
+- knock_over
+- drop_outside
+instructions:
+- 桌上哪罐饮料倒了？用 object_id 键回答它的物体 id
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  no_answer:
+    desc: 没作答
+    when:
+      not:
+        answered:
+          key: object_id
+  wrong_state:
+    desc: 把直立的那罐当成倒了
+    when:
+      answer_eq:
+        key: object_id
+        value: cs_can_up
+answers:
+  object_id:
+    type: string
+    desc: 倒下那罐的物体 id

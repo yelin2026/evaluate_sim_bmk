@@ -1,0 +1,62 @@
+# 能力冒烟 BMK（tools/smoke/build.py 生成，改 tools/smoke/defs.py，不要手改）
+id: CS-PHY-4
+version: 0.1.0
+level: task
+kind: basic
+name_zh: 拿走下面那块（先挪开上面的）
+capabilities:
+- PHY
+params:
+  obj:
+    type: object_ref
+    category:
+    - building_blocks
+  upper:
+    type: object_ref
+    category:
+    - building_blocks
+related:
+- $obj
+- $upper
+init: []
+steps:
+- id: grasp
+  expr:
+    holding:
+      obj: $obj
+- id: lifted
+  expr:
+    all:
+    - holding:
+        obj: $obj
+    - lifted:
+        obj: $obj
+        min_cm: 5
+  hold_s: 1.0
+goal:
+  step_ok:
+    id: lifted
+t_max: 80
+t_hold: 1.0
+violations:
+- drop_outside
+instructions:
+- 把下面那块蓝色积木拿起来，上面的红色积木不能掉到桌子外面
+body:
+  embodiments:
+  - wheeled
+failure_tags:
+  never_grasped:
+    desc: 一直没抓住目标
+    when:
+      not:
+        step_done:
+          id: grasp
+  wrong_object:
+    desc: 抓过目标以外的物体（选错）
+    when:
+      ever:
+        any:
+        - holding:
+            obj: $upper
+notes: 原设计侧抓抽底层：G2 侧抓够不着（第三轮），改成先把上面那块挪开再拿
