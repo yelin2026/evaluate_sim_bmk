@@ -39,7 +39,7 @@ JSON
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
- "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用

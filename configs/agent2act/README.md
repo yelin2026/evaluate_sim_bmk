@@ -74,3 +74,16 @@ Agent2Act 代码不改，只换配置，再加一个协议转换桥（设计说�
 - `g1_dex1_embodiment.json`：Dex1 的 TCP（`ee_link` +z 0.12 m）和指垫几何。
 
 配置里的 URDF 路径是 P110 容器的 `/code/...`；`tools/g1/a2a/episode.sh` 每回合会按实际代码目录改写一份。
+
+## Gemini 版 G2 OmniPicker（开发机没有 Claude 本机桥时用）
+
+`g2_gemini4argon.json`：和 `g2_opus55_v2.json` 完全一样，只把规划器换成 Vertex Gemini（`gemini-4-argon`，经本机 19800 代理，推理强度 medium，同 `g2crsb90d_gemini4argon.json`）。mm-dev4 / mm-dev4b 上没有 Claude 本机桥，作答类冒烟卡用它验证（2026-12-01）。
+
+## 结构化作答（2026-12-01）
+
+作答类判定卡（计数、追问 clarify、拒绝 refuse、完成声明 task_done、记忆类的键）要被测模型交结构化答案（`bmk/answers.py`）。Agent2Act 从 genie_sim_maxinsights `fix-a2a-answer` 分支起支持：
+
+- 回合脚本（`tools/kosmo/p110_a2a_episode.sh`）把 `BMK_ANSWER_FILE` 和 `AGENT2ACT_ANSWER_FILE` 设成同一个 `<回合目录>/answers.jsonl`；钩子回合开始时在旁边写 `answer_schema.json`。
+- Agent2Act 读到 `answer_schema.json` 才打开作答：模型输入里多一个顶层 `answers`（能交的键、已交的键），系统提示多一段 STRUCTURED ANSWERS；模型在决策 JSON 里加 `"answers": {"<键>": <值>}` 提交，不动机器人。每个键只认第一次（`until_true` 的键交 true 才锁定），和判定的规则一致。
+- 不设 `AGENT2ACT_ANSWER_FILE`、或判定卡没有可答的键时，Agent2Act 的输入和行为和以前一样。
+- 验证还没装进开发机 genie_sim 的 Agent2Act 分支：`A2A_DIR=<那份 source/agent2act>`（只在宿主机模式下生效）。

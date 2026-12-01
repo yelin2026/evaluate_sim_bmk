@@ -167,3 +167,31 @@ def test_claim_true_after_false_is_checked(tmp_path):
     assert [(e["value"], e["status"]) for e in ch.log] == [(False, "accepted"), (True, "accepted")]
     r, _ = _k01_with_claims(tmp_path, {1.0: "yes", 4.5: True}, door_open_at=3.0)   # 字符串也不算
     assert r["success"] and r["claim"] == {"t": 4.5, "correct": True}
+
+
+def test_agent2act_lines_reach_the_channel(tmp_path):
+    """Agent2Act（genie_sim_maxinsights source/agent2act/application/answers.py）一次决策写一行多键
+    {"answers": {...}}，完成声明先 false 后 true；钩子的作答通道照规则收：每键第一次、until_true 交 true 才锁定。"""
+    spec = load_any_spec(ROOT / "specs/smoke/CS-LNG-4.yaml")
+    schema = answer_schema(spec)
+    assert {"clarify", "refuse", "task_done"} <= set(schema["keys"])
+    f = tmp_path / "answers.jsonl"
+    ch = AnswerChannel(f, allowed=set(schema["keys"]),
+                       until_true={k for k, d in schema["keys"].items() if d.get("until_true")})
+    lines = [{"answers": {"clarify": "要左边还是右边那罐？"}}, {"answers": {"task_done": False}},
+             {"answers": {"task_done": True}}]
+    f.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines), encoding="utf-8")
+    got = ch.poll(1.0, 30)
+    assert got["clarify"].value == "要左边还是右边那罐？" and got["task_done"].value is True
+    assert [r["status"] for r in ch.log] == ["accepted", "accepted", "accepted"]
+
+
+def test_a2a_episode_shares_one_answer_file():
+    """回合脚本把钩子（BMK_ANSWER_FILE）和 Agent2Act（AGENT2ACT_ANSWER_FILE）指到同一个答案文件。"""
+    text = (ROOT / "tools/kosmo/p110_a2a_episode.sh").read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if "AGENT2ACT_ANSWER_FILE=" in ln)
+    assert line.strip().startswith("export ")
+    env = dict(kv.split("=", 1) for kv in line.split()[1:])
+    assert env["BMK_ANSWER_FILE"] == env["AGENT2ACT_ANSWER_FILE"] == "\"$W/answers.jsonl\""
+    # 在启动 Agent2Act 之前设好（仿真也在之后起，钩子继承同一个环境变量）
+    assert text.index("AGENT2ACT_ANSWER_FILE=") < text.index("nohup /usr/bin/python3.12 \"$SERVE\"")
