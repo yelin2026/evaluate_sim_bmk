@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# 三轨测评的一键启动（docs/three_track_eval.md）。在跑仿真的机器上（mm-dev4 / mm-dev4b，BMK_SITE 配好）运行：
+#   bash tools/tracks/run_track.sh A <模型> [重复次数=3] [任务正则] [截止小时=4]   A 技能轨（主榜）：3 任务 × 5 布局 × 3 次
+#   bash tools/tracks/run_track.sh B <模型> [重复次数=2] [任务正则] [截止小时=8]   B 原子控制轨：原子任务 × 2 布局 × 2 次，开局在操作位
+#   bash tools/tracks/run_track.sh C <模型> [题库=out/tracks/qa_bank_v1]           C 离线推理题（不跑仿真，见 bmk/offline_qa/）
+#   bash tools/tracks/run_track.sh ref [K01|K02]                                     A 轨技能参考解（参数给真值，验证技能本身）
+# <模型>：gemini（Gemini 4 Argon，经本机 19800 Vertex 代理）| opus（Opus 5.5，经本机桥）| 直接写 configs/agent2act/ 下的配置名
+# 环境变量：SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
+# 每次重复是单独一个 run（run id 前缀 track<轨>_<模型>_r<k>），按 GPU 槽排队；汇总：
+#   python3 tools/tracks/track_summary.py $SIM_ROOT/out/<run id>... --md summary.md [--atomic configs/tracks/btrack_g2m.json]
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+TRACK=${1:?A / B / C / ref}; MODEL=${2:-gemini}
+model_cfg() {   # <模型> <A|B>
+  local m=$1 t=$2 base
+  case $m in
+    gemini) base=g2crsb90d_gemini4argon ;;
+    opus) base=g2crsb90d_opus55 ;;
+    *.json) echo "$m"; return ;;
+    *) echo "未知模型 $m" >&2; exit 2 ;;
+  esac
+  if [ "$t" = A ]; then echo "${base}_skill.json"; else echo "${base}.json"; fi
+}
+G2M_A=configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json
+export PIN_GPU=${PIN_GPU:-1} GPUS=${GPUS:-"0 1 2 3"} MAX_PARALLEL=${MAX_PARALLEL:-5}
+case $TRACK in
+  A)
+    REPS=${3:-3}; FILTER=${4:-'(open_microwave|move_orange)_l[0-4]$'}; H=${5:-4}
+    CFG=$(model_cfg "$MODEL" A)
+    for k in $(seq 1 "$REPS"); do
+      TRACK=A POLICY=a2a A2A_CONFIG=$CFG MANIFEST=$G2M_A RUN_PREFIX=trackA_${MODEL%.json}_r$k${SKILL_GT:+_gt} \
+        bash tools/bmk.sh run "$(date -d "+$H hours" '+%Y-%m-%d %H:%M')" "$FILTER"
+      sleep 20
+    done ;;
+  B)
+    REPS=${3:-2}; FILTER=${4:-.}; H=${5:-8}
+    CFG=$(model_cfg "$MODEL" B)
+    python3 tools/tracks/make_btrack.py >/dev/null
+    for k in $(seq 1 "$REPS"); do
+      TRACK=B SWEEP_START_ALPHA=0 POLICY=a2a A2A_CONFIG=$CFG MANIFEST=configs/tracks/btrack_g2m.json \
+        RUN_PREFIX=trackB_${MODEL%.json}_r$k bash tools/bmk.sh run "$(date -d "+$H hours" '+%Y-%m-%d %H:%M')" "$FILTER"
+      sleep 20
+    done ;;
+  C)
+    BANK=${3:-out/tracks/qa_bank_v1}
+    python3 -m bmk.offline_qa.run --bank "$BANK" --model "$MODEL" --out "out/tracks/qa_runs" ;;
+  ref)
+    case ${2:-K01} in
+      K01) TRACK=A POLICY=a2a A2A_CONFIG=g2crsb90d_skill_ref_k01.json MANIFEST=configs/kosmo_g2m/open_microwave.json \
+             RUN_PREFIX=skillref_k01 bash tools/bmk.sh run "$(date -d '+3 hours' '+%Y-%m-%d %H:%M')" 'open_microwave_l[0-4]$' ;;
+      K02) TRACK=A POLICY=a2a A2A_CONFIG=g2crsb90d_skill_ref_k02.json MANIFEST=configs/kosmo_g2m/move_orange.json \
+             RUN_PREFIX=skillref_k02 bash tools/bmk.sh run "$(date -d '+3 hours' '+%Y-%m-%d %H:%M')" 'move_orange_l[0-4]$' ;;
+    esac ;;
+  *) echo "轨：A / B / C / ref"; exit 2 ;;
+esac

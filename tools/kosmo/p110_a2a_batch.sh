@@ -39,25 +39,28 @@ JSON
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
- "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
 # A2A 配置里规划器 endpoint 的端口：18996 = Claude Read 桥（缺省），18995 = Claude 内联桥，19800 = Vertex Gemini 代理（工作站，经隧道）
+# 脚本规划器（planner.type=scripted，如 A 轨技能参考解 configs/agent2act/*_skill_ref_*.json）也不调模型：不起桥、不查代理
+PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+NOLLM=0; { [ "${POLICY:-a2a}" = ref ] || [ "$PTYPE" = scripted ]; } && NOLLM=1
 EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
-if [ "${POLICY:-a2a}" != ref ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
+if [ "$NOLLM" != 1 ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
   (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
-elif [ "${POLICY:-a2a}" != ref ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
+elif [ "$NOLLM" != 1 ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
   mkdir -p "$OUTB/bridge"
   nohup "$HOST_PY" "$CODE_HOST/tools/claude_messages_bridge.py" --port 18996 --work "$OUTB/bridge" \
     --log "$OUTB/bridge_calls.jsonl" > "$OUTB/bridge.log" 2>&1 &
   echo $! > "$OUTB/bridge.pid"
   sleep 2
 fi
-[ "${POLICY:-a2a}" = ref ] || [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
+[ "$NOLLM" = 1 ] || [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ] || (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null || { echo "[batch] 本机桥没起来"; tail "$OUTB/bridge.log"; exit 3; }
 # 内联版本机桥（图片直接放进消息，一轮完成，省额度）：A2A 配置的规划器 endpoint 指到 18995 时用。整机共用一个，
 # 日志放 out/a2a_bridge_inline/bridge_calls.jsonl（看门狗、a2a_report_data 按 out/*/bridge_calls.jsonl 扫）
-if [ "${POLICY:-a2a}" != ref ] && grep -q '127.0.0.1:18995' "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
+if [ "$NOLLM" != 1 ] && grep -q '127.0.0.1:18995' "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
   BI=$SIM/out/a2a_bridge_inline
   if ! (exec 3<>/dev/tcp/127.0.0.1/18995) 2>/dev/null; then
     mkdir -p "$BI/bridge"
@@ -160,7 +163,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             "import json,sys;[print(e) for e in json.load(open(sys.argv[1]))['config']['Env']]" "$ROOTFS_CONFIG")
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
-            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
+            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env TRACK="${TRACK:-}" --env SKILL_GT="${SKILL_GT:-}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
             --mount "type=bind,src=$ASSETS_DIR,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$GENIE_SIM_DIR,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \

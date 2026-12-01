@@ -99,6 +99,26 @@ else
     export ORACLE_TASK="$TASK" ORACLE_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" ORACLE_LOG="$W/oracle_hints.jsonl"
     echo ",$ORACLE," | grep -q ",O1," && export BMK_TARGET_FILE="$W/targets.json"
   fi
+  # 三轨测评（docs/three_track_eval.md）。TRACK=A 技能轨（主榜）：Agent2Act + 技能（tools/skills/a2a_skill_serve.py，
+  # 技能库 skills/library.py；导航 navigate_to 同 tools/nav/a2a_nav_serve.py）。模型只能调技能，不能直接给末端位姿。
+  # SKILL_GT=<技能.参数,…> 是 A 轨的诊断层 D2（skills/oracle.py）。TRACK=B（原子控制轨）就是现有 motion 模式，开局在操作位
+  # （SWEEP_START_ALPHA=0，由 tools/tracks/run_track.sh B 设），这里不用分支
+  if [ "${TRACK:-}" = A ]; then
+    [ "$SERVE" = scripts/serve_llm.py ] || { echo "TRACK=A 不能和 ORACLE=$ORACLE 同时用（A 轨的真值替换用 SKILL_GT）" > "$W/preflight_failed"; exit 6; }
+    SERVE="$CODE/tools/skills/a2a_skill_serve.py"
+    export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
+      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}"
+    export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/kosmo_teahouse} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/kosmo_teahouse.json} \
+      NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
+    # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
+    if [ "${NAV_FAST:-1}" = 1 ]; then export NAV_FAST_FILE="$W/nav_active" BMK_NAV_FAST_FILE="$W/nav_active"; rm -f "$W/nav_active"; fi
+    if [ "${POLICY_DONE:-1}" = 1 ]; then
+      export POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_GRACE_S=${POLICY_DONE_GRACE:-5}
+      rm -f "$W/policy_done"
+    fi
+    case "$A2A_CFG" in *_skill_ref_*) export SKILL_ALLOW_GT_ARGS=1 ;; esac    # 参考解脚本：参数 {"gt": true} 取真值
+    echo "A ${SKILL_GT:-}" > "$W/track"
+  fi
   # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
   # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）
   PP=src; [ -n "${RUNS_DIR:-}" ] && PP="src${PYTHONPATH:+:$PYTHONPATH}"
