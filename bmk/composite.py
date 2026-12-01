@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional
 
 from .contract import AssetContract
 from .judge import related_ids, AtomJudge
+from .related import check_related, spec_related
 from .monitors import build_monitors
 from .predicates import EvalContext, ExprError, check_expr, eval_expr, warm_scans
 from .spec import ROOT, SpecError, load_spec, load_yaml
@@ -150,6 +151,7 @@ def validate_composite(spec: dict) -> None:
         name = v if isinstance(v, str) else next(iter(v))
         if name not in MONITORS:
             raise SpecError(f"{sid}: 违规监控 {name} 还没有实现")
+    check_related(spec)
     refs = set(ids)
     for st in spec["steps"]:
         if "sub" in st:
@@ -337,7 +339,7 @@ class CompositeJudge:
         self.ctx = EvalContext(bindings=bindings, contract=contract)
         self.ctx.composite = self
         self.contract = contract
-        related = related_ids(self.ctx, spec.get("related", []))
+        related = related_ids(self.ctx, spec_related(spec, bindings))   # 没写 related 键 → 全部物体参数（bmk/related.py）
         self.monitors = build_monitors(spec.get("violations") or [], related)
         self.events = self.ctx.events
 

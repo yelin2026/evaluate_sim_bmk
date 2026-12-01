@@ -66,6 +66,8 @@ def validate_spec(spec: Dict[str, Any]) -> None:
         name = v if isinstance(v, str) else next(iter(v))
         if name not in MONITORS:
             raise SpecError(f"{spec['id']}: 违规监控 {name} 还没有实现")
+    from .related import check_related
+    check_related(spec)
 
 
 # 本仓库在 geniesim4 容器里的位置（见 tools/_env.sh）；/maxinsight_sim 是迁移前旧仓库的挂载点，旧记录里的路径仍按它解析
