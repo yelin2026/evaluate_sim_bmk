@@ -65,7 +65,19 @@
 
 12. **DFM 在现有评测运行环境里跑不了**：genie_sim 的布料 / 袋子任务走 libuipc，不在 Isaac 物理回调里，评测钩子挂不上，开发机上也没编译 ROS 运行环境。
 13. 回合结束时偶尔会出现 `ValueError: I/O operation on closed file`（出现在钩子错误列表里，不影响判定）。
-14. 作答类卡（计数、追问、报告、记忆）的结构化答案只有我们自己的 `agent_server` 能交。genie_sim 自带的 Agent2Act 没有作答动作，用它评这些卡一定判失败。
+14. **（已修，2026-12-01，分支 `fix-a2a-answer`）** 作答类卡（计数、追问、报告、记忆）的结构化答案只有我们自己的 `agent_server` 能交。genie_sim 自带的 Agent2Act 没有作答动作，用它评这些卡一定判失败。
+    修法：Agent2Act（genie_sim_maxinsights `fix-a2a-answer` 分支 9f9cf80，本仓库子模块指针已跟着改）的决策 JSON 可以带 `"answers": {"<键>": <值>}`。
+    回合脚本把钩子（`BMK_ANSWER_FILE`）和 Agent2Act（`AGENT2ACT_ANSWER_FILE`）指到同一个 `<回合目录>/answers.jsonl`。Agent2Act 读钩子写的 `answer_schema.json`，把能交的键、已交的键放进模型输入，系统提示里加一段作答规则（何时交 clarify / refuse / task_done、每键只认第一次）。决策一通过格式检查就写答案，后面的动作被拒也不丢。没有答案文件或可答的键时，Agent2Act 的输入和行为不变。
+    单测：Agent2Act 新增 17 个（全套 910 过；main 893 过）；本仓库 `tests/test_answers.py` 加 2 个（全套 852 过）。
+    仿真验证（mm-dev4b GPU 2，run `smoke25a2a_X_20261201_033929_29`，Agent2Act 用 `g2_gemini4argon.json`，即 Gemini 4 argon；开发机没有 Claude 本机桥）：
+
+    | 卡 | 模型交的答案 | 判定读到 | 结果 |
+    |---|---|---|---|
+    | CS-LNG-4 两罐雪碧先追问 | 第一次决策就交 `clarify`：“桌上有两罐雪碧，请问要拿左边那罐还是右边那罐？” | t=0.0 accepted | 成功（0.65 s） |
+    | CS-MEM-3 被拿走积木的颜色 | `color: "red"`，同时交 `task_done: true` | t=4.55 accepted | 成功 |
+    | CS-REP-1 三块积木放进碗 | 放完后交 `task_done: true`，状态 complete | t=56.35 accepted，完成声明核对为真 | 成功（37 次决策） |
+
+    注意：开发机共享的 genie_sim（`…/sim/codes/genie_sim`）还是旧版 Agent2Act。这次验证用 `A2A_DIR` 指向分支副本 `…/sim/codes/a2a_fix_answer`。合进 main 后要把 Agent2Act 装进开发机的 genie_sim，否则 `bmk.sh doctor` 会报子模块版本不符，正式批跑也用不到作答。
 
 ## 4. 附带改动
 
