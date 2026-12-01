@@ -639,8 +639,19 @@ class BmkJudgeHook(HookBase):
         from ..derived import DerivedRelations
         self.derived = DerivedRelations(self.contract) if os.environ.get("BMK_DERIVED", "1") != "0" else None
         from ..stain import StainTracker
-        self.stain = StainTracker.maybe(self.contract, bind)     # 规格卡绑定了 tool + 标了 spill 的台面（DEX.WIPE）
         self.stain_visual, self.stain_counts = None, {}
+        try:   # 工具 / 台面从判定卡里覆盖率谓词推出来（不认绑定名）；推不出来要报出来，不能让覆盖率静默恒为假
+            if self.spec:
+                self.stain, warns = StainTracker.from_spec(self.spec, bind, self.contract)
+            else:
+                self.stain, warns = StainTracker.maybe(self.contract, bind), []
+            for w in warns:
+                self.errors.append(f"stain warn: {w}")
+                _log(f"!! 污渍：{w}")
+        except Exception as e:
+            self.stain = None
+            self.errors.append(f"stain init {type(e).__name__}: {e}")
+            _log(f"!! 污渍场没建立，覆盖率谓词会恒为假：{e}")
         if self.stain:
             _log(f"污渍：{self.stain.surface}.spill，工具 {self.stain.tool}，形状 {self.stain.shape}，{self.stain.kind}")
         if self.spec:
