@@ -71,6 +71,8 @@
     "violations": {"type": "array"},
     "failure_tags": {
       "type": "object",
+      "$comment": "名字不带冒号：带冒号的是框架标签（first_fail:/lost:/undone:/goal_unmet:/regressed:，见 docs/eval_framework.md）",
+      "propertyNames": {"pattern": "^[^:]+$"},
       "additionalProperties": {
         "type": "object", "required": ["desc", "when"], "additionalProperties": false,
         "properties": {"desc": {"type": "string"}, "when": {"$ref": "#/$defs/expr"}}

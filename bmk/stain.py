@@ -9,6 +9,10 @@
 - 残留比例：区域内浓度 > 0.1 的格子占比。spill 用 spill 区域；surround 用 surround 里去掉 spill 的那一圈。
 写进 WorldState.coverage["<台面>.spill"] / ["<台面>.surround"]。
 
+建不建污渍场、工具和台面是谁：看判定卡本身（infer_stain）——覆盖率谓词（coverage_le / residue）的 region 指向
+"<实例>.spill|surround" 就建，台面取这个实例，工具取卡里 holding / force_limit 的对象；绑定叫什么名字都行。
+卡用了污渍区域却推不出台面 / 工具时抛 StainBindingError（钩子记进 errors 并大声打日志），不再静默不建。
+
 画面：适配层按 levels() 给台面铺可见贴片（Genie Sim 见 adapters/geniesim_stain_visual.py），浓度分深 / 中 / 浅三档，
 残留 ≤ DIRTY 的格子不显示，所以被测模型在相机里看到的“脏”与判定口径一致。
 """
@@ -135,20 +139,156 @@ class StainField:
         return sum(1 for i, j in cells if self.g[i][j] > DIRTY) / len(cells)
 
 
-class StainTracker:
-    """钩子用：按规格卡绑定的 tool / surface 建污渍场，每帧更新 coverage。"""
+# ======================= 从判定卡推出工具和台面 =======================
+COVERAGE_PREDS = ("coverage_le", "residue")      # 读 WorldState.coverage 的谓词（参数 region）
+STAIN_PARTS = ("spill", "surround")              # 污渍场写的区域
+TOOL_PREDS = ("holding", "force_limit")          # 参数 obj 是擦拭工具的候选（拿着它 / 限它的力）
+WIPE_CATEGORIES = {"cloth", "tissue", "sponge", "towel", "rag", "wipe", "mop", "brush"}
 
-    def __init__(self, contract: AssetContract, bindings: dict):
+
+class StainBindingError(ValueError):
+    """判定卡用了污渍覆盖率，但推不出（或推出多个）台面 / 工具：加载阶段报错，不让覆盖率谓词静默恒为假。"""
+
+
+def _ref(v, b: dict):
+    """"$x" / "$x.part" 按绑定 b 换成具体值；字面值原样返回；未绑定的参数返回 None。"""
+    if isinstance(v, list):
+        return [_ref(x, b) for x in v]
+    if not (isinstance(v, str) and v.startswith("$")):
+        return v
+    head, _, part = v[1:].partition(".")
+    base = b.get(head)
+    if isinstance(base, dict):               # $difficulty.stain
+        return base.get(part) if part else base
+    if base is None or isinstance(base, list):
+        return None if part else base
+    return f"{base}.{part}" if part else base
+
+
+def _walk(node, b: dict, out: dict) -> None:
+    """在表达式 / init / violations 里找覆盖率区域和工具候选（按绑定 b 解析成实例 id）。"""
+    if isinstance(node, list):
+        for x in node:
+            _walk(x, b, out)
+        return
+    if not isinstance(node, dict):
+        return
+    for k, v in node.items():
+        if isinstance(v, dict):
+            if k in COVERAGE_PREDS and "region" in v:
+                r = _ref(v["region"], b)
+                if r is not None:
+                    out["regions"].setdefault(r, None)
+            elif k in TOOL_PREDS and "obj" in v:
+                o = _ref(v["obj"], b)
+                if isinstance(o, str):
+                    out["tools"].setdefault(o.split(".", 1)[0], None)
+        _walk(v, b, out)
+
+
+def _scan_atom(spec: dict, b: dict, out: dict) -> None:
+    for key in ("init", "success", "violations"):
+        _walk(spec.get(key), b, out)
+    for key in ("failure_tags", "metrics", "fail_fast"):
+        for item in (spec.get(key) or {}).values():
+            _walk(item.get("when") if key == "failure_tags" else item, b, out)
+
+
+def _scan(spec: dict, bindings: dict, out: dict) -> None:
+    from .composite import atom_spec, expand_steps, is_composite
+    if not is_composite(spec):
+        _scan_atom(spec, bindings, out)
+        return
+    for key in ("init", "goal", "violations"):
+        _walk(spec.get(key), bindings, out)
+    for tag in (spec.get("failure_tags") or {}).values():
+        _walk(tag.get("when"), bindings, out)
+    for st in expand_steps(spec, bindings):
+        if st.get("keep"):
+            _walk(st["keep"], {k: _ref(v, bindings) for k, v in st["keep_ns"].items()}, out)
+        if st["kind"] == "expr":
+            _walk(st["expr"], {k: _ref(v, bindings) for k, v in st["ns"].items()}, out)
+            continue
+        sb = {k: _ref(v, bindings) for k, v in st["with"].items() if k != "difficulty"}
+        sb["difficulty"] = bindings.get("difficulty") or {}
+        for aid in st["atoms"]:
+            _scan_atom(atom_spec(aid), sb, out)
+
+
+def infer_stain(spec: dict, bindings: dict, contract: AssetContract) -> Tuple[Optional[Tuple[str, str]], List[str]]:
+    """看判定卡里谁用了覆盖率谓词，推出 (工具, 台面)，不依赖绑定叫什么名字。
+
+    台面 = 覆盖率谓词 region "<实例>.spill|surround" 里的实例（卡里写 $参数.spill 或字面 id.spill 都行）；
+    工具 = 卡里 holding / force_limit 的 obj（多个时取契约类别是抹布 / 海绵这类的；还不唯一时取绑定名叫 tool 的）。
+    返回 ((tool, surface) 或 None, 警告)；卡没用污渍区域时返回 None。推不出来 / 有歧义时抛 StainBindingError。"""
+    bindings = bindings or {}
+    out = {"regions": {}, "tools": {}}
+    _scan(spec, bindings, out)
+    warns, surfaces = [], []
+    for r in out["regions"]:
+        inst, _, part = str(r).partition(".")
+        if part in STAIN_PARTS:
+            if inst not in surfaces:
+                surfaces.append(inst)
+        else:
+            warns.append(f"覆盖率区域 {r} 不是污渍区（{'/'.join(STAIN_PARTS)}），没有适配层写这个值，相关谓词恒按残留 1.0 算")
+    if not surfaces:
+        return None, warns
+    sid = spec.get("id", "?")
+    if len(surfaces) > 1:
+        raise StainBindingError(f"{sid}: 覆盖率谓词用到多个台面 {surfaces}，污渍场只支持一个")
+    surface = surfaces[0]
+    inst = contract.instances.get(surface)
+    if inst is None:
+        raise StainBindingError(f"{sid}: 覆盖率区域的台面 {surface} 不在资产契约里（检查绑定 / 卡里的实例 id）")
+    if "spill" not in inst.parts:
+        raise StainBindingError(f"{sid}: 台面 {surface} 在资产契约里没标 spill 部位，污渍场建不起来")
+    cands = [t for t in out["tools"] if t != surface]
+    if len(cands) > 1:
+        wipe = [t for t in cands if t in contract.instances and contract.instances[t].category in WIPE_CATEGORIES]
+        cands = wipe or cands
+    if len(cands) > 1 and bindings.get("tool") in cands:
+        cands = [bindings["tool"]]
+    if not cands and isinstance(bindings.get("tool"), str):
+        cands = [bindings["tool"]]          # 旧卡：只绑定了 tool，卡里没有 holding / force_limit
+    if not cands:
+        raise StainBindingError(f"{sid}: 覆盖率谓词用了 {surface} 的污渍区，但推不出擦拭工具"
+                                f"（卡里要有 holding / force_limit 指向工具，或绑定名叫 tool）")
+    if len(cands) > 1:
+        raise StainBindingError(f"{sid}: 擦拭工具有歧义 {cands}（都不是 {sorted(WIPE_CATEGORIES)} 类别）；"
+                                f"把工具绑定名改成 tool 或在契约里标对类别")
+    return (cands[0], surface), warns
+
+
+class StainTracker:
+    """钩子用：按判定卡推出的工具 / 台面建污渍场（infer_stain），每帧更新 coverage。"""
+
+    def __init__(self, contract: AssetContract, bindings: dict, tool: Optional[str] = None,
+                 surface: Optional[str] = None):
         self.c = contract
-        self.surface = bindings.get("surface")
-        self.tool = bindings.get("tool")
+        self.surface = surface or bindings.get("surface")
+        self.tool = tool or bindings.get("tool")
         diff = bindings.get("difficulty") or {}
         self.shape = diff.get("region", "large_square")
         self.kind = diff.get("stain", "dry")
         self.field: Optional[StainField] = None
+        self.warnings: List[str] = []
 
     @classmethod
-    def maybe(cls, contract, bindings) -> Optional["StainTracker"]:
+    def from_spec(cls, spec: dict, bindings: dict, contract: AssetContract) -> Tuple[Optional["StainTracker"], List[str]]:
+        """有判定卡时用这个：卡里用了污渍区域就建，否则 None；推不出来抛 StainBindingError。"""
+        got, warns = infer_stain(spec, bindings, contract)
+        if got is None:
+            return None, warns
+        tr = cls(contract, bindings or {}, tool=got[0], surface=got[1])
+        tr.warnings = warns
+        return tr, warns
+
+    @classmethod
+    def maybe(cls, contract, bindings, spec: Optional[dict] = None) -> Optional["StainTracker"]:
+        """有 spec 时等于 from_spec（会抛 StainBindingError）；没有 spec 时按旧规则认绑定名 tool / surface。"""
+        if spec is not None:
+            return cls.from_spec(spec, bindings, contract)[0]
         sf = (bindings or {}).get("surface")
         if not sf or not bindings.get("tool"):
             return None

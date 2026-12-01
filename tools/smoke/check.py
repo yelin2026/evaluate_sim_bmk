@@ -80,6 +80,7 @@ def offline():
     import defs
     from bmk.composite import load_any_spec, make_judge
     from bmk.contract import AssetContract
+    from bmk.stain import StainBindingError, infer_stain
     contract = AssetContract.load(ROOT / "contracts/smoke_g2op.yaml")
     rows, bad = [], 0
     for b in defs.all_bmks():
@@ -87,6 +88,15 @@ def offline():
             rows.append((b["id"], "-", "跳过（genie_sim 自带任务，离线没有场景）"))
             continue
         spec = load_any_spec(ROOT / f"specs/smoke/{b['id']}.yaml")
+        try:   # 污渍场：钩子按卡推工具 / 台面（bmk/stain.py infer_stain），推不出来这里先报
+            got, warns = infer_stain(spec, b["bindings"], contract)
+            if got:
+                rows.append((b["id"], "stain", f"OK 污渍场 工具 {got[0]} 台面 {got[1]}"))
+            for w in warns:
+                rows.append((b["id"], "stain", f"警告 {w}"))
+        except StainBindingError as e:
+            bad += 1
+            rows.append((b["id"], "stain", f"!! {e}"))
         for case, c in b["cases"].items():
             ans = {}
             for s in c["script"]:

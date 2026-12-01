@@ -58,8 +58,13 @@
 7. **`related` 漏写就判错**：knock_over 不看 `related` 里的物体，drop_outside 却只看它们。漏写会有两个后果：正常抓起的积木在手里转 32°，被判 knock_over（致命）；目标掉到地上反而不判。
 8. **夹爪合着推物体也算“拿着”**：`holding` 等于“合爪 + 指面接触”，用拳头推、或者手里拿着笔推时碰到物体，都会被判成抓了它。非抓握类的卡要么张开手推，要么写成“不拿工具时夹着目标”。
 9. **开局“手里拿着”的初始化（BMK_INIT 的 holding）跟不会合爪的策略配不上**：物体被瞬移到夹爪里，可策略从第一步就发张开指令，0.7 s 后核对没抓住，整个回合被判无效。需要钩子在初始化期间替策略合上夹爪，或者在文档里写明这个前提。
-10. **污渍跟踪按绑定名认**：绑定必须叫 `tool` 和 `surface`（`StainTracker.maybe`），否则污渍场根本不建，覆盖率谓词永远是假，也没有任何报错。
-11. **结束原因说明不全**：每个检查点都达成过、但目标从没同时成立时，回合超时却一个失败标签都没有（STT-3 ref）。
+10. **污渍跟踪按绑定名认**（**已修**，分支 `fix-stain-binding`，`bmk/stain.py`、`bmk/adapters/geniesim_hook.py`）：原来绑定必须叫 `tool` 和 `surface`（`StainTracker.maybe`），否则污渍场根本不建，覆盖率谓词永远是假，也没有任何报错。
+    修法：`infer_stain` 从判定卡本身推出台面和工具，不看绑定名——覆盖率谓词（`coverage_le` / `residue`）的 `region` 指向 `<实例>.spill|surround` 的那个实例就是台面（卡里写 `$参数.spill` 或字面 id 都行，原子 / 子任务 / 任务卡含展开后的检查点都扫）；卡里 `holding` / `force_limit` 的对象是工具（多个时取契约类别是抹布 / 海绵这类的，还不唯一时取绑定名叫 `tool` 的；卡里没有时退回绑定 `tool`，兼容旧卡）。
+    推不出来时不再静默：用了污渍区却找不到工具、工具有歧义、台面不在契约里或没标 `spill`、用到多个台面，都抛 `StainBindingError`，钩子大声打日志并记进 `errors`；覆盖率区域不是 spill/surround（如 CS-DFM-1 的 `cloth.top`）记一条警告。`tools/smoke/check.py offline` 也会逐卡报污渍场推断结果。
+    兼容：仓库里用到覆盖率的卡只有 DEX.WIPE、ST27、T17（都叫 tool/surface，推出结果和原来一样）、CS-TOOL-3、CS-DFM-1（无污渍场，警告）；不再因为“绑定里碰巧有 tool + surface”就给不看覆盖率的卡建污渍场。单测 +8（改名绑定、任务卡穿过子任务、类别消歧、各种报错、冒烟清单全量），全量 858 通过。
+    仿真验证（mm-dev4b GPU 0，`smoke23_*`）：CS-TOOL-3 绑定临时改成 `sponge` / `pad`，idle、wrong、ref 三个回合钩子都打出“污渍：cs_pad.spill，工具 cs_sponge”，贴片建好，每帧写 `coverage[cs_pad.spill]`（全程 1.0，没擦到），`errors` 为空；idle（`no_tool`）、wrong（`not_wiped`）符合预期。ref 仍失败：`move_to` 下压差 7.3 cm 没到位，海绵底面停在盘面上方 2.6 cm（擦拭要求贴面 1 cm 内），是参考脚本动作问题，与本修复无关。
+11. **结束原因说明不全**（**已修**，分支 `fix-timeout-tags`）：每个检查点都达成过、但目标从没同时成立时，回合超时却一个失败标签都没有（STT-3 ref）。
+   修法（`bmk/composite.py` `_goal_tags`）：子任务 / 任务卡非成功、非违规结束（timeout / episode_ended / false_claim）时，在最后一帧把 goal 拆成顶层条件（`all` 的每一项）逐个求值，补三种标签：`goal_never_met`（goal 整个回合没成立过）、`goal_unmet:<条件>`（结束时不成立的条件；`step_ok` / `group_ok` 写检查点 id，`not` 写 `not_<内层>`，其余写谓词名）、`regressed:<检查点>`（不成立的条件引用的必需检查点达成过、结束时又不成立；已记 `undone:` 的不重复记）。只加标签，success / end_reason / 进度不变；违规结束不加。`schema/composite_spec.schema.json` 登记：卡片自定义的 failure_tags 名字不许带冒号（带冒号的留给框架标签）。能力层 `bmk/capability.py` 不读 failure_tags，其余按标签计数的工具（a2a_report_data、val_summary 等）只是多几项计数。单测 `tests/test_timeout_tags.py`（构造“苹果放好、放橘子时苹果被碰下盘子、再报告”的状态序列：timeout，无 first_fail，新标签 `goal_never_met`、`goal_unmet:apple`、`regressed:apple`）；全量 pytest 856 过（含新单测）；`check.py offline` 结论与 main 一致（仍是原有的 CS-SAF-2 wrong、CS-PLN-4 idle 两条不符，与本问题无关）。用冒烟第 4 轮 STT-3 ref 的录制数据（mm-dev4b `$SIM_ROOT/out/smoke4_ref_B_20261130_125812_12296/g2op_cs_stt_3`）`tools/replay.py` 离线重判：main 上是 `[timeout]`，本分支是 `[timeout, goal_never_met, goal_unmet:orange, regressed:orange]`，success / end_reason / 进度 1.0 不变（实际是放完报告后橘子不在盘子上：apple 13.25 s、orange 25.5 s、report 27.85 s 都达成过，结束时 orange 不成立）。没有重跑仿真。
 
 其他问题：
 

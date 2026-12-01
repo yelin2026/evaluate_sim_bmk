@@ -265,6 +265,7 @@ goal: {all: [{step_ok: {id: place}}, {contents_kept: {container: $container.cavi
  "recoveries": 0, "losses": [], "claim": null, "checkpoints": [{"id": "put#1.grasp", "achieved_t": 4.55, "lost": 0, ...}], ...}
 ```
 `first_failed_step` 是按列出顺序第一个没达成的必需检查点，`step_failure_tags` 是在它的绑定下求出的原子操作卡失败标签（溯因的起点）。
+非成功、非违规结束（timeout / episode_ended / false_claim）时，`failure_tags` 还会说明 goal 为什么没成（2026-12-01）：`goal_never_met`（goal 整个回合没成立过）；`goal_unmet:<条件>`（结束那一刻 goal 顶层条件——`all` 的每一项，不是 `all` 就是整个 goal——里不成立的：`step_ok` / `group_ok` 等写检查点 id，限定组内子检查点写 `id.step`，`not` 写 `not_<内层>`，其余写谓词名）；`regressed:<检查点>`（上面不成立的条件引用的必需检查点达成过、结束时谓词不成立，已记 `undone:` 的不重复记）。例：两个水果都放上过盘子、放第二个时把第一个碰了下去 → `["timeout", "goal_never_met", "goal_unmet:apple", "regressed:apple"]`。只加标签，不影响判定。卡片自定义的 failure_tags 名字里不要带冒号，以免与这些框架标签混淆。
 `bmk/scoring.py` 把这些记录汇总成方案里的指标（官方总分按任务等权平均、基础和长程分开报）。
 
 在仿真里跑子任务 / 任务：`BMK_SPEC` 指向子任务卡或任务卡即可，钩子和 `tools/replay.py` 自动选判定器；`BMK_INIT=1` 照常按卡片 init 初始化。

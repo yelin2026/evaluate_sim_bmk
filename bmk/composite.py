@@ -596,6 +596,67 @@ class CompositeJudge:
             tr.lost_open = True
             self.losses.append({"step": st["id"], "t": round(tr.keep_false_since, 3), "at_end": True})
 
+    # ---- 超时原因（2026-12-01，冒烟问题 11）----
+    _STEP_REFS = ("step_ok", "step_done", "step_lost", "group_ok", "group_done")
+
+    @classmethod
+    def _goal_label(cls, e: dict) -> str:
+        (k, v), = e.items()
+        if k in cls._STEP_REFS and isinstance(v, dict) and "id" in v:
+            return v["id"] + (f".{v['step']}" if v.get("step") else "")
+        if k == "not" and isinstance(v, dict):
+            return "not_" + cls._goal_label(v)
+        return k
+
+    def _goal_step_refs(self, e) -> List[str]:
+        """表达式里用 step_ok / group_ok 引用的检查点 id（group 展开成组内检查点）。"""
+        out: List[str] = []
+        if isinstance(e, list):
+            for x in e:
+                out += self._goal_step_refs(x)
+        elif isinstance(e, dict) and len(e) == 1:
+            (k, v), = e.items()
+            if k in ("step_ok", "group_ok") and isinstance(v, dict) and "id" in v:
+                if k == "step_ok":
+                    out.append(v["id"])
+                else:
+                    out += [st["id"] for st in self.group_steps(v["id"], v.get("step"))]
+            elif k in ("all", "any", "not", "ever", "always"):
+                out += self._goal_step_refs(v)
+            elif k == "ever_for" and isinstance(v, dict):
+                out += self._goal_step_refs(v.get("expr"))
+        return out
+
+    def _goal_tags(self, tags: List[str]) -> List[str]:
+        """非成功、非违规结束时说明 goal 为什么没成（只加标签，不影响 success / end_reason）：
+        goal_never_met        goal 整个回合从没成立过
+        goal_unmet:<条件>      结束那一刻 goal 的顶层条件（all 的每一项；不是 all 就是整个 goal）里不成立的：
+                               step_ok / group_ok 等写检查点（组）id（限定组内子检查点写 id.step），not 写 not_<内层>，
+                               其余写谓词名
+        regressed:<检查点>      上面不成立的条件引用的必需检查点达成过、结束时谓词却不成立（已记 undone: 的不重复记）"""
+        out: List[str] = []
+        if self.goal_first is None:
+            out.append("goal_never_met")
+        goal = self.spec["goal"]
+        parts = goal["all"] if isinstance(goal, dict) and list(goal) == ["all"] else [goal]
+        self.ctx.hold_anchor_t = None
+        for e in parts:
+            try:
+                ok = bool(eval_expr(e, self.ctx))
+            except (ExprError, KeyError):
+                ok = False
+            if ok:
+                continue
+            out.append(f"goal_unmet:{self._goal_label(e)}")
+            for sid in self._goal_step_refs(e):
+                tr = self.trackers.get(sid)
+                if tr is None:
+                    continue
+                if (tr.step["required"] and tr.first_t is not None and not tr.raw
+                        and f"undone:{sid}" not in tags and f"regressed:{sid}" not in out):
+                    out.append(f"regressed:{sid}")
+        return out
+
     # ---- 结果 ----
     def result(self) -> Dict[str, Any]:
         if not self.done:
@@ -623,6 +684,8 @@ class CompositeJudge:
                 for name, tag in (self.spec.get("failure_tags") or {}).items():
                     if self._eval(f"failure_tags.{name}", tag["when"], self.ctx):
                         tags.append(name)
+                if not self.end_reason.startswith("violation:"):
+                    tags.extend(t for t in self._goal_tags(tags) if t not in tags)
 
         step_tags: List[str] = []
         if first_fail is not None and first_fail["kind"] == "atom" and self.ctx.history and not self.success:
