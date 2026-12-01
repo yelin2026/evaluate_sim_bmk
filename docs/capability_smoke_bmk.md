@@ -59,7 +59,8 @@
 8. **夹爪合着推物体也算“拿着”**：`holding` 等于“合爪 + 指面接触”，用拳头推、或者手里拿着笔推时碰到物体，都会被判成抓了它。非抓握类的卡要么张开手推，要么写成“不拿工具时夹着目标”。
 9. **开局“手里拿着”的初始化（BMK_INIT 的 holding）跟不会合爪的策略配不上**：物体被瞬移到夹爪里，可策略从第一步就发张开指令，0.7 s 后核对没抓住，整个回合被判无效。需要钩子在初始化期间替策略合上夹爪，或者在文档里写明这个前提。
 10. **污渍跟踪按绑定名认**：绑定必须叫 `tool` 和 `surface`（`StainTracker.maybe`），否则污渍场根本不建，覆盖率谓词永远是假，也没有任何报错。
-11. **结束原因说明不全**：每个检查点都达成过、但目标从没同时成立时，回合超时却一个失败标签都没有（STT-3 ref）。
+11. **结束原因说明不全**（**已修**，分支 `fix-timeout-tags`）：每个检查点都达成过、但目标从没同时成立时，回合超时却一个失败标签都没有（STT-3 ref）。
+   修法（`bmk/composite.py` `_goal_tags`）：子任务 / 任务卡非成功、非违规结束（timeout / episode_ended / false_claim）时，在最后一帧把 goal 拆成顶层条件（`all` 的每一项）逐个求值，补三种标签：`goal_never_met`（goal 整个回合没成立过）、`goal_unmet:<条件>`（结束时不成立的条件；`step_ok` / `group_ok` 写检查点 id，`not` 写 `not_<内层>`，其余写谓词名）、`regressed:<检查点>`（不成立的条件引用的必需检查点达成过、结束时又不成立；已记 `undone:` 的不重复记）。只加标签，success / end_reason / 进度不变；违规结束不加。`schema/composite_spec.schema.json` 登记：卡片自定义的 failure_tags 名字不许带冒号（带冒号的留给框架标签）。能力层 `bmk/capability.py` 不读 failure_tags，其余按标签计数的工具（a2a_report_data、val_summary 等）只是多几项计数。单测 `tests/test_timeout_tags.py`（构造“苹果放好、放橘子时苹果被碰下盘子、再报告”的状态序列：timeout，无 first_fail，新标签 `goal_never_met`、`goal_unmet:apple`、`regressed:apple`）；全量 pytest 856 过（含新单测）；`check.py offline` 结论与 main 一致（仍是原有的 CS-SAF-2 wrong、CS-PLN-4 idle 两条不符，与本问题无关）。用冒烟第 4 轮 STT-3 ref 的录制数据（mm-dev4b `$SIM_ROOT/out/smoke4_ref_B_20261130_125812_12296/g2op_cs_stt_3`）`tools/replay.py` 离线重判：main 上是 `[timeout]`，本分支是 `[timeout, goal_never_met, goal_unmet:orange, regressed:orange]`，success / end_reason / 进度 1.0 不变（实际是放完报告后橘子不在盘子上：apple 13.25 s、orange 25.5 s、report 27.85 s 都达成过，结束时 orange 不成立）。没有重跑仿真。
 
 其他问题：
 
