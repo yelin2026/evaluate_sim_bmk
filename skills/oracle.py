@@ -126,8 +126,18 @@ class GtProvider:
             pl = self.entry.get("plan", {})
             # 参考解：从上方抓，夹爪中心在球心下方 pad（-0.024）、往前 grasp_dx
             o = o + np.array([pl.get("grasp_dx", 0.01), 0.0, 0.0])
+            # 两指沿物体水平方向最窄的那根轴合拢（橘子 10.4 × 9.5 cm，夹爪张不开宽的那边：12-01 技能参考解手指落在橘子顶上）
+            name = self.entry["bindings"]["orange"]
+            ext = np.array(tg["objects_size"][name], float)     # 世界系包围盒边长（钩子 objects_size）
+            ax_w = np.array([1.0, 0.0, 0.0]) if ext[0] <= ext[1] else np.array([0.0, 1.0, 0.0])
+            ax = self.dir_world_to_base(ax_w)
+            ax = np.array([ax[0], ax[1], 0.0]) / max(1e-9, float(np.hypot(ax[0], ax[1])))
+            h = np.array([o[0], o[1], 0.0]) / max(1e-9, float(np.hypot(o[0], o[1])))
+            y0 = np.cross([0.0, 0.0, 1.0], h)                     # 技能缺省的开合方向
+            yaw = math.degrees(math.atan2(float(np.cross(y0, ax)[2]), float(y0 @ ax)))
+            yaw = (yaw + 90) % 180 - 90                           # 平行夹爪 ±180° 等价
             return {"arm": "right", "point": {"base": o.round(4).tolist()}, "approach": "top",
-                    "insert_m": -float(pl.get("pad", -0.024))}
+                    "insert_m": -float(pl.get("pad", -0.024)), "finger_yaw_deg": round(yaw, 1)}
         if name == "place" and t == "move_orange_to_table":
             pl, geo = self.entry["plan"], self.entry["bindings"]["geo"]
             p = self.world_to_base([pl["place_xy"][0], pl["place_xy"][1], geo["goal_top_z"]])
