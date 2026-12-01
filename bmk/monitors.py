@@ -143,7 +143,7 @@ FORCE_SUSTAIN_S = 0.1    # 被夹着时，额外力要持续这么久（20 Hz �
 
 def _holders(s, oid: str) -> frozenset:
     return frozenset(h for h, g in s.grippers.items()
-                     if g.closed and (oid in g.contacts or any(c.startswith(oid + ".") for c in g.contacts)))
+                     if g.holds(oid, whole=True))
 
 
 def grip_state(ctx: EvalContext, oid: str):

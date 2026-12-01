@@ -110,7 +110,7 @@ def holding(ctx: EvalContext, obj: str, hand: str = "any") -> bool:
     key, hand = ctx.resolve(obj), ctx.resolve(hand)
     gs = ctx.now.grippers
     hands = gs.values() if hand == "any" else [gs[hand]]
-    return any(g.closed and key in g.contacts for g in hands)
+    return any(g.holds(key) for g in hands)
 
 
 def not_holding(ctx: EvalContext, obj: str, hand: str = "any") -> bool:
@@ -353,7 +353,7 @@ def reachable(ctx: EvalContext, target: str, hand: str = "any") -> bool:
 def holding_other(ctx: EvalContext, than: str) -> bool:
     """手里拿着目标以外的物体（抓错件）。只看物体级接触，不看部位。"""
     oid = ctx.obj(than)
-    return any(g.closed and c != oid and "." not in c for g in ctx.now.grippers.values() for c in g.contacts)
+    return any(c != oid and "." not in c for g in ctx.now.grippers.values() for c in g.held_objects())
 
 
 def _group_members(ctx: EvalContext, group) -> List[str]:
@@ -368,7 +368,7 @@ def _group_members(ctx: EvalContext, group) -> List[str]:
 def holding_count(ctx: EvalContext, group: str, n: int) -> bool:
     """手中属于该组（叠放物、一组食物）的件数恰好为 n。"""
     members = set(_group_members(ctx, group))
-    held = {c for g in ctx.now.grippers.values() if g.closed for c in g.contacts if c in members}
+    held = {c for g in ctx.now.grippers.values() for c in g.held_objects() if c in members}
     return len(held) == int(ctx.resolve(n))
 
 

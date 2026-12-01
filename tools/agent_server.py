@@ -986,8 +986,9 @@ def step(req):
     if not E["done"] and E["decisions"] == 0 and not E.get("held_init") and ctx.tg.get("objects") \
             and ctx.tg.get("gripper_contacts") is not None:
         E["held_init"] = True
+        init_held = ctx.tg.get("init_held") or {}    # 钩子 BMK_INIT 放进手里的（指面接触可能还没建立）
         for s in ("left", "right"):
-            oid = contact_object(ctx, s)
+            oid = init_held.get(s) or contact_object(ctx, s)
             if oid and E["held"].get(s) is None:
                 E["held"][s], E["grips"][s] = oid, a.closed
                 log(event="held_at_start", arm=s, obj=oid)

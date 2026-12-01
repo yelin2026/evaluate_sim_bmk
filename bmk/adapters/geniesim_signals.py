@@ -272,7 +272,7 @@ class SignalReader:
             if inst is None or not any(k in inst.attrs for k in ("tear_force_n", "break_force_n")):
                 continue
             holders = frozenset(h for h, g in s.grippers.items()
-                                if g.closed and any(c == oid or c.startswith(oid + ".") for c in g.contacts))
+                                if g.holds(oid, whole=True))
             seg = self.grip_seg.get(oid)
             if seg is None or seg[0] != holders:
                 seg = (holders, s.t, [])

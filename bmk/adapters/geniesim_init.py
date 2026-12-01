@@ -2,7 +2,14 @@
 
 时序：
 - start_callback 里（模型第一次推理之前）同步执行：站位、关节、摆放、抓持（物体挪到夹爪中心并命令合爪）。
-- 之后 hold_lock_s 内，每个物理步把“初始化时放进手里”的物体按回夹爪中心，等夹爪合拢，避免合拢前掉下去。
+- 之后 hold_lock_s 内，每个物理步把“初始化时放进手里”的物体摆回它相对夹爪中心连杆的初始位姿（位置和姿态都跟着手），
+  并按连杆前后两步的位姿差给物体设线速度、角速度，等夹爪合拢，避免合拢前掉下去；放开时物体正跟着手运动。
+  原来只保持世界系的位置偏移、姿态不变、速度清零：策略认出手里有东西后马上转手腕搬运，指面绕着积木转、错了位，
+  锁一放积木就从指间甩出去（2026-12-01 CS-PLN-4 ref / wrong 重跑：0.15 s 起手腕转，核对判无效）。
+- 从初始化到前置状态核对完（release_grip），每个物理步都把这只手的夹爪目标写成合上，盖掉策略的夹爪指令：
+  被测策略开头几步常发张开（还没认出手里有东西），原来 hold_lock_s 一过东西就掉了，settle_s 核对判“没拿着”，
+  回合无效（2026-12-01 CS-PLN-4 三个 case 全无效）。核对完立即交还：之后策略发张开就是它自己松手。
+  兜底：settle_s + GRIP_RELEASE_MAX_S 还没核对（读状态出错等）也交还。
 - settle_s 时读一帧状态，用 bmk.init.check_init 核对，写进判定记录的 init 字段。
 
 所用引擎接口：reset_robot_base（底盘）、SingleArticulation.set_joint_positions（门 / 抽屉）、
@@ -16,6 +23,43 @@ from typing import Any, Dict, List, Optional
 
 from ..init import InitStep, check_init, hold_placement, stance_pose
 from ..state import AABB, WorldState, quat_about_z
+
+GRIP_RELEASE_MAX_S = 2.0
+
+
+def _qconj(q):
+    return (q[0], -q[1], -q[2], -q[3])
+
+
+def _qrot(q, v):
+    """用四元数 q（wxyz）旋转向量 v。"""
+    w, x, y, z = _qmul(_qmul(q, (0.0, *v)), _qconj(q))
+    return (x, y, z)
+
+
+def relative_pose(link_p, link_q, obj_p, obj_q):
+    """物体在连杆系下的位姿。"""
+    d = tuple(o - l for o, l in zip(obj_p, link_p))
+    return _qrot(_qconj(link_q), d), _qmul(_qconj(link_q), obj_q)
+
+
+def follow_pose(link_p, link_q, rel_p, rel_q, prev=None, dt: float = 0.0):
+    """连杆当前位姿 + 物体相对位姿 → 物体世界位姿和速度。prev=(上一步连杆位置, 姿态)，按差分估连杆速度；
+    返回 (位置, 姿态, 线速度, 角速度)，物体线速度 = 连杆线速度 + ω × (物体 - 连杆)。"""
+    p = tuple(l + r for l, r in zip(link_p, _qrot(link_q, rel_p)))
+    q = _qmul(link_q, rel_q)
+    v = w = (0.0, 0.0, 0.0)
+    if prev is not None and dt > 0:
+        v = tuple((a - b) / dt for a, b in zip(link_p, prev[0]))
+        dq = _qmul(link_q, _qconj(prev[1]))
+        if dq[0] < 0:
+            dq = tuple(-c for c in dq)
+        s = math.sqrt(dq[1] ** 2 + dq[2] ** 2 + dq[3] ** 2)
+        ang = 2 * math.atan2(s, dq[0])
+        w = tuple(c / s * ang / dt for c in dq[1:]) if s > 1e-12 else (0.0, 0.0, 0.0)
+        r = tuple(a - b for a, b in zip(p, link_p))
+        v = (v[0] + w[1] * r[2] - w[2] * r[1], v[1] + w[2] * r[0] - w[0] * r[2], v[2] + w[0] * r[1] - w[1] * r[0])
+    return p, q, v, w
 
 
 def _qmul(a, b):
@@ -49,7 +93,9 @@ class GenieSimInit:
         self.bindings, self.contract = bindings, contract
         self.settle_s, self.hold_lock_s, self.grip_closed = settle_s, hold_lock_s, grip_closed
         self.applied: List[Dict[str, Any]] = []
-        self.locks: List[tuple] = []          # (物体 root, 手)
+        self.locks: List[list] = []           # [物体 root, 连杆路径, 相对位姿 (p, q), 手, 上一步连杆位姿, 上一步 t]
+        self.grip_hands: Dict[str, str] = {}  # 初始化放进手里的：手 → 物体 id；核对完之前钩子替策略合爪
+        self.grip_released_t: Optional[float] = None
         self.report: Optional[Dict[str, Any]] = None
 
     # ---------- start_callback 里调用 ----------
@@ -141,14 +187,21 @@ class GenieSimInit:
         a = st.args
         oid, hand = a["obj"], a["hand"]
         link = {"left": "gripper_l_center_link", "right": "gripper_r_center_link"}[hand]
-        gc, _ = get_world_pose(f"{self.reader.robot_root}/{link}")
+        link_path = f"{self.reader.robot_root}/{link}"
+        gc, gq = get_world_pose(link_path)
         o = s.objects[oid]
         new = hold_placement(o.pos, o.aabb, tuple(float(v) for v in gc))
         quat = _qmul(quat_about_z(float(a["yaw_offset_deg"])), o.quat) if a.get("yaw_offset_deg") else None
+        q_before = tuple(float(x) for x in _rigid(self.reader.objects[oid]).get_world_pose()[1])   # 刚体姿态（不瞬移姿态时保持）
         _teleport(self.reader.objects[oid], new, quat)
         self._close_gripper(hand)
-        c = o.aabb.center()
-        self.locks.append((self.reader.objects[oid], link, tuple(p - cc for p, cc in zip(o.pos, c)), hand))
+        self.grip_hands[hand] = oid
+        self.reader.init_held = dict(self.grip_hands)     # 写进 targets.json（测试旁路），脚本策略据此开局就发合爪
+        # 相对位姿按瞬移的目标算：瞬移要到下一个物理步才生效，这时读回来的还是桌上的旧位姿
+        # （2026-12-01 第一版这么读，锁把积木一直按在桌上）
+        f = lambda v: tuple(float(x) for x in v)
+        q_new = f(quat) if quat is not None else q_before
+        self.locks.append([self.reader.objects[oid], link_path, relative_pose(f(gc), f(gq), f(new), q_new), hand, None, None])
         return {"pos": [round(v, 3) for v in new]}
 
     def _close_gripper(self, hand: str) -> None:
@@ -162,14 +215,36 @@ class GenieSimInit:
 
     # ---------- 每个物理步（钩子 _on_tick 调用） ----------
     def tick(self, t: float) -> None:
+        if self.grip_hands and self.grip_released_t is None:
+            if t > self.settle_s + GRIP_RELEASE_MAX_S:
+                self.release_grip(t)
+            else:
+                for hand in self.grip_hands:
+                    self._close_gripper(hand)
         if t > self.hold_lock_s or not self.locks:
             return
+        import numpy as np
         from isaacsim.core.utils.xforms import get_world_pose
-        for root, link, off, hand in self.locks:
-            gc, _ = get_world_pose(f"{self.reader.robot_root}/{link}")
-            _teleport(root, tuple(float(g) + d for g, d in zip(gc, off)))
-            self._close_gripper(hand)
+        for lk in self.locks:
+            root, link_path, (rel_p, rel_q), hand, prev, t_prev = lk
+            gp, gq = get_world_pose(link_path)
+            gp, gq = tuple(float(x) for x in gp), tuple(float(x) for x in gq)
+            p, q, v, w = follow_pose(gp, gq, rel_p, rel_q, prev, (t - t_prev) if t_prev is not None else 0.0)
+            rp = _rigid(root)
+            rp.set_world_pose(np.array(p), np.array(q))
+            rp.set_linear_velocity(np.array(v))
+            rp.set_angular_velocity(np.array(w))
+            lk[4], lk[5] = (gp, gq), t
+
+    def release_grip(self, t: float) -> None:
+        """前置状态核对完：夹爪交还给策略。"""
+        if self.grip_hands and self.grip_released_t is None:
+            self.grip_released_t = round(t, 3)
+            for rec in self.applied:
+                if rec.get("op") == "holding":
+                    rec["grip_released_t"] = self.grip_released_t
 
     def check(self, s: WorldState) -> Dict[str, Any]:
         self.report = {**check_init(self.steps, self.bindings, self.contract, s), "t": s.t, "applied": self.applied}
+        self.release_grip(s.t)
         return self.report

@@ -60,6 +60,26 @@ class GripperState:
     contacts: Set[str] = field(default_factory=set)   # 与夹爪指面接触的物体 id 或部位（"<obj_id>.handle"）
     grasp_type: Optional[str] = None                   # 适配层分类：top / side / pinch / power …
     pos: Optional[Vec3] = None                         # 夹爪中心（末端）世界系位置；算末端速度、手与物体相对滑移
+    # 真被夹住的物体（适配层判：两侧指面 / 手部连杆对它的接触法向相对，即物体夹在两指之间）。
+    # None = 适配层不提供，退回“合爪 + 指面接触”。2026-12-01：合着爪推东西、手里拿着笔推时指面碰到别的物体，
+    # 原判据都会算成拿着它（能力冒烟 BMK 第 3 节第 8 条）
+    held: Optional[Set[str]] = None
+
+    def holds(self, key: str, whole: bool = False) -> bool:
+        """这只手拿着 key（物体 id 或部位 "<id>.<部位>"）。whole=True：key 是物体 id，拿着它的任一部位也算。"""
+        if not self.closed:
+            return False
+        if whole:
+            return any((c == key or c.startswith(key + ".")) and self.holds(c) for c in self.contacts)
+        if key not in self.contacts:
+            return False
+        if self.held is None:
+            return True
+        return key in self.held or key.split(".", 1)[0] in self.held
+
+    def held_objects(self) -> Set[str]:
+        """这只手拿着的全部接触项（物体 id 和部位）。"""
+        return {c for c in self.contacts if self.holds(c)}
 
 
 @dataclass
@@ -214,7 +234,8 @@ def state_to_dict(s: WorldState) -> Dict[str, Any]:
         "step": s.step,
         "objects": {k: {"pos": list(o.pos), "aabb": aabb(o.aabb), "quat": list(o.quat)} for k, o in s.objects.items()},
         "grippers": {k: {"closed": g.closed, "contacts": sorted(g.contacts), "grasp_type": g.grasp_type,
-                         "pos": None if g.pos is None else list(g.pos)}
+                         "pos": None if g.pos is None else list(g.pos),
+                         **({} if g.held is None else {"held": sorted(g.held)})}
                      for k, g in s.grippers.items()},
         "contacts": sorted(sorted(c) for c in s.contacts),
         "parts": {k: aabb(v) for k, v in s.parts.items()},
@@ -252,7 +273,8 @@ def state_from_dict(d: Dict[str, Any]) -> WorldState:
         step=d.get("step"),
         objects={k: ObjState(tuple(o["pos"]), aabb(o["aabb"]), tuple(o["quat"])) for k, o in d["objects"].items()},
         grippers={k: GripperState(g["closed"], set(g["contacts"]), g.get("grasp_type"),
-                                  None if g.get("pos") is None else tuple(g["pos"]))
+                                  None if g.get("pos") is None else tuple(g["pos"]),
+                                  None if g.get("held") is None else set(g["held"]))
                   for k, g in d["grippers"].items()},
         contacts={frozenset(c) for c in d.get("contacts", [])},
         parts={k: aabb(v) for k, v in d.get("parts", {}).items()},

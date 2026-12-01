@@ -73,7 +73,7 @@ def selected_object(states, atom: str, candidates: List[str]) -> Tuple[Optional[
     for s in states:
         for g in s.grippers.values():
             if g.closed:
-                hit = sorted(c for c in g.contacts if c.split(".")[0] in cand)
+                hit = sorted(c for c in g.held_objects() if c.split(".")[0] in cand)
                 if hit:
                     return (hit[0].split(".")[0], s.t)
     if atom.startswith("NAV.") and states:

@@ -162,7 +162,7 @@ def arm_overlap_ratio(ctx: EvalContext, region: str, holding: Optional[str] = No
         return 0.0
     if holding is not None:
         oid = ctx.obj(holding)
-        sides = {h for h, g in ctx.now.grippers.items() if g.closed and _touches(g.contacts, oid)}
+        sides = {h for h, g in ctx.now.grippers.items() if g.holds(oid, whole=True)}
     else:
         sides = {h for h, _ in _hands(ctx, hand)}
     def counted(k):
@@ -293,7 +293,7 @@ def at_joint_limit(ctx: EvalContext, hand: str = "any", holding: Optional[str] =
     hand = ctx.resolve(hand)
     if holding is not None:
         oid = ctx.obj(holding)
-        sides = {h for h, g in ctx.now.grippers.items() if g.closed and _touches(g.contacts, oid)}
+        sides = {h for h, g in ctx.now.grippers.items() if g.holds(oid, whole=True)}
     else:
         sides = None
     start = set(ctx.initial.robot.joint_limit) if new_only and ctx.initial is not None else set()
@@ -314,7 +314,7 @@ def grasp_ok(ctx: EvalContext, obj: str) -> bool:
     if not allowed:
         return True
     for _, g in ctx.now.grippers.items():
-        if g.closed and key in g.contacts and g.grasp_type is not None and g.grasp_type not in allowed:
+        if g.holds(key) and g.grasp_type is not None and g.grasp_type not in allowed:
             return False
     return True
 
@@ -324,7 +324,7 @@ def held_parts_count(ctx: EvalContext, obj: str, prefix: str = "layer") -> int:
     """合着的夹爪指面接触到的、名字以 prefix 开头的不同部位数（如袋口两层膜 layer_a / layer_b）。"""
     oid = ctx.obj(obj)
     pre = f"{oid}.{prefix}"
-    return len({c for g in ctx.now.grippers.values() if g.closed for c in g.contacts if c.startswith(pre)})
+    return len({c for g in ctx.now.grippers.values() for c in g.held_objects() if c.startswith(pre)})
 
 
 def held_parts_ge(ctx: EvalContext, obj: str, n: int, prefix: str = "layer") -> bool:

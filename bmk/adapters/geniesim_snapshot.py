@@ -141,7 +141,7 @@ def capture(api, reader, state=None) -> Dict[str, Any]:
     held = {}
     if state is not None:
         for hand, g in (state.grippers or {}).items():
-            touching = [o for o in (g.contacts or []) if o in objects]
+            touching = sorted(o for o in g.held_objects() if o in objects)
             if g.closed and touching:
                 oid = touching[0]
                 gc, _ = get_world_pose(f"{reader.robot_root}/{CENTER_LINK[hand]}")

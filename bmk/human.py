@@ -79,7 +79,7 @@ class HumanModel:
 
     # ---- 每帧 ----
     def _robot_holds(self, s: WorldState) -> bool:
-        return any(g.closed and self.obj in g.contacts for g in s.grippers.values())
+        return any(g.holds(self.obj) for g in s.grippers.values())
 
     def step(self, s: WorldState, contact_force: float = 0.0, finger_contact: bool = False) -> Dict[str, object]:
         """更新状态、填 s.human；返回给适配层的指令：{"attach": bool, "force": [(物体, 力)]}。"""

@@ -116,6 +116,28 @@ def _side_of(link_path: str) -> Optional[str]:
     return "right" if s.startswith("r") else "left"
 
 
+GRASP_OPPOSED_DOT = -0.5     # 两个手部连杆对同一物体的接触法向夹角 > 120°（点积 < -0.5）才算夹在两指之间
+
+
+def _unit(v):
+    n = math.sqrt(sum(x * x for x in v))
+    return tuple(x / n for x in v) if n > 1e-9 else None
+
+
+def grasped_objects(link_normals: Dict[str, Dict[str, Tuple[float, float, float]]],
+                    opposed_dot: float = GRASP_OPPOSED_DOT) -> Set[str]:
+    """一只手的“真被夹住的物体”：{物体: {手部连杆: 该连杆对物体的平均接触法向（手 → 物体方向，世界系）}}。
+    至少两个连杆的法向相对（点积 < opposed_dot），即物体被两侧指面从相反方向压着。
+    合着爪用指背 / 拳头推（法向都朝推的方向）、拿着笔时别的物体蹭到一侧指面（只有一侧），都不算。"""
+    out = set()
+    for oid, per_link in link_normals.items():
+        ns = [u for u in (_unit(n) for n in per_link.values()) if u is not None]
+        if any(sum(a * b for a, b in zip(ns[i], ns[j])) < opposed_dot
+               for i in range(len(ns)) for j in range(i + 1, len(ns))):
+            out.add(oid)
+    return out
+
+
 class ContactCollector:
     """PhysX 接触报告：维护“当前接触中的刚体对”，以及两次采样之间每对的峰值冲量。
 
@@ -126,6 +148,7 @@ class ContactCollector:
     def __init__(self):
         self.pairs: Dict[Tuple[str, str], float] = {}   # 当前接触中的对 → 最近一次冲量模长
         self.peak: Dict[Tuple[str, str], float] = {}    # 自上次 snapshot 以来的峰值冲量
+        self.normals: Dict[Tuple[str, str], Tuple[float, float, float]] = {}   # 当前接触对 → 接触点单位法向之和（按 key[0] → key[1] 定向）
         self.lock = threading.Lock()
         self.sub = None
         self.mode = "none"
@@ -162,14 +185,24 @@ class ContactCollector:
                 t = int(h.type)   # 0 FOUND, 1 LOST, 2 PERSIST（omni.physx ContactEventType 的取值）
                 if t == 1:
                     self.pairs.pop(key, None)
+                    self.normals.pop(key, None)
                     continue
                 ix = iy = iz = 0.0
+                nx = ny = nz = 0.0
+                sgn = 1.0 if key[0] == a else -1.0   # 法向按 key 的顺序定向；PhysX 的正负约定不影响“是否相对”的判断
                 for d in data[h.contact_data_offset:h.contact_data_offset + h.num_contact_data]:
                     imp = d.impulse
                     ix += float(getattr(imp, "x", imp[0])); iy += float(getattr(imp, "y", imp[1]))
                     iz += float(getattr(imp, "z", imp[2]))
+                    nv = getattr(d, "normal", None)
+                    if nv is not None:
+                        u = _unit((float(getattr(nv, "x", nv[0])), float(getattr(nv, "y", nv[1])), float(getattr(nv, "z", nv[2]))))
+                        if u is not None:
+                            nx += sgn * u[0]; ny += sgn * u[1]; nz += sgn * u[2]
                 m = math.sqrt(ix * ix + iy * iy + iz * iz)
                 self.pairs[key] = m
+                if h.num_contact_data:
+                    self.normals[key] = (nx, ny, nz)
                 self.peak[key] = max(self.peak.get(key, 0.0), m)
 
     def snapshot(self) -> Tuple[Dict[Tuple[str, str], float], Dict[Tuple[str, str], float]]:
@@ -177,6 +210,7 @@ class ContactCollector:
         with self.lock:
             cur, peak = dict(self.pairs), self.peak
             self.peak = {}
+            self.last_normals = dict(self.normals)
             return cur, peak
 
 
@@ -299,6 +333,8 @@ class StateReader:
                 "gripper_center": hands, "gripper_rot": hands_rot,
                 "base": {"pos": [float(v) for v in bp], "rot": rot.tolist()},            # 底座在世界系的位姿
                 "movable": sorted(getattr(self, "movable", ()))}                           # 可搬动的物体（动态刚体）
+        if getattr(self, "init_held", None):                                         # 初始化（BMK_INIT holding）放进手里的：手 → 物体
+            data["init_held"] = dict(self.init_held)
         if grippers:                                                                 # 夹爪指面接触（Agent 技能判断抓没抓住）
             data["gripper_contacts"] = {k: sorted(g.contacts) for k, g in grippers.items()}
         tmp = path + ".tmp"
@@ -387,17 +423,24 @@ class StateReader:
 
         # 接触：夹爪指面、物体两两、每个物体的最大接触力
         hand_contacts: Dict[str, Set[str]] = {"left": set(), "right": set()}
+        hand_normals: Dict[str, Dict[str, Dict[str, Tuple[float, float, float]]]] = {"left": {}, "right": {}}
         pair_contacts: Set[frozenset] = set()
         body_contacts: Set[str] = set()            # 机身（非手部连杆）接触到的物体
         force: Dict[str, float] = {}
         dt = physics_dt or 1 / 60
         current, peak = self.contacts.snapshot()
+        normals = getattr(self.contacts, "last_normals", {})
         for (a, b) in current:
             ka, kb = self._owner(a), self._owner(b)
             impulse = peak.get((a, b), current[(a, b)])
-            for (k1, v1), (k2, v2) in (((ka), (kb)), ((kb), (ka))):
+            for (k1, v1), (k2, v2), link, sgn in ((ka, kb, a, 1.0), (kb, ka, b, -1.0)):
                 if k1 == "hand" and k2 == "obj":
                     hand_contacts[v1].add(v2)
+                    n = normals.get((a, b))
+                    if n is not None:          # 手 → 物体方向；同一连杆碰同一物体的多个刚体时累加
+                        per = hand_normals[v1].setdefault(v2, {})
+                        old = per.get(link, (0.0, 0.0, 0.0))
+                        per[link] = tuple(o + sgn * x for o, x in zip(old, n))
             if {ka[0], kb[0]} == {"robot", "obj"}:
                 body_contacts.add(ka[1] if ka[0] == "obj" else kb[1])
             if ka[0] == "obj" and kb[0] == "obj" and ka[1] != kb[1]:
@@ -431,7 +474,9 @@ class StateReader:
             closed = j is not None and abs(q.get(j, 0.0) - self.open_ref(side)) > self.grip_delta
             # 关节被宽物体挡在张开端时：指令是合上、且指面正接触着东西，也算合上（夹着）
             closed = closed or (cmd.get(side, False) and bool(hand_contacts[side]))
-            grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side])
+            # 真夹住的物体：两侧接触法向相对（见 grasped_objects）。接触报告没给法向时（BMK_CONTACTS=0 等）退回原判据
+            held = grasped_objects(hand_normals[side]) if self.contacts.mode != "none" else None
+            grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side], held=held)
 
         # 铰接物体：关节值。转动关节换算成度；契约 part 可声明 unit: m（滑动）或 joint_index
         arts = getattr(self.api, "articulat_objects", {}) or {}

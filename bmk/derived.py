@@ -169,7 +169,7 @@ class DerivedRelations:
         self._latched(s)
 
     def _held(self, s: WorldState, oid: str) -> bool:
-        return any(g.closed and any(c == oid or c.startswith(oid + ".") for c in g.contacts) for g in s.grippers.values())
+        return any(g.holds(oid, whole=True) for g in s.grippers.values())
 
     def _still(self, s: WorldState, oid: str, window_s: float = 0.3, max_cm: float = 1.0) -> bool:
         o = s.objects.get(oid)
