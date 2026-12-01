@@ -53,9 +53,13 @@
 5. **能力层不读新任务卡**（`bmk/capability.py`）：CS 回合全被当成未知任务丢掉。现在缺省同时读 `specs/smoke/`。
 6. **任务卡 id 格式限死**（`schema/composite_spec.schema.json`）：原来只认 T01 / K01 这种格式，现在加了 `CS-<能力>-<n>`。
 
-写卡的坑。没改框架，建议在文档里写清楚，或者在校验时报警：
+写卡的坑。除第 7 条已在框架层修好外，其余没改框架，建议在文档里写清楚，或者在校验时报警：
 
-7. **`related` 漏写就判错**：knock_over 不看 `related` 里的物体，drop_outside 却只看它们。漏写会有两个后果：正常抓起的积木在手里转 32°，被判 knock_over（致命）；目标掉到地上反而不判。
+7. **`related` 漏写就判错**（**已修**，分支 `fix-related`，`bmk/related.py`）：knock_over 不看 `related` 里的物体，drop_outside 却只看它们。漏写会有两个后果：正常抓起的积木在手里转 32°，被判 knock_over（致命）；目标掉到地上反而不判。
+   这两条语义本身是互补的，不用改：被操作的物体掉落由 drop_outside 判，无关物体掉落由 knock_over 的 `drop_m` 判，同一个物体不会两边都漏。问题只出在漏写 related。
+   修法：① 卡里没写 `related` 键时，判定器默认取全部物体参数（object_ref / object_list，只取已绑定的），和 `tools/smoke/defs.py` 的 `bmk()` 做法一样；写了的照旧（包括显式写 `[]` 的导航卡、计数卡），已有卡的行为不变。② 加载校验时，成功路径里被 holding / lifted / hung 抓取的参数不在 related 里、又开了 knock_over / push / drop_outside，就发 `RelatedWarning`（抓的是部位、如 `$fridge.handle` 的不算）。单测 `tests/test_related.py`，全量 861 通过。
+   仿真验证（mm-dev4 GPU 2，CS-PER-1 临时删掉 related）：ee760a3 基线 ref 成功；wrong 抓了蓝色干扰积木，抓起时倾斜 34.4°，被判 `violation:knock_over`（致命，预期是 timeout）。修复版 ref 成功；wrong 判 `timeout` + `wrong_object` + `never_grasped`，符合预期（run `smoke21{base,fix}_{ref,wrong}_X_20261201_03*`）。目标掉地报 drop_outside 只在单测里验证过。
+   还没处理：ST03、T02、T04、T06、T14、T19、T21 的列表参数 `items` 被抓取，但不在 related 里，校验会报警。这些卡抓起 items 里的商品时，倾斜同样会被判 knock_over。补不补进 related 要等用户定。另外，缺省 related 会把干扰物参数也算进去，于是碰倒干扰物不再判 knock_over。需要监控干扰物的卡要显式写 related。
 8. **夹爪合着推物体也算“拿着”**：`holding` 等于“合爪 + 指面接触”，用拳头推、或者手里拿着笔推时碰到物体，都会被判成抓了它。非抓握类的卡要么张开手推，要么写成“不拿工具时夹着目标”。
 9. **开局“手里拿着”的初始化（BMK_INIT 的 holding）跟不会合爪的策略配不上**：物体被瞬移到夹爪里，可策略从第一步就发张开指令，0.7 s 后核对没抓住，整个回合被判无效。需要钩子在初始化期间替策略合上夹爪，或者在文档里写明这个前提。
 10. **污渍跟踪按绑定名认**（**已修**，分支 `fix-stain-binding`，`bmk/stain.py`、`bmk/adapters/geniesim_hook.py`）：原来绑定必须叫 `tool` 和 `surface`（`StainTracker.maybe`），否则污渍场根本不建，覆盖率谓词永远是假，也没有任何报错。

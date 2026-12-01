@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from .contract import AssetContract
 from .monitors import build_monitors
 from .predicates import EvalContext, eval_expr, warm_scans
+from .related import spec_related
 from .state import WorldState
 
 _LOGIC = {"all", "any", "not"}
@@ -50,7 +51,7 @@ class AtomJudge:
         self.t_hold = float(spec["t_hold"])
         self.debounce = float(spec.get("debounce_s", 0.1))
         self.ctx = EvalContext(bindings=bindings, contract=contract)
-        related = related_ids(self.ctx, spec.get("related", []))
+        related = related_ids(self.ctx, spec_related(spec, bindings))   # 没写 related 键 → 全部物体参数（bmk/related.py）
         self.monitors = build_monitors(spec["violations"], related)
 
         self.done = False

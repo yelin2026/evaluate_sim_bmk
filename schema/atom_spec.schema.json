@@ -31,7 +31,7 @@
     },
 
     "related": {
-      "description": "与本操作直接相关、不算“无关商品”的参数（J4 碰倒检测会跳过它们）",
+      "description": "与本操作直接相关、不算“无关商品”的参数：knock_over / push 跳过它们，drop_outside 只监控它们。不写此键时默认取全部物体参数（bmk/related.py）",
       "type": "array", "items": {"$ref": "#/$defs/ref"}
     },
 

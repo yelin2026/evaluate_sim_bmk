@@ -30,7 +30,7 @@
         }
       }
     },
-    "related": {"type": "array", "items": {"type": "string", "pattern": "^\\$[a-z_][a-z0-9_]*$"}},
+    "related": {"description": "同原子卡：knock_over / push 跳过、drop_outside 只监控这些参数；不写此键时默认取全部物体参数（bmk/related.py）", "type": "array", "items": {"type": "string", "pattern": "^\\$[a-z_][a-z0-9_]*$"}},
     "init": {"type": "array", "items": {"$ref": "#/$defs/init_op"}},
 
     "steps": {
