@@ -4,7 +4,7 @@
 #   bash tools/tracks/run_track.sh B <模型> [重复次数=2] [任务正则] [截止小时=8]   B 原子控制轨：原子任务 × 2 布局 × 2 次，开局在操作位
 #   bash tools/tracks/run_track.sh C <模型> [题库=out/tracks/qa_bank_v1]           C 离线推理题（不跑仿真，见 bmk/offline_qa/）
 #   bash tools/tracks/run_track.sh ref [K01|K02]                                     A 轨技能参考解（参数给真值，验证技能本身）
-#   bash tools/tracks/run_track.sh sens [K01|K02] <噪声>                             准入检查 2 敏感性：参考解 + 真值参数加噪声
+#   bash tools/tracks/run_track.sh sens [K01|K02] <噪声> [布局，如 034]               准入检查 2 敏感性：参考解 + 真值参数加噪声
 #        <噪声> 如 reach.point=0.03（抓取点 / 把手点往随机方向偏 3 cm）、pull_arc.direction=flip（开门方向反过来）
 # 准入检查（docs/three_track_eval.md 1.5）：1 上限 = ref（5 个布局全成功）；2 敏感性 = sens 0.01 / 0.03 / 0.05 / flip（成功率随噪声
 #   明显下降，偏 5 cm 必须失败）；3 区分度 = A <模型> 3 'open_microwave_l[0-4]$'，两三个模型（成功率不全 0、不全 100、模型间有差距）
@@ -56,10 +56,10 @@ case $TRACK in
              RUN_PREFIX=skillref_k02 bash tools/bmk.sh run "$(date -d '+3 hours' '+%Y-%m-%d %H:%M')" 'move_orange_l[0-4]$' ;;
     esac ;;
   sens)
-    K=${2:?K01 / K02}; NOISE=${3:?噪声，如 reach.point=0.03}
+    K=${2:?K01 / K02}; NOISE=${3:?噪声，如 reach.point=0.03}; LAYOUTS=${4:-0-4}   # 只跑参考解通过的布局，如 "034"
     case $K in
-      K01) CFGF=g2crsb90d_skill_ref_k01.json; MAN=configs/kosmo_g2m/open_microwave.json; FILT='open_microwave_l[0-4]$' ;;
-      K02) CFGF=g2crsb90d_skill_ref_k02.json; MAN=configs/kosmo_g2m/move_orange.json; FILT='move_orange_l[0-4]$' ;;
+      K01) CFGF=g2crsb90d_skill_ref_k01.json; MAN=configs/kosmo_g2m/open_microwave.json; FILT="open_microwave_l[$LAYOUTS]\$" ;;
+      K02) CFGF=g2crsb90d_skill_ref_k02.json; MAN=configs/kosmo_g2m/move_orange.json; FILT="move_orange_l[$LAYOUTS]\$" ;;
       *) echo "sens 只支持 K01 / K02"; exit 2 ;;
     esac
     TAG=$(echo "$NOISE" | tr -c 'A-Za-z0-9' '_' | sed 's/_*$//')
