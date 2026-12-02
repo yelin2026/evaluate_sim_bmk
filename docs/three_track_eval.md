@@ -4,7 +4,7 @@
 
 | 轨 | 接口 | 代码 | 启动 |
 |---|---|---|---|
-| A 技能轨（主榜） | 带参数、会失败的技能：`navigate_to`、`look_at`、`grasp`、`place`、`open_articulated`、`push_cart`、`release`、`retract` | `skills/`、`tools/skills/a2a_skill_serve.py` | `bash tools/tracks/run_track.sh A gemini` |
+| A 技能轨（主榜） | 原子操作（带参数、会失败）：`navigate_to`、`look_at`、`reach`、`approach`、`close_gripper`、`open_gripper`、`move_hand`、`rotate_wrist`、`pull_arc`、`shake`、`move_both_hands`、`retract`、`push_base`；任务 = 原子操作的组合，一次决策可给一串 | `skills/`、`tools/skills/a2a_skill_serve.py` | `bash tools/tracks/run_track.sh A gemini`（换清单：`A_MANIFEST=…`） |
 | B 原子控制轨 | 现有 motion 模式（末端位姿 + 夹爪 + 底盘位移），开局在操作位 | `tools/tracks/make_btrack.py`、`configs/tracks/btrack_g2m.json` | `bash tools/tracks/run_track.sh B gemini` |
 | C 离线推理题 | 一张头部相机图 + 一个问题，答坐标 / 选项 | `bmk/offline_qa/` | `generate` → `run` → `score` |
 
@@ -12,38 +12,51 @@
 
 ### 1.1 结构
 
-- `skills/library.py`：技能库。每个技能是一个生成器：`obs = yield 动作块`，仿真执行完回来下一帧观测；正常结束返回细节，失败抛 `SkillFailure(原因, 说明)`。不依赖 Agent2Act 的类（离线测试用假仿真，`tests/test_skills.py`）。
-- `skills/geometry.py`：图像点 + 深度 → base_link（Agent2Act 的头部 / 手腕相机标定 + 同一帧 RAW_UINT16 深度）、门面 RANSAC 拟合、夹爪姿态、四元数。
-- `skills/instructions.py`：给模型的技能说明（接在 Agent2Act 的 BASE_INSTRUCTIONS 后面）和每次决策上下文里的 `skills` 段（各相机图像尺寸、本回合调用 / 失败次数、上一次结果）。
+- `skills/atoms.py`：原子操作（2026-12-02 起技能 = 原子操作，任务 = 原子操作的组合）。每个原子操作是一个生成器：`obs = yield 动作块`，仿真执行完回来下一帧观测；正常结束返回 (细节, 观测)，失败抛 `SkillFailure(原因, 说明)`。`SequenceJob` 执行一次决策里的一串：决策时全部解析（用模型看到的那一帧），按顺序执行，哪一步失败就停。跨决策的记忆（这只手上次 reach 的目标点、看到的门面 / 门边）存在启动器里，底盘动过 5 cm / 3° 就作废。
+- `skills/library.py`：共用部件：参数解析（像素 + 深度 → base_link）、末端直线移动、到位 / 夹爪检查、门面几何（深度图拟合、沿门面找门边）。
+- `skills/planner.py`：手臂规划。`plan_poses` = 一串位姿的联合规划（MoveIt Task Constructor 式，K02 参考解的推广）：在最受约束的位姿（接触点）上多初值逆解，往前反解、往后正解，整串都满足约束（肘部朝外、关节余量）的分支里按离当前姿态的距离挑，再查“从当前姿态进入”途中不下探。
+- `skills/geometry.py`：相机标定、深度、门面 RANSAC / 俯视直线拟合、夹爪姿态、四元数。
+- `skills/instructions.py`：给模型的技能说明（接在 Agent2Act 的 BASE_INSTRUCTIONS 后面）和每次决策上下文里的 `skills` 段。
 - `skills/oracle.py`：诊断层 D2 的真值替换（见 1.4）。
-- `tools/skills/a2a_skill_serve.py`：启动器。照常起 genie_sim 自带的 Agent2Act（`scripts/serve_llm.py`），在进程里打补丁，genie_sim / Agent2Act 源码不改；先装导航补丁（`tools/nav/a2a_nav_serve.py`，`navigate_to` 原样复用），再装技能补丁。
-- 回合脚本 `tools/kosmo/p110_a2a_episode.sh`：`TRACK=A` 时换启动器，打开真值文件（导航定位用）、`SKILL_LOG`、导航加速和宣布完成后不空转（同 `a2a_nav_episode.sh`）。批跑 `p110_a2a_batch.sh` / `bmk.sh` 透传 `TRACK`、`SKILL_GT`。
+- `tools/skills/a2a_skill_serve.py`：启动器。照常起 genie_sim 自带的 Agent2Act（`scripts/serve_llm.py`），在进程里打补丁，genie_sim / Agent2Act 源码不改；先装导航补丁（`navigate_to` 原样复用），再装技能补丁。守底盘（每块带 POSE_DELTA 拉回决策时的位姿）、导航结束补一帧刷新观测、调用次数用完写 POLICY_DONE 结束回合都在这里。
+- 回合脚本 `tools/kosmo/p110_a2a_episode.sh`：`TRACK=A` 时换启动器，打开真值文件（导航定位用）、`SKILL_LOG`、导航加速和宣布完成后不空转；导航地图 / 地名表按场景选（`mk_store*` → `sandbox_store`，其余 kosmo 茶水间）；`SKILL_MAX_CALLS` 缺省 30。
+- 借鉴来源：genie_sim 自带的数据生成原语和 101 个任务脚本，对照见 `docs/genie_skill_reference.md`。
+- 离线测试：`tests/test_skill_atoms.py`（原子操作的组合、失败停在第几步、跨决策记忆、联合规划）、`tests/test_skills.py`（几何、门面、规划器、守底盘）。
 
 ### 1.2 模型看到的接口
 
-motion 决策里唯一的 waypoint 写成 `{"<技能>": {参数}}`。点的写法：`{"camera": "head" | "hand_left" | "hand_right", "pixel": [u, v]}`（模型看到的那张图上的像素，左上角原点；技能读同一帧深度反投影）或 `{"base": [x, y, z]}`（base_link，米）。
+motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；几个 waypoint = 一串，按顺序执行，第一个失败的就停，`skill_finished` 里给 `failed_step`（从 1 数）、原因、每一步做了什么。`navigate_to` 单独一次决策。点的写法：`{"camera": "head" | "hand_left" | "hand_right", "pixel": [u, v]}`（模型看到的那张图上的像素，左上角原点；技能读同一帧深度反投影）或 `{"base": [x, y, z]}`（base_link，米）。方向：up / down / forward / back / left / right（base_link）、advance / retreat（沿 / 逆夹爪接近方向）或向量。
 
-| 技能 | 参数 | 技能负责 | 失败原因 |
+| 原子操作 | 参数 | 做什么 | 失败原因 |
 |---|---|---|---|
 | `navigate_to` | 地名 / `[前, 左, 转角]` | 2.5D 地图 A*、避障、匀速走 | 无路、被挡、超时 |
 | `look_at` | `point` 或 `yaw_deg` | 转腰 | `out_of_range` |
-| `grasp` | `arm`、`point`、`approach`（top / front / 向量）、`fingers`、`finger_yaw_deg`、`insert_m` | 预抓取（张开）→ 直线贴近 → 合爪 → 抬起 | `ik_unreachable`、`blocked`、`closed_empty`、`slipped`、`no_depth` |
-| `place` | `arm`、`point`、`release_height_m` | 抬高 → 移到上方 → 下放 → 松爪 → 抬手（下放被挡不松手） | `not_holding`、`ik_unreachable`、`blocked` |
-| `open_articulated` | `arm`、`handle`、`direction`（left / right / up / down / pull）、`target_deg`、`pull_m` | 深度图拟合门面法向、沿铰链侧找门边估半径 → 抓把手 → 沿圆弧分步拉、每步按手实际位置修正半径 → 松手后退 | `closed_empty`、`slipped`、`blocked`、`no_progress`、`ik_unreachable` |
-| `push_cart` | `goal` | 握着车把时底盘按定位闭环转向 / 直走 / 转到终点朝向 | `not_holding`、`blocked`、`slipped` |
-| `release` / `retract` | `arm` | 松爪 / 空手收回安全姿态，拿着东西收到身前搬运位 | — |
+| `reach` | `arm`、`point`、`approach`（top / front / normal / 向量）、`fingers`、`finger_yaw_deg`、`standoff_m`（0.12）、`insert_m` | 手到目标点前方 standoff 处（空手时张开）；`normal` = 用深度估的面法向正对着进（门把手）；水平接近时记下门面和两侧门边 | `ik_unreachable`、`blocked`、`no_depth` |
+| `approach` | `arm`、`distance_m`（缺省到 reach 的目标点） | 沿夹爪接近方向直线前进，最后接触是正常的 | `blocked` |
+| `close_gripper` / `open_gripper` | `arm` | 合爪并保持 / 松手 | `closed_empty` |
+| `move_hand` | `arm`、`direction`、`distance_m` | 直线移动（抬起、放低、退开、按压、推、拉抽屉） | `blocked`、`slipped` |
+| `rotate_wrist` | `arm`、`angle_deg`、`axis` | 绕夹爪中心转（倒） | `slipped` |
+| `pull_arc` | `arm`、`direction`（left / right / up / down）、`target_deg` | 握着把手沿圆弧拉开：半径先验 = reach 时找到的门边，边拉边按手的实际位置修正；到目标角度停，不松手 | `not_holding`、`slipped`、`blocked`、`no_progress`、`ik_unreachable` |
+| `shake` | `arm`、`angle_deg`、`times`、`axis` | 握着东西来回摇 | `not_holding`、`slipped` |
+| `move_both_hands` | `direction`、`distance_m` | 两只手握着同一件东西一起直线移动 | `not_holding`、`slipped` |
+| `retract` | `arm` | 空手收回安全姿态，拿着东西收到身前搬运位 | `slipped` |
+| `push_base` | `goal` | 握着车把时底盘按定位闭环转向 / 直走 / 转到终点朝向 | `not_holding`、`blocked`、`slipped` |
 
-原则（报告 A 轨 1–4）：参数由模型给，技能不读真值（定位例外：底盘世界位姿用钩子真值，同导航）；技能如实返回失败原因但不教模型怎么改；技能不判成功（`skill_finished` 只说 executed / failed，不报门角度）；技能集对所有模型相同，每次调用记进 `skill_log.jsonl`。
+常见组合：抓 = reach + approach + close_gripper + move_hand(up)；放 = reach(支撑面上的点，insert_m 为负、standoff 0.10) + approach + open_gripper + move_hand(up)；开门 = reach(把手，normal) + approach + close_gripper + pull_arc，再 open_gripper + move_hand(retreat) + retract。
 
-严格模式（缺省）：直接给 `left_pose` / `right_pose` / `waist_yaw` / `grippers` 的决策被拒（那是 B 轨）；`base_move` 缺省允许（`SKILL_ALLOW_BASE_MOVE=0` 关）。只带 `duration_s` 的 waypoint 是原地等。
+**规划跨步骤一致**：reach 和紧跟其后同一只手的 approach / move_hand / rotate_wrist（中间可以夹这只手的开合爪）整串联合规划；整串解不通就一步都不执行（`failed_step` = 1）。reach 单独给时按“贴近 + 抬起 10 cm”预留可行性。模型一次给出整段，规划更可靠（技能说明里写明，所有模型相同）。
 
-执行细节：技能的第一块只是 2 步原地保持（Agent2Act runtime 会把规划出的第一块截到 `execute_steps`），之后由 step 补丁直接下发、不截断（同导航）。末端移动按 5 cm 一段拆成直线路点（关节空间插值时手会在半路下探，12-01 K01 L0 撞过台面）；局部逆解不收敛时用多初值重解、关节插值过去（同参考解 `orange_ik.py` 的做法）。技能执行期间不写 trace。
+原则（报告 A 轨 1–4）：参数由模型给，技能不读真值（定位例外：底盘世界位姿用钩子真值，同导航）；技能如实返回失败原因但不教模型怎么改；技能不判成功（`skill_finished` 只说 executed / failed，不报门角度）；技能集对所有模型相同，每个原子操作记进 `skill_log.jsonl`（`finished` 一个操作一条，`sequence_finished` 一串一条）。
+
+严格模式（缺省）：直接给 `left_pose` / `right_pose` / `waist_yaw` / `grippers` 的决策被拒（那是 B 轨）；`base_move` 缺省允许（`SKILL_ALLOW_BASE_MOVE=0` 关）。只带 `duration_s` 的 waypoint 是原地等。调用上限按决策数算（一串算一次，`SKILL_MAX_CALLS` 缺省 30），用完写 POLICY_DONE 结束回合（失败的技能不耗仿真时间，判定卡的 t_max 触发不了）。
+
+执行细节：一串的第一块只是 2 步原地保持（Agent2Act runtime 会把规划出的第一块截到 `execute_steps`），之后由 step 补丁直接下发、不截断（同导航）。没有规划器时（离线测试）末端按 5 cm 一段拆成直线路点。技能执行期间不写 trace。
 
 ### 1.3 配置
 
 - `configs/skills/g2crsb90d.json`：技能参数（夹爪中心偏移、开合值、合空阈值、跟踪容差、预抓取距离、门半径先验……），字段见 `SkillConfig`。
 - `configs/agent2act/g2crsb90d_gemini4argon_skill.json`、`g2crsb90d_opus55_skill.json`：被测模型配置，和 motion 版一样，只关掉五候选（技能一次决策一个调用）。
-- `configs/agent2act/g2crsb90d_skill_ref_k01.json`、`_k02.json`：技能参考解（脚本规划器，参数 `{"gt": true}` 取真值）。实施步骤 1 的通过标准：参数给真值时，参考解用这些技能完成 K01–K02 全部 5 个布局（`run_track.sh ref K01`）。
+- `configs/agent2act/g2crsb90d_skill_ref_k01.json`、`_k02.json`：技能参考解（脚本规划器，原子操作串，reach / pull_arc 的参数 `{"gt": true}` 取真值）。只用来查技能代码，不是评测必经步骤。实施步骤 1 的通过标准：参数给真值时，参考解用这些技能完成 K01–K02 全部 5 个布局（`run_track.sh ref K01`）。
 
 ### 1.4 诊断层 D2（真值替换）
 
@@ -51,13 +64,13 @@ motion 决策里唯一的 waypoint 写成 `{"<技能>": {参数}}`。点的写�
 
 | 开关 | 看什么是瓶颈 |
 |---|---|
-| `open_articulated.handle` | 指点 |
-| `open_articulated.direction` | 判断铰接方向 |
+| `reach.point` | 指点（把手 / 抓取点 / 放置点） |
+| `reach.approach` | 接近方向 |
+| `pull_arc.direction` | 判断铰接方向 |
 | `navigate_to.goal` | 站位（对应 O2） |
-| `grasp.point` / `place.point` | 抓取点 / 放置点 |
 | `feedback` | 察觉失败：每次 `skill_finished` 附真值反馈（门角度、物体位置、夹爪接触） |
 
-例：`SKILL_GT=open_articulated.direction bash tools/tracks/run_track.sh A gemini 1 'open_microwave_l[0-4]$'`。
+例：`SKILL_GT=pull_arc.direction bash tools/tracks/run_track.sh A gemini 1 'open_microwave_l[0-4]$'`。
 
 ## 2. B 原子控制轨
 
@@ -79,7 +92,7 @@ motion 决策里唯一的 waypoint 写成 `{"<技能>": {参数}}`。点的写�
 
 - 离线测试 `tests/test_skills.py` 全过（假仿真：抓取 / 合空 / 逆解失败 / 放置 / 搬运位 / 开门收敛 / 半径反馈修正 / 方向错失败 / 推车成功 / 被挡）。
 - 仿真冒烟（mm-dev4b，技能参考解）：见文末记录。
-- 待办：`push_cart` 和 K03 接入（报告实施步骤 4）；五层报告页面接三轨数据（步骤 5，`track_summary.py` 已出数据）；C 轨题库 v1 人工抽查 30 题；多模型对比（步骤 6）。
+- 待办：`push_base` 和 K03 接入（报告实施步骤 4）；原子操作在仿真里用参考解 + 模型各跑一批（2026-12-02 重构后还没跑）；五层报告页面接三轨数据（步骤 5，`track_summary.py` 已出数据）；C 轨题库 v1 人工抽查 30 题；多模型对比（步骤 6）。
 
 ### 仿真冒烟记录（2026-12-01，mm-dev4b，技能参考解 = 脚本规划器 + 真值参数）
 

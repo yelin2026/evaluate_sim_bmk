@@ -107,8 +107,10 @@ else
     [ "$SERVE" = scripts/serve_llm.py ] || { echo "TRACK=A 不能和 ORACLE=$ORACLE 同时用（A 轨的真值替换用 SKILL_GT）" > "$W/preflight_failed"; exit 6; }
     SERVE="$CODE/tools/skills/a2a_skill_serve.py"
     export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
-      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}"
-    export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/kosmo_teahouse} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/kosmo_teahouse.json} \
+      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-30}
+    # 导航地图 / 地名表按场景选（bmkgen 超市 BMK = genie sandbox store；其余 = kosmo 茶水间）
+    case "$TASK" in *mk_store*|*sandbox_store*) NAV_SCENE=sandbox_store ;; *) NAV_SCENE=kosmo_teahouse ;; esac
+    export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/$NAV_SCENE} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/$NAV_SCENE.json} \
       NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
     # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
     if [ "${NAV_FAST:-1}" = 1 ]; then export NAV_FAST_FILE="$W/nav_active" BMK_NAV_FAST_FILE="$W/nav_active"; rm -f "$W/nav_active"; fi

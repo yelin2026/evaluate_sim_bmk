@@ -43,7 +43,8 @@ def main(run, trace=False):
                 print(f"   issued {e.get('skill')} gt={e.get('gt') or ''}{extra}")
             elif k == "finished":
                 print(f"   finished {e.get('skill')} {e.get('result')} {e.get('reason') or ''} "
-                      f"{(e.get('message') or '')[:220]} chunks={e.get('chunks')} wall={e.get('wall_s')}")
+                      f"{(e.get('message') or '')[:220]} chunks={e.get('chunks')} wall={e.get('wall_s')}"
+                      + (f" drift={e['base_drift_max']}" if e.get("base_drift_max") else ""))
                 if trace and e.get("trace"):
                     print("     trace", json.dumps(e["trace"])[:800])
             elif k in ("gt_error",):

@@ -5,7 +5,7 @@
 #   bash tools/tracks/run_track.sh C <模型> [题库=out/tracks/qa_bank_v1]           C 离线推理题（不跑仿真，见 bmk/offline_qa/）
 #   bash tools/tracks/run_track.sh ref [K01|K02]                                     A 轨技能参考解（参数给真值，验证技能本身）
 # <模型>：gemini（Gemini 4 Argon，经本机 19800 Vertex 代理）| opus（Opus 5.5，经本机桥）| 直接写 configs/agent2act/ 下的配置名
-# 环境变量：SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
+# 环境变量：A_MANIFEST（A 轨换清单）、SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
 # 每次重复是单独一个 run（run id 前缀 track<轨>_<模型>_r<k>），按 GPU 槽排队；汇总：
 #   python3 tools/tracks/track_summary.py $SIM_ROOT/out/<run id>... --md summary.md [--atomic configs/tracks/btrack_g2m.json]
 set -euo pipefail
@@ -21,11 +21,11 @@ model_cfg() {   # <模型> <A|B>
   esac
   if [ "$t" = A ]; then echo "${base}_skill.json"; else echo "${base}.json"; fi
 }
-G2M_A=configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json
+G2M_A=${A_MANIFEST:-configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json}   # A_MANIFEST：别的清单（如 bmkgen 评测包装好后的 configs/bmkgen/<项目>/manifest.json，逗号分隔）
 export PIN_GPU=${PIN_GPU:-1} GPUS=${GPUS:-"0 1 2 3"} MAX_PARALLEL=${MAX_PARALLEL:-5}
 case $TRACK in
   A)
-    REPS=${3:-3}; FILTER=${4:-'(open_microwave|move_orange)_l[0-4]$'}; H=${5:-4}
+    REPS=${3:-3}; FILTER=${4:-'(open_microwave|move_orange)_l[0-4]$'}; H=${5:-4}   # 用 A_MANIFEST 时任务正则一般给 .
     CFG=$(model_cfg "$MODEL" A)
     for k in $(seq 1 "$REPS"); do
       TRACK=A POLICY=a2a A2A_CONFIG=$CFG MANIFEST=$G2M_A RUN_PREFIX=trackA_${MODEL%.json}_r$k${SKILL_GT:+_gt} \

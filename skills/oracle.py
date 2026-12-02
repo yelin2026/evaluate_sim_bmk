@@ -1,9 +1,9 @@
 """诊断层 D2 在 A 轨上的真值替换：每个技能参数可以单独换成真值，看哪一项是瓶颈（BMK 三轨测评设计 · D2 真值替换在 A 轨上更好用）。
 
-  SKILL_GT=open_articulated.handle      把手点换成真值      → “指点”是不是瓶颈
-  SKILL_GT=open_articulated.direction   开门方向换成真值    → “判断铰接方向”是不是瓶颈
+  SKILL_GT=reach.point                  reach 的目标点换成真值（把手 / 抓取点 / 放置点） → “指点”是不是瓶颈
+  SKILL_GT=reach.approach               接近方向换成真值（正对门面 / 从上方）
+  SKILL_GT=pull_arc.direction           开门方向换成真值    → “判断铰接方向”是不是瓶颈
   SKILL_GT=navigate_to.goal             导航目标换成参考站位 → “站位”是不是瓶颈（对应 O2）
-  SKILL_GT=grasp.point / place.point    抓取点 / 放置点换成真值
   SKILL_GT=feedback                     每次技能结束在 skill_finished 里附真值反馈（门的角度、物体位置、夹爪接触）
                                         → “察觉失败”是不是瓶颈
 多个用逗号连。真值来源：清单条目（SKILL_MANIFEST + SKILL_TASK：站位、放置点、微波炉几何）+ 钩子写的 BMK_TARGET_FILE（物体在
@@ -116,39 +116,42 @@ class GtProvider:
         return hinge, handle, n_w
 
     def gt_args(self, name: str) -> dict:
-        """该技能的全部真值参数（base_link 系的点用 {"base": [...]}）。"""
+        """该原子操作的全部真值参数（base_link 系的点用 {"base": [...]}；方向用 base_link 向量）。"""
         t = self.task
-        if name == "open_articulated" and t == "open_microwave":
+        if t == "open_microwave" and name in ("reach", "pull_arc"):
             hinge, handle, n_w = self._microwave()
-            # 参考解：夹爪中心停在把手竖杆中心前 1.5 cm（沿手指方向），左手
-            p = self.world_to_base(handle + n_w * 0.015)
             n_b = self.dir_world_to_base(n_w)
+            if name == "reach":
+                # 参考解：夹爪中心停在把手竖杆中心前 1.5 cm（沿手指方向），左手，正对门面
+                p = self.world_to_base(handle + n_w * 0.015)
+                return {"arm": "left", "point": {"base": p.round(4).tolist()},
+                        "approach": (-n_b).round(4).tolist()}
             d_left = np.cross(n_b, [0.0, 0.0, 1.0])
             side = "left" if (self.world_to_base(hinge) - self.world_to_base(handle)) @ d_left > 0 else "right"
-            return {"arm": "left", "handle": {"base": p.round(4).tolist()}, "direction": side, "target_deg": 85.0}
-        if name == "grasp" and t == "move_orange_to_table":
+            return {"arm": "left", "direction": side, "target_deg": 85.0}
+        if t == "move_orange_to_table" and name == "reach":
+            pl = self.entry.get("plan", {})
+            if self.holding():
+                # 放：夹爪中心停在放置点上方 release 高度（橘子底离台面 5 mm，同参考解 place）
+                geo = self.entry["bindings"]["geo"]
+                p = self.world_to_base([pl["place_xy"][0], pl["place_xy"][1], geo["goal_top_z"]])
+                return {"arm": "right", "point": {"base": p.round(4).tolist()}, "approach": "top",
+                        "insert_m": -0.037, "standoff_m": 0.10}
             tg = self.targets()
             o = np.array(tg["objects"][self.entry["bindings"]["orange"]], float)
-            pl = self.entry.get("plan", {})
             # 参考解：从上方抓，夹爪中心在球心下方 pad（-0.024）、往前 grasp_dx。高度按参考解的 plan.orange_z（世界系）：
             # 真值文件的“物体中心”比它低约 1.5 cm，按真值文件算指尖会扎进台面 1.6 cm（12-01 K02 L2 停在台面上）
             o = o + np.array([pl.get("grasp_dx", 0.01), 0.0, 0.0])
             if pl.get("orange_z") is not None:
                 bp, Rb = np.array(tg["base"]["pos"], float), np.array(tg["base"]["rot"], float)
-                ow = Rb @ o + bp                                    # 抓取点的世界坐标，高度换成参考解的
+                ow = Rb @ o + bp
                 ow[2] = float(pl["orange_z"])
                 o = Rb.T @ (ow - bp)
-            # 两指朝向不给：参考解对球形橘子在几个朝向里挑逆解走得通的（技能的 GRASP_YAWS 同一套）
+            # 两指朝向不给：对球形橘子在几个朝向里挑逆解走得通的（atoms._reach_rotations，同参考解 orange_ik.YAWS）
             return {"arm": "right", "point": {"base": o.round(4).tolist()}, "approach": "top",
                     "insert_m": -float(pl.get("pad", -0.024))}
-        if name == "place" and t == "move_orange_to_table":
-            pl, geo = self.entry["plan"], self.entry["bindings"]["geo"]
-            p = self.world_to_base([pl["place_xy"][0], pl["place_xy"][1], geo["goal_top_z"]])
-            return {"arm": "right", "point": {"base": p.round(4).tolist()}, "release_height_m": 0.037}
         if name == "navigate_to":
             return {"goal": self.stance_goal()}
-        if name in ("retract", "release"):
-            return {"arm": "both"}
         raise KeyError(f"no ground truth for {name} in task {t or '(none)'}")
 
     def stance_goal(self):
