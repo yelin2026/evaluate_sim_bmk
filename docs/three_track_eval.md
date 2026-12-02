@@ -37,6 +37,11 @@ motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；�
 | `move_hand` | `arm`、`direction`、`distance_m` | 直线移动（抬起、放低、退开、按压、推、拉抽屉） | `blocked`、`slipped` |
 | `rotate_wrist` | `arm`、`angle_deg`、`axis` | 绕夹爪中心转（倒） | `slipped` |
 | `pull_arc` | `arm`、`direction`（left / right / up / down）、`target_deg` | 握着把手沿圆弧拉开：半径先验 = reach 时找到的门边，边拉边按手的实际位置修正；到目标角度停，不松手 | `not_holding`、`slipped`、`blocked`、`no_progress`、`ik_unreachable` |
+| `set_gripper` | `arm`、`closure`（0 全开 – 1 全合） | 夹爪开到指定程度（夹子、软东西） | — |
+| `push_arc` | `arm`、`direction`（铰链侧）、`target_deg` | 不抓握，手贴着门面沿圆弧往离开机器人的方向推（关门 / 推开往外开的门）；和 `pull_arc` 共用圆弧和半径修正 | `blocked`、`no_progress`、`ik_unreachable` |
+| `wipe` | `arm`、`size_m` [宽, 高]、`passes`、`press_m` | 以手当前位置为中心在面内来回擦，压进 press_m；面法向取这只手上次 reach 看到的面，没有就当水平台面 | `blocked`、`slipped` |
+| `give` | `arm`、`point`（人手的位置）、`timeout_s` | 拿着东西伸过去（保持姿态），等对方拉（手被拉离 1.5 cm 或夹爪开合变化）再松手后退 | `not_taken`（还拿着）、`not_holding` |
+| `set_posture` | `height`（low / normal / high）或 `height_delta_m`、`lean_deg` | G2 body 关节 1–3：关节 1 = −a、2 = 2a、3 = −a + 前倾，腰高约 0.144 + 0.74·cos a（低约 −12 cm，高约 +22 cm）；转腰 / 侧倾不变 | `out_of_range`、`blocked` |
 | `insert` | `arm`、`point`（插入口）、`direction`（缺省向下）、`pre_m`（0.05）、`depth_m`（0.03） | 拿着东西保持当前姿态，先在插入口外 pre_m 对准，再沿插入方向慢速直线插到 depth_m（越过插入口的深度），不松手；同 genie `PlaceConfig.pre_insert_offset` 的做法 | `not_holding`、`blocked`（报 `inserted_m`）、`slipped`、`ik_unreachable` |
 | `shake` | `arm`、`angle_deg`、`times`、`axis` | 握着东西来回摇 | `not_holding`、`slipped` |
 | `move_both_hands` | `direction`、`distance_m` | 两只手握着同一件东西一起直线移动 | `not_holding`、`slipped` |
@@ -134,6 +139,7 @@ token 怎么来：`tools/tracks/llm_usage.py` 在进程里包一层 Agent2Act �
 
 - 离线测试 `tests/test_skills.py` 全过（假仿真：抓取 / 合空 / 逆解失败 / 放置 / 搬运位 / 开门收敛 / 半径反馈修正 / 方向错失败 / 推车成功 / 被挡）。
 - 仿真冒烟（mm-dev4b，技能参考解）：见文末记录。
+- 48 个原子操作卡（`specs/atoms/`）和技能的对应（12-02）：37 个能用现有技能组合；GRASP.CLUTTER / CONSTRAINED 等 cuRobo，DEF.* 仿真跑不了（libuipc），NAV.TERRAIN 待测；为 NAV.POSTURE、DEX.TOOL、ART.HINGE.CLOSE、DEX.WIPE、HRI.GIVE 补了 set_posture、set_gripper、push_arc、wipe、give。
 - 待办：`push_base` 和 K03 接入（报告实施步骤 4）；原子操作在仿真里用参考解 + 模型各跑一批（2026-12-02 重构后还没跑）；五层报告页面接三轨数据（步骤 5，`track_summary.py` 已出数据）；C 轨题库 v1 人工抽查 30 题；多模型对比（步骤 6）。
 
 ### 仿真冒烟记录（2026-12-01，mm-dev4b，技能参考解 = 脚本规划器 + 真值参数）
