@@ -39,7 +39,7 @@ JSON
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
- "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
@@ -228,8 +228,20 @@ settle() {   # 回合结束后归档：$1 条目名 $2 任务 $3 第几次 $4 �
 PAR=${MAX_PARALLEL:-3}
 PT=${QUEUE_PAR_TOTAL:-$PAR}
 n=$(cat "$Q/total")
+# 整台机器同时跑的回合上限（跨 run 算；12-02 mm-dev4 同时 18 个回合，仿真被拖慢）：每个在跑的回合在 host_running/<机器> 下
+# 留一个记号（内容是它的进程号），进程不在了的记号当作残留清掉
+HOSTMAX=${HOST_MAX_EPISODES:-12}
+HR="${OUTB%/out/*}/host_running/$HOST"; mkdir -p "$HR"
+host_running() {
+  local c=0 f
+  for f in "$HR"/*; do
+    [ -f "$f" ] || continue
+    if kill -0 "$(cat "$f" 2>/dev/null)" 2>/dev/null; then c=$((c + 1)); else rm -f "$f"; fi
+  done
+  echo $c
+}
 while true; do
-  while [ "$(jobs -rp | wc -l)" -ge "$PAR" ]; do sleep 15; done
+  while [ "$(jobs -rp | wc -l)" -ge "$PAR" ] || [ "$(host_running)" -ge "$HOSTMAX" ]; do sleep 15; done
   [ "$(date +%s)" -lt $((DEADLINE - 600)) ] || { echo "[batch] 离截止不到 10 分钟，不再取新回合"; break; }
   if ! item=$(claim); then
     # 没有待跑的：本机或别的机器还有在跑的（可能失败重排回来），等一会儿再看；都跑完了才结束
@@ -244,6 +256,8 @@ while true; do
   budget=$(( (DEADLINE - 600 - now) * PT / (left + 1) ))
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
+  # 每回合墙钟上限（EP_WALL_MAX_MIN 分钟；A 轨缺省 40）：失败的回合不再拖满时限，一个 BMK 的总时长由最慢的回合决定
+  if [ -n "${EP_WALL_MAX_MIN:-}" ]; then cap=$(( now + EP_WALL_MAX_MIN * 60 + 600 )); [ $dl -le $cap ] || dl=$cap; fi
   budget=$(( dl - 600 - now ))
   echo "[batch] 第 $((10#${item%%_*} + 1))/$n 个（第 $try 次，$HOST）：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
   need=$("$HOST_PY" - "$OUTB/need_wall.json" "$task" <<'PY'
@@ -252,7 +266,8 @@ print(json.load(open(sys.argv[1]))["need_wall_s"].get(sys.argv[2]) or 0)
 PY
 )
   [ "${need:-0}" -gt 0 ] && [ "$budget" -lt "$need" ] && echo "[batch] 提醒：$task 走满判定卡时限约要 $((need / 60)) 分钟墙钟，只分到 $((budget / 60)) 分钟，成绩会被时间截断"
-  ( run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}"; settle "$item" "$task" "$try" "$line" ) < /dev/null &
+  ( echo $BASHPID > "$HR/$RUN_ID.$item"; run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}"; settle "$item" "$task" "$try" "$line"
+    rm -f "$HR/$RUN_ID.$item" ) < /dev/null &
   sleep 30     # 错开启动
 done
 wait
