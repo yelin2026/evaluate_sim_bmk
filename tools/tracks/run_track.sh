@@ -4,13 +4,17 @@
 #   bash tools/tracks/run_track.sh B <模型> [重复次数=2] [任务正则] [截止小时=8]   B 原子控制轨：原子任务 × 2 布局 × 2 次，开局在操作位
 #   bash tools/tracks/run_track.sh C <模型> [题库=out/tracks/qa_bank_v1]           C 离线推理题（不跑仿真，见 bmk/offline_qa/）
 #   bash tools/tracks/run_track.sh ref [K01|K02]                                     A 轨技能参考解（参数给真值，验证技能本身）
+#   bash tools/tracks/run_track.sh sens [K01|K02] <噪声>                             准入检查 2 敏感性：参考解 + 真值参数加噪声
+#        <噪声> 如 reach.point=0.03（抓取点 / 把手点往随机方向偏 3 cm）、pull_arc.direction=flip（开门方向反过来）
+# 准入检查（docs/three_track_eval.md 1.5）：1 上限 = ref（5 个布局全成功）；2 敏感性 = sens 0.01 / 0.03 / 0.05 / flip（成功率随噪声
+#   明显下降，偏 5 cm 必须失败）；3 区分度 = A <模型> 3 'open_microwave_l[0-4]$'，两三个模型（成功率不全 0、不全 100、模型间有差距）
 # <模型>：gemini（Gemini 4 Argon，经本机 19800 Vertex 代理）| opus（Opus 5.5，经本机桥）| 直接写 configs/agent2act/ 下的配置名
 # 环境变量：A_MANIFEST（A 轨换清单）、SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
 # 每次重复是单独一个 run（run id 前缀 track<轨>_<模型>_r<k>），按 GPU 槽排队；汇总：
 #   python3 tools/tracks/track_summary.py $SIM_ROOT/out/<run id>... --md summary.md [--atomic configs/tracks/btrack_g2m.json]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-TRACK=${1:?A / B / C / ref}; MODEL=${2:-gemini}
+TRACK=${1:?A / B / C / ref / sens}; MODEL=${2:-gemini}
 model_cfg() {   # <模型> <A|B>
   local m=$1 t=$2 base
   case $m in
@@ -51,5 +55,15 @@ case $TRACK in
       K02) TRACK=A POLICY=a2a A2A_CONFIG=g2crsb90d_skill_ref_k02.json MANIFEST=configs/kosmo_g2m/move_orange.json \
              RUN_PREFIX=skillref_k02 bash tools/bmk.sh run "$(date -d '+3 hours' '+%Y-%m-%d %H:%M')" 'move_orange_l[0-4]$' ;;
     esac ;;
-  *) echo "轨：A / B / C / ref"; exit 2 ;;
+  sens)
+    K=${2:?K01 / K02}; NOISE=${3:?噪声，如 reach.point=0.03}
+    case $K in
+      K01) CFGF=g2crsb90d_skill_ref_k01.json; MAN=configs/kosmo_g2m/open_microwave.json; FILT='open_microwave_l[0-4]$' ;;
+      K02) CFGF=g2crsb90d_skill_ref_k02.json; MAN=configs/kosmo_g2m/move_orange.json; FILT='move_orange_l[0-4]$' ;;
+      *) echo "sens 只支持 K01 / K02"; exit 2 ;;
+    esac
+    TAG=$(echo "$NOISE" | tr -c 'A-Za-z0-9' '_' | sed 's/_*$//')
+    TRACK=A SKILL_GT_NOISE=$NOISE POLICY=a2a A2A_CONFIG=$CFGF MANIFEST=$MAN RUN_PREFIX=sens_${K}_$TAG \
+      bash tools/bmk.sh run "$(date -d '+3 hours' '+%Y-%m-%d %H:%M')" "$FILT" ;;
+  *) echo "轨：A / B / C / ref / sens"; exit 2 ;;
 esac

@@ -23,6 +23,8 @@ from typing import Optional
 
 import numpy as np
 
+from . import truth_guard
+
 CODE = Path(__file__).resolve().parents[1]
 
 
@@ -33,9 +35,19 @@ def _get(d, path):
 
 
 class GtProvider:
-    def __init__(self, entry: dict, targets_file: str, hook_dir: str, keys: set, nav=None):
+    def __init__(self, entry: dict, targets_file: str, hook_dir: str, keys: set, nav=None, noise: str = "",
+                 seed: Optional[int] = None):
         self.entry, self.targets_file, self.hook_dir, self.keys = entry, targets_file, hook_dir, keys
         self.nav = nav
+        # 敏感性检查（准入检查 2）：真值参数上加噪声，如 "reach.point=0.03,pull_arc.direction=flip"
+        self.noise = []
+        for item in (noise or "").split(","):
+            k, _, v = item.strip().partition("=")
+            sk, _, param = k.partition(".")
+            if sk and param and v:
+                self.noise.append((sk, param, v))
+        import random
+        self.rng = random.Random(seed if seed is not None else (hash(entry.get("task", "")) & 0xFFFF))
         self.feedback = "feedback" in keys
         self.task = entry.get("kosmo_task") or ""
         if nav is not None:
@@ -54,13 +66,16 @@ class GtProvider:
                 if m.get("task") == task:
                     entry = m
         keys = {k.strip() for k in os.environ.get("SKILL_GT", "").split(",") if k.strip()}
+        seed = os.environ.get("SKILL_NOISE_SEED")
         return cls(entry, os.environ.get("BMK_TARGET_FILE", ""),
-                   os.environ.get("SKILL_HOOK_DIR") or os.environ.get("BMK_OUT", ""), keys, nav)
+                   os.environ.get("SKILL_HOOK_DIR") or os.environ.get("BMK_OUT", ""), keys, nav,
+                   os.environ.get("SKILL_GT_NOISE", ""), int(seed) if seed else None)
 
     # ------------------------------------------------------------ 真值读取
     def targets(self, wait_s: float = 20.0) -> Optional[dict]:
         """钩子每 0.25 s 写一次真值文件；回合一开始（第一次决策时）可能还没写出来，等一会儿（12-01 K02 开局就抓，4/5 没拿到真值）。"""
         import time
+        truth_guard.check_call("targets")
         t0 = time.time()
         while True:
             try:
@@ -88,6 +103,7 @@ class GtProvider:
         return any((tg.get("gripper_contacts") or {}).get(a) for a in ("left", "right"))
 
     def last_state(self) -> Optional[dict]:
+        truth_guard.check_call("hook states")
         p = Path(self.hook_dir) / "states.jsonl" if self.hook_dir else None
         if not p or not p.exists():
             return None
@@ -105,6 +121,7 @@ class GtProvider:
 
     # ------------------------------------------------------------ 各任务的真值参数
     def _microwave(self):
+        truth_guard.check_call("microwave geometry")
         sys.path.insert(0, str(CODE / "tools/kosmo/g2m"))
         import mw_geom as G   # noqa: E402
         m = self.entry
@@ -177,7 +194,7 @@ class GtProvider:
                 if k not in args:
                     args[k] = v
                     used.append(f"{name}.{k}")
-            return args, used
+            return self._apply_noise(name, args, used)
         for key in self.keys:
             sk, _, param = key.partition(".")
             if sk != name or not param:
@@ -189,6 +206,35 @@ class GtProvider:
             if param in gt:
                 args[param] = gt[param]
                 used.append(key)
+        return self._apply_noise(name, args, used)
+
+    FLIP = {"left": "right", "right": "left", "up": "down", "down": "up"}
+
+    def _apply_noise(self, name, args, used):
+        """只改换成了真值的参数：点在垂直接近方向的平面里往随机方向偏 v 米；direction=flip 反向。"""
+        for sk, param, v in self.noise:
+            if sk != name or f"{name}.{param}" not in used:
+                continue
+            if param == "point" and isinstance(args.get("point"), dict) and "base" in args["point"]:
+                p = np.array(args["point"]["base"], float)
+                ap = args.get("approach", "top")
+                if isinstance(ap, (list, tuple)):
+                    z = np.array(ap, float)
+                elif ap == "top":
+                    z = np.array([0.0, 0.0, -1.0])
+                else:
+                    z = np.array([p[0], p[1], 0.0])
+                z = z / np.linalg.norm(z)
+                e1 = np.cross(z, [0.0, 0.0, 1.0])
+                e1 = e1 / np.linalg.norm(e1) if np.linalg.norm(e1) > 1e-3 else np.array([0.0, 1.0, 0.0])
+                e2 = np.cross(z, e1)
+                a = self.rng.uniform(0, 2 * math.pi)
+                p = p + (math.cos(a) * e1 + math.sin(a) * e2) * float(v)
+                args["point"] = {"base": p.round(4).tolist()}
+                used.append(f"{name}.{param}~{v}")
+            elif param == "direction" and v == "flip" and args.get("direction") in self.FLIP:
+                args["direction"] = self.FLIP[args["direction"]]
+                used.append(f"{name}.{param}~flip")
         return args, used
 
     def navigate_goal(self, goal):

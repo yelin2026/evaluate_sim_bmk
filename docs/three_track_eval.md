@@ -72,6 +72,27 @@ motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；�
 
 例：`SKILL_GT=pull_arc.direction bash tools/tracks/run_track.sh A gemini 1 'open_microwave_l[0-4]$'`。
 
+### 1.5 保证测得出差异：四条规则 + 三项准入检查
+
+借鉴 genie_sim 的原语时（`docs/genie_skill_reference.md`），执行部分照搬，目标全部换成模型给的参数。四条规则写进代码：
+
+| 规则 | 怎么保证 |
+|---|---|
+| 1. 技能内部不能调任何真值接口（物体位姿 / 尺寸、抓取标注、关节信息、判定状态） | `skills/truth_guard.py`：技能解析参数和执行期间（启动器 `with truth_guard.active()`）一旦读真值文件（`states.jsonl`、`result.json`、`BMK_TARGET_FILE`、BMK 清单、资产交互 / 抓取标注）或调真值提供器（`skills/oracle.py`）就抛 `TruthAccessError`；唯一例外是导航定位读底盘位姿（同导航）。静态检查：技能代码里不能出现 `get_object_pose` 等 genie 真值接口名（`tests/test_skill_atoms.py`）。诊断层 D2 的真值替换在技能开始之前做，替换了什么记进日志 |
+| 2. 候选展开只在模型给的点附近 | `reach` 先试模型给的点本身 × 绕接近方向的转角（从上往下、没给两指朝向：0–165° 每 15°；其余 ±30°），都解不出才试点附近 ±1、±2 cm（`SkillConfig.cand_*`）。范围写进技能说明，所有模型相同；实际用了哪个偏移 / 转角记进结果（`plan.candidate_offset_cm`、`candidate_rotation_deg`） |
+| 3. 失败只说是什么失败，不说该怎么改 | 失败信息只有原因和发生了什么（差多少厘米、第几步）；技能说明里也不写“站近一点”“方向反了”这类建议 |
+| 4. 技能不判任务成功 | 只说动作做完了；`pull_arc` 估的手转过的角度只进日志（`trace`），给模型的 `skill_finished` 里去掉 |
+
+每加一个技能（或一类任务），三项检查都通过才进 A 轨：
+
+| 检查 | 做法 | 通过标准 |
+|---|---|---|
+| 1. 上限 | 参数全给真值跑参考解：`run_track.sh ref K01` | 5 个布局全部成功（技能本身够用，失败不会怪到技能头上） |
+| 2. 敏感性 | 真值参数加噪声：`run_track.sh sens K02 reach.point=0.01`、`=0.03`、`=0.05`，`sens K01 pull_arc.direction=flip`（`SKILL_GT_NOISE`，点往垂直接近方向的随机方向偏；同一任务种子固定） | 成功率随噪声明显下降；偏 5 cm、方向反过来必须失败。偏 5 cm 还能成功 = 技能替模型修正太多，缩小候选展开范围 |
+| 3. 区分度 | 两三个模型各跑 K01 × 5 布局 × 3 次：`run_track.sh A gemini 3 'open_microwave_l[0-4]$'`、`… A opus 3 …` | 成功率不全 0%、也不全 100%，模型之间有差距 |
+
+汇总：`tools/tracks/track_summary.py` 按轨道标签分组（回合目录的 `track` 文件：`A <真值替换|-> [ref] [noise=…]`），参考解、各噪声档、各模型分开出成功率和 Wilson 区间。
+
 ## 2. B 原子控制轨
 
 就是现有 motion 模式，范围缩小：`python3 tools/tracks/make_btrack.py` 生成 `configs/tracks/btrack_g2m.json`（开微波炉门、抓起橘子 × L0/L1，每条带 `atomic_checkpoint`）。回合脚本 `SWEEP_START_ALPHA=0` 把底座开局放到参考站位（`specs/diagnosis/reference/kosmo_g2m.json`）。原子成功 = 判定卡该检查点达成（K01 `door_60`，K02 `lifted`）。“放进车”“推车 1 m”两个原子任务等 K03 移动版参考解 5/5 后在 `make_btrack.py` 的 `ATOMIC` 里加。频率：新模型首测、季度复测。

@@ -107,7 +107,7 @@ else
     [ "$SERVE" = scripts/serve_llm.py ] || { echo "TRACK=A 不能和 ORACLE=$ORACLE 同时用（A 轨的真值替换用 SKILL_GT）" > "$W/preflight_failed"; exit 6; }
     SERVE="$CODE/tools/skills/a2a_skill_serve.py"
     export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
-      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-30}
+      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-30} SKILL_GT_NOISE="${SKILL_GT_NOISE:-}"
     # 导航地图 / 地名表按场景选（bmkgen 超市 BMK = genie sandbox store；其余 = kosmo 茶水间）
     case "$TASK" in *mk_store*|*sandbox_store*) NAV_SCENE=sandbox_store ;; *) NAV_SCENE=kosmo_teahouse ;; esac
     export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/$NAV_SCENE} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/$NAV_SCENE.json} \
@@ -118,8 +118,10 @@ else
       export POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_GRACE_S=${POLICY_DONE_GRACE:-5}
       rm -f "$W/policy_done"
     fi
-    case "$A2A_CFG" in *_skill_ref_*) export SKILL_ALLOW_GT_ARGS=1 ;; esac    # 参考解脚本：参数 {"gt": true} 取真值
-    echo "A ${SKILL_GT:-}" > "$W/track"
+    REF_TAG=
+    case "$A2A_CFG" in *_skill_ref_*) export SKILL_ALLOW_GT_ARGS=1; REF_TAG=ref ;; esac    # 参考解脚本：参数 {"gt": true} 取真值
+    # 轨道标签：A <真值替换> [ref] [noise=…]（tools/tracks/track_summary.py 按它分组；准入检查的上限 / 敏感性）
+    echo "A ${SKILL_GT:--}${REF_TAG:+ $REF_TAG}${SKILL_GT_NOISE:+ noise=$SKILL_GT_NOISE}" > "$W/track"
   fi
   # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
   # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）

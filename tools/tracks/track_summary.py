@@ -8,7 +8,7 @@
   nav_log.jsonl        navigate_to 的调用（导航技能，tools/nav/a2a_nav_serve.py）
   server.log           规划器决策次数、模型单次用时
   start_epoch / end_epoch   墙钟
-  track                A 轨回合脚本写的“A <SKILL_GT>”；没有 = B 轨 / 旧 motion 模式
+  track                A 轨回合脚本写的“A <SKILL_GT|-> [ref] [noise=…]”；没有 = B 轨 / 旧 motion 模式
 汇总：
   Task      严格成功率 + Wilson 95% 区间（按任务、按轨分开）
   Subtask   检查点达成率；B 轨原子任务按清单里 atomic_checkpoint 的达成率
@@ -64,7 +64,8 @@ def episode(d, atomic=None):
     tr = open(f"{d}/track").read().split() if os.path.exists(f"{d}/track") else []
     out["track"] = tr[0] if tr else ("B" if os.path.exists(f"{d}/sweep_start_alpha")
                                      and open(f"{d}/sweep_start_alpha").read().strip() in ("0", "0.0") else "motion")
-    out["skill_gt"] = tr[1] if len(tr) > 1 else ""
+    # 轨道标签 "A <真值替换|-> [ref] [noise=…]"：参考解 / 敏感性检查（加噪声）各自成组
+    out["skill_gt"] = " ".join(t for t in tr[1:] if t != "-")
     res = sorted(glob.glob(f"{d}/hook/*/result.json"))
     if res:
         r = json.load(open(res[-1])).get("result") or {}
