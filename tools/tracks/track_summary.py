@@ -7,6 +7,8 @@
   skill_log.jsonl      A 轨每次技能调用（tools/skills/a2a_skill_serve.py）：技能名、结果、失败原因、动作块数、墙钟
   nav_log.jsonl        navigate_to 的调用（导航技能，tools/nav/a2a_nav_serve.py）
   server.log           规划器决策次数、模型单次用时
+  llm_usage.jsonl      每次模型调用的输入 / 输出 token、思考 token、用时、成败（tools/tracks/llm_usage.py）
+  ../run_config.json   被测模型配置（a2a_config），llm_usage 里没有模型名时用它
   start_epoch / end_epoch   墙钟
   track                A 轨回合脚本写的“A <SKILL_GT|-> [ref] [noise=…]”；没有 = B 轨 / 旧 motion 模式
 汇总：
@@ -14,6 +16,9 @@
   Subtask   检查点达成率；B 轨原子任务按清单里 atomic_checkpoint 的达成率
   Instruction 每种技能调用的成功率（executed / 调用）、平均每回合调用次数、失败原因分布
   时间      墙钟、决策次数、技能调用次数；单位成本：每个成功回合的墙钟 / 模型调用次数
+  模型榜单  按（轨, 真值替换 / 参考解标签, 模型）分组：得分（检查点进度均值 × 100）、成功率、步数（每回合模型决策次数）、
+            输入 / 输出 token（每回合合计，输出含思考 token）、用时（每回合墙钟，及其中模型调用占的时间）、每个成功回合的
+            token 和用时
 """
 import glob
 import json
@@ -75,7 +80,7 @@ def episode(d, atomic=None):
                    failure_tags=r.get("failure_tags") or [])
     else:
         out.update(success=None, end="running/no_result", checkpoints={})
-    if atomic and task in atomic:
+    if atomic and task in atomic and out["track"] == "B":
         cp = atomic[task]
         out["atomic_checkpoint"] = cp
         out["atomic_success"] = bool(out["checkpoints"].get(cp)) if out["success"] is not None else None
@@ -108,6 +113,25 @@ def episode(d, atomic=None):
     # 决策次数 = 规划器调用（Agent2Act 的 agent2act.jsonl 里 planner 决策事件；没有就按 server.log 的模型调用数）
     a2a = _jsonl(f"{d}/agent2act.jsonl")
     dec = sum(1 for e in a2a if e.get("status") in ("issued", "planned", "planner_decision")) or len(lat)
+    usage = _jsonl(f"{d}/llm_usage.jsonl")
+    if usage:
+        ok = [u for u in usage if u.get("outcome") == "ok"]
+        out.update(model=next((u["model"] for u in usage if u.get("model")), None),
+                   llm_calls_ok=len(ok), llm_calls_failed=len(usage) - len(ok),
+                   input_tokens=sum(int(u.get("input_tokens") or 0) for u in ok),
+                   output_tokens=sum(int(u.get("output_tokens") or 0) for u in ok),
+                   thinking_tokens=sum(int(u.get("thinking_tokens") or 0) for u in ok),
+                   llm_time_s=round(sum(float(u.get("duration_s") or 0) for u in usage), 1))
+    else:
+        out.update(model=None, llm_calls_ok=None, llm_calls_failed=None, input_tokens=None, output_tokens=None,
+                   thinking_tokens=None, llm_time_s=None)
+    if not out["model"]:
+        rc = os.path.join(os.path.dirname(d.rstrip("/")), "run_config.json")
+        try:
+            cfg = json.load(open(rc)).get("a2a_config") or ""
+            out["model"] = re.sub(r"^g2crsb90d_|\.json$|_skill$", "", re.sub(r"\.json$", "", cfg)) or None
+        except (OSError, ValueError):
+            pass
     out.update(decisions=dec, llm_calls=len(lat), llm_median_s=round(statistics.median(lat), 1) if lat else None,
                skill_calls=len(calls), skill_failures=sum(c["result"] == "failed" for c in calls), calls=calls)
     return out
@@ -154,6 +178,76 @@ def summarize(eps):
                                 "failure_reasons": dict(s["reasons"])} for name, s in sorted(skills.items())}
         rows.append(row)
     return rows
+
+
+def _mean(vals):
+    vals = [v for v in vals if v is not None]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
+def leaderboard(eps):
+    """模型榜单（同截图里的大模型 + agent 榜单）：每组 = (轨, 标签, 模型)，跨任务合计。"""
+    done = [e for e in eps if e["success"] is not None]
+    groups = defaultdict(list)
+    for e in done:
+        groups[(e["track"], e["skill_gt"] or "-", e.get("model") or "?")].append(e)
+    rows = []
+    for (track, gt, model), es in groups.items():
+        k, n = sum(e["success"] for e in es), len(es)
+        p, lo, hi = wilson(k, n)
+        prog = [e.get("progress") for e in es if isinstance(e.get("progress"), (int, float))]
+        tok_in = [e["input_tokens"] for e in es if e.get("input_tokens") is not None]
+        tok_out = [e["output_tokens"] for e in es if e.get("output_tokens") is not None]
+        row = {"track": track, "label": gt, "model": model, "episodes": n, "success": k, "rate": p, "wilson95": [lo, hi],
+               "score": round(100 * sum(prog) / len(prog), 2) if prog else None,
+               "steps_mean": _mean([e["decisions"] for e in es]),
+               "steps_median": statistics.median([e["decisions"] for e in es]),
+               "llm_calls_failed_mean": _mean([e.get("llm_calls_failed") for e in es]),
+               "input_tokens_mean": _mean(tok_in), "output_tokens_mean": _mean(tok_out),
+               "thinking_tokens_mean": _mean([e.get("thinking_tokens") for e in es]),
+               "tokens_episodes": len(tok_in),
+               "duration_min_mean": _mean([e["wall_min"] for e in es]),
+               "llm_time_min_mean": _mean([e["llm_time_s"] / 60 if e.get("llm_time_s") is not None else None
+                                           for e in es]),
+               "tasks": sorted({e["family"] for e in es})}
+        if k:
+            row["tokens_per_success"] = round((sum(tok_in) + sum(tok_out)) / k) if tok_in else None
+            row["duration_min_per_success"] = round(sum(e["wall_min"] or 0 for e in es) / k, 1)
+        rows.append(row)
+    rows.sort(key=lambda r: (r["track"], r["label"], -(r["rate"] or 0), -(r["score"] or 0)))
+    rank, last = 0, None
+    for r in rows:
+        key = (r["track"], r["label"])
+        rank = 1 if key != last else rank + 1
+        r["rank"], last = rank, key
+    return rows
+
+
+def _k(v):
+    if v is None:
+        return "—"
+    return f"{v / 1000:.1f}K" if v >= 1000 else f"{v:.0f}"
+
+
+def _dur(m):
+    if m is None:
+        return "—"
+    return f"{int(m)}m {int(round((m - int(m)) * 60)):02d}s"
+
+
+def leaderboard_md(rows):
+    L = ["**模型榜单**（每组按成功率排，同分按得分；token、用时为每回合平均）", "",
+         "| 轨 · 标签 | 排名 | 模型 | 得分 | 成功率 [Wilson 95%] | 步数 | 输入 / 输出 token | 用时 | 其中模型调用 | 每成功 token / 用时 | 回合 |",
+         "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        lo, hi = r["wilson95"]
+        tpe = (f"{_k(r.get('tokens_per_success'))} / {_dur(r.get('duration_min_per_success'))}"
+               if r["success"] else "—")
+        L.append(f"| {r['track']} · {r['label']} | {r['rank']} | {r['model']} | {'—' if r['score'] is None else r['score']} | "
+                 f"{r['rate']:.2%} [{lo:.0%}, {hi:.0%}] | {r['steps_mean']} | "
+                 f"{_k(r['input_tokens_mean'])} / {_k(r['output_tokens_mean'])} | {_dur(r['duration_min_mean'])} | "
+                 f"{_dur(r['llm_time_min_mean'])} | {tpe} | {r['episodes']} |")
+    return "\n".join(L) + "\n"
 
 
 def to_md(rows, eps):
@@ -205,9 +299,10 @@ def main(argv):
             if os.path.exists(f"{d}/start_epoch"):
                 eps.append(episode(d, atomic))
     rows = summarize(eps)
+    board = leaderboard(eps)
     if js:
-        json.dump({"groups": rows, "episodes": eps}, open(js, "w"), ensure_ascii=False, indent=1)
-    text = to_md(rows, eps)
+        json.dump({"leaderboard": board, "groups": rows, "episodes": eps}, open(js, "w"), ensure_ascii=False, indent=1)
+    text = leaderboard_md(board) + "\n" + to_md(rows, eps)
     if md:
         open(md, "w").write(text)
     print(text)

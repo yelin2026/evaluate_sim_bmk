@@ -126,7 +126,9 @@ else
   # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
   # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）
   PP=src; [ -n "${RUNS_DIR:-}" ] && PP="src${PYTHONPATH:+:$PYTHONPATH}"
-  PYTHONPATH="$PP" nohup /usr/bin/python3.12 "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  # 每次模型调用的步数 / 输入输出 token / 用时（tools/tracks/llm_usage.py）：所有 Agent2Act 启动脚本都经 a2a_usage_serve.py 包一层
+  export LLM_USAGE_LOG="$W/llm_usage.jsonl"
+  PYTHONPATH="$PP" nohup /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
 A2A=$!
