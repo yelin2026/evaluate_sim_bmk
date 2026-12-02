@@ -37,10 +37,14 @@ motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；�
 | `move_hand` | `arm`、`direction`、`distance_m` | 直线移动（抬起、放低、退开、按压、推、拉抽屉） | `blocked`、`slipped` |
 | `rotate_wrist` | `arm`、`angle_deg`、`axis` | 绕夹爪中心转（倒） | `slipped` |
 | `pull_arc` | `arm`、`direction`（left / right / up / down）、`target_deg` | 握着把手沿圆弧拉开：半径先验 = reach 时找到的门边，边拉边按手的实际位置修正；到目标角度停，不松手 | `not_holding`、`slipped`、`blocked`、`no_progress`、`ik_unreachable` |
+| `insert` | `arm`、`point`（插入口）、`direction`（缺省向下）、`pre_m`（0.05）、`depth_m`（0.03） | 拿着东西保持当前姿态，先在插入口外 pre_m 对准，再沿插入方向慢速直线插到 depth_m（越过插入口的深度），不松手；同 genie `PlaceConfig.pre_insert_offset` 的做法 | `not_holding`、`blocked`（报 `inserted_m`）、`slipped`、`ik_unreachable` |
 | `shake` | `arm`、`angle_deg`、`times`、`axis` | 握着东西来回摇 | `not_holding`、`slipped` |
 | `move_both_hands` | `direction`、`distance_m` | 两只手握着同一件东西一起直线移动 | `not_holding`、`slipped` |
+| `both_arms` | `left`、`right`：各一个原子操作（reach / approach / move_hand / rotate_wrist / 开合爪 / insert） | 两只手同时各做一个操作（genie `dual_act`）：各自规划、各自生成动作块，按步合成一块下发（启动器 `merge_arm_chunks`）；两臂之间不查碰撞 | 子操作的失败原因 + `arm`（哪只手） |
 | `retract` | `arm` | 空手收回安全姿态，拿着东西收到身前搬运位 | `slipped` |
 | `push_base` | `goal` | 握着车把时底盘按定位闭环转向 / 直走 / 转到终点朝向 | `not_holding`、`blocked`、`slipped` |
+
+拿着东西做 `reach`（没给 approach / fingers / finger_yaw_deg）时**保持当前夹爪姿态**：东西不被转歪，竖直往下放，候选只绕竖直轴转（±90°，每 15°），`arm` 缺省是拿着东西的那只手（genie 放置时只调绕竖直轴的转角）。`pull_arc` 圆弧上个别点逆解不出时跳过往后试，连续 3 次才停（genie `max_consecutive_failures`），结果里报 `skipped_arc_points`。
 
 常见组合：抓 = reach + approach + close_gripper + move_hand(up)；放 = reach(支撑面上的点，insert_m 为负、standoff 0.10) + approach + open_gripper + move_hand(up)；开门 = reach(把手，normal) + approach + close_gripper + pull_arc，再 open_gripper + move_hand(retreat) + retract。
 
