@@ -1,6 +1,9 @@
 """三轨测评 A / B 轨的回合汇总（docs/three_track_eval.md 第 5 节“报告与打分”的数据层）。只用标准库。
 
   python3 tools/tracks/track_summary.py <run 目录> [...] [--json out.json] [--md out.md] [--atomic configs/tracks/btrack_g2m.json]
+                                       [--proxy-log <Gemini 代理的 bridge_calls.jsonl> ...]
+  --proxy-log：没有 llm_usage.jsonl 的回合（12-02 20:14 之前起的），把 server.log 里每次模型调用（结束时刻 + 用时）和代理日志
+               一一对上（结束时刻差 ≤ 3 s、用时差 ≤ 2 s），补上 token；token_source = proxy_match，matched 记对上了几次
 
 每个回合（<run>/<任务>/）读：
   hook/*/result.json   成败、检查点（判定卡）
@@ -130,6 +133,7 @@ def episode(d, atomic=None):
         try:
             cfg = json.load(open(rc)).get("a2a_config") or ""
             out["model"] = re.sub(r"^g2crsb90d_|\.json$|_skill$", "", re.sub(r"\.json$", "", cfg)) or None
+            out["model_from"] = "config"
         except (OSError, ValueError):
             pass
     out.update(decisions=dec, llm_calls=len(lat), llm_median_s=round(statistics.median(lat), 1) if lat else None,
@@ -178,6 +182,74 @@ def summarize(eps):
                                 "failure_reasons": dict(s["reasons"])} for name, s in sorted(skills.items())}
         rows.append(row)
     return rows
+
+
+def _server_calls(d, start_epoch):
+    """server.log 的 llm_http_finished → [(结束时刻 epoch, 用时 s, 成败)]。时刻是 UTC 的 HH:MM:SS，日期取回合开始那天。"""
+    import datetime as _dt
+    out = []
+    if start_epoch is None or not os.path.exists(f"{d}/server.log"):
+        return out
+    day = _dt.datetime.fromtimestamp(start_epoch, _dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    base = day.timestamp()
+    for ln in open(f"{d}/server.log", errors="replace"):
+        if "llm_http_finished" not in ln:
+            continue
+        m = re.match(r"(\d\d:\d\d:\d\d) ", ln)
+        dur = re.search(r"duration_s=([\d.]+)", ln)
+        if not m or not dur:
+            continue
+        t = base + _hms(m.group(1))
+        if t < start_epoch - 60:
+            t += 86400
+        out.append((t, float(dur.group(1)), "outcome=ok" in ln))
+    return out
+
+
+def fill_from_proxy(eps, proxy_files):
+    recs = []
+    for f in proxy_files:
+        for r in _jsonl(f):
+            if isinstance(r.get("wall"), (int, float)) and isinstance(r.get("secs"), (int, float)):
+                recs.append(r)
+    recs.sort(key=lambda r: r["wall"])
+    used = set()
+    for e in eps:
+        if e.get("input_tokens") is not None:
+            continue
+        try:
+            st = int(open(f"{e['dir']}/start_epoch").read())
+        except (OSError, ValueError):
+            continue
+        calls = _server_calls(e["dir"], st)
+        if not calls:
+            continue
+        tin = tout = tth = matched = 0
+        model = None
+        for t, dur, ok in calls:
+            best, bi = None, None
+            for i, r in enumerate(recs):
+                if i in used or abs(r["wall"] - t) > 3 or abs(r["secs"] - dur) > 2:
+                    continue
+                sc = abs(r["wall"] - t) + abs(r["secs"] - dur)
+                if best is None or sc < best:
+                    best, bi = sc, i
+            if bi is None:
+                continue
+            used.add(bi)
+            r = recs[bi]
+            matched += 1
+            model = model or r.get("model")
+            tin += int(r.get("in_tokens") or 0)
+            th = int(r.get("thought_tokens") or 0)
+            tout += int(r.get("out_tokens") or 0) + th
+            tth += th
+        okn = sum(ok for _, _, ok in calls)
+        e.update(input_tokens=tin, output_tokens=tout, thinking_tokens=tth, llm_calls_ok=okn,
+                 llm_calls_failed=len(calls) - okn, llm_time_s=round(sum(d for _, d, _ in calls), 1),
+                 token_source="proxy_match", token_matched=f"{matched}/{len(calls)}")
+        if model and (not e.get("model") or e.get("model_from") == "config"):
+            e["model"] = model
 
 
 def _mean(vals):
@@ -279,7 +351,7 @@ def to_md(rows, eps):
 
 
 def main(argv):
-    runs, js, md, atomic_f = [], None, None, None
+    runs, js, md, atomic_f, proxies = [], None, None, None, []
     it = iter(argv)
     for a in it:
         if a == "--json":
@@ -288,6 +360,8 @@ def main(argv):
             md = next(it)
         elif a == "--atomic":
             atomic_f = next(it)
+        elif a == "--proxy-log":
+            proxies.append(next(it))
         else:
             runs.append(a)
     atomic = None
@@ -298,6 +372,8 @@ def main(argv):
         for d in sorted(glob.glob(f"{run}/*/")):
             if os.path.exists(f"{d}/start_epoch"):
                 eps.append(episode(d, atomic))
+    if proxies:
+        fill_from_proxy(eps, proxies)
     rows = summarize(eps)
     board = leaderboard(eps)
     if js:

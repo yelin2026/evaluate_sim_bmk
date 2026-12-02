@@ -75,3 +75,29 @@ def test_leaderboard_ranks_by_rate_then_score(tmp_path):
         eps.append(TS.episode(_episode(run, "move_orange_l0", succ, prog, u, 60, 1)))
     board = TS.leaderboard(eps)
     assert [(r["model"], r["rank"]) for r in board] == [("m2", 1), ("m1", 2), ("m3", 3)]
+
+
+def test_proxy_log_backfills_tokens_by_timing(tmp_path):
+    import datetime as dt
+    run = tmp_path / "run_old"
+    d = _episode(run, "open_microwave_l2", True, 1.0, [], 300, 2)
+    os.remove(os.path.join(d, "llm_usage.jsonl"))
+    start = int(dt.datetime(2026, 12, 2, 11, 5, 0, tzinfo=dt.timezone.utc).timestamp())
+    open(os.path.join(d, "start_epoch"), "w").write(str(start))
+    open(os.path.join(d, "end_epoch"), "w").write(str(start + 300))
+    open(os.path.join(d, "server.log"), "w").write(
+        "11:06:36 INFO a llm_http_started sequence=1\n"
+        "11:07:41 INFO a llm_http_finished sequence=1 outcome=ok duration_s=64.92 http_status=200\n"
+        "11:08:00 INFO b llm_http_finished sequence=2 outcome=ok duration_s=10.00 http_status=200\n")
+    t1 = start + 2 * 60 + 41
+    proxy = tmp_path / "calls.jsonl"
+    proxy.write_text("".join(json.dumps(r) + "\n" for r in [
+        {"model": "gemini-4-argon", "wall": t1 + 0.6, "secs": 64.5, "in_tokens": 22000, "out_tokens": 800, "thought_tokens": 200},
+        {"model": "gemini-4-argon", "wall": t1 + 0.4, "secs": 20.0, "in_tokens": 999, "out_tokens": 9},   # 别的回合（用时对不上）
+        {"model": "gemini-4-argon", "wall": start + 180.3, "secs": 10.2, "in_tokens": 21000, "out_tokens": 500}]))
+    eps = [TS.episode(d)]
+    TS.fill_from_proxy(eps, [str(proxy)])
+    e = eps[0]
+    assert e["token_source"] == "proxy_match" and e["token_matched"] == "2/2"
+    assert e["input_tokens"] == 43000 and e["output_tokens"] == 1500 and e["thinking_tokens"] == 200
+    assert e["model"] == "gemini-4-argon"
