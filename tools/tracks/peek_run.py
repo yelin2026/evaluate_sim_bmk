@@ -37,12 +37,16 @@ def main(run, trace=False):
             elif k == "issued":
                 extra = ""
                 r = e.get("resolved") or {}
-                if r.get("door_estimate"):
-                    de = r["door_estimate"]
-                    extra = f" n={de.get('n')} r={de.get('r')}({de.get('radius_source')}) off={de.get('plane_offset_m')}"
+                for item in (r if isinstance(r, list) else [r]):          # 原子操作串：[{名字: 解析结果}, …]
+                    rr = next(iter(item.values())) if isinstance(item, dict) and len(item) == 1 else item
+                    if isinstance(rr, dict) and rr.get("surface"):
+                        sf = rr["surface"]
+                        extra += f" surface={sf.get('kind')} n={sf.get('n')} edges={sf.get('edges')}"
                 print(f"   issued {e.get('skill')} gt={e.get('gt') or ''}{extra}")
+            elif k == "sequence_finished":
+                print(f"   => {e.get('skills')} {e.get('result')} step={e.get('failed_step') or ''} wall={e.get('wall_s')}")
             elif k == "finished":
-                print(f"   finished {e.get('skill')} {e.get('result')} {e.get('reason') or ''} "
+                print(f"   finished {e.get('step') or ''} {e.get('skill')} {e.get('result')} {e.get('reason') or ''} "
                       f"{(e.get('message') or '')[:220]} chunks={e.get('chunks')} wall={e.get('wall_s')}"
                       + (f" drift={e['base_drift_max']}" if e.get("base_drift_max") else ""))
                 if trace and e.get("trace"):
