@@ -93,6 +93,23 @@ motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；�
 
 汇总：`tools/tracks/track_summary.py` 按轨道标签分组（回合目录的 `track` 文件：`A <真值替换|-> [ref] [noise=…]`），参考解、各噪声档、各模型分开出成功率和 Wilson 区间。
 
+### 1.6 模型榜单指标：得分、成功率、步数、token、用时
+
+大模型 + agent 的评测不只看成功率，`tools/tracks/track_summary.py` 的模型榜单（Markdown 第一张表，JSON 的 `leaderboard`）每组（轨、标签、模型）给出：
+
+| 指标 | 口径 | 来源 |
+|---|---|---|
+| 得分 | 检查点进度均值 × 100（判定卡的分步进度，没做完也有部分分） | `hook/*/result.json` 的 `progress` |
+| 成功率 | 严格成功 / 回合，加 Wilson 95% 区间 | 判定卡 |
+| 步数 | 每回合模型决策次数（均值，另给中位）；失败的模型调用另计 | `agent2act.jsonl` |
+| 输入 / 输出 token | 每回合合计的均值；输出含思考 token（另列其中思考部分），Anthropic 的输入含缓存读写 | `llm_usage.jsonl` |
+| 用时 | 每回合墙钟均值；另给其中模型调用的时间（分开“模型慢”和“仿真慢”） | `start_epoch` / `end_epoch`、`llm_usage.jsonl` |
+| 每成功成本 | 每个成功回合的 token 和用时 | 同上 |
+
+每组按成功率排，同分按得分。A、B 轨分开排；参考解、真值替换、敏感性噪声各自成组。
+
+token 怎么来：`tools/tracks/llm_usage.py` 在进程里包一层 Agent2Act 的 `ResponsesPlanner._send_http`（所有规划器的父类），每次模型调用写一行 `llm_usage.jsonl`：Gemini 的 `usageMetadata`、Anthropic / OpenAI 的 `usage` 都认（Agent2Act 自己的日志只认后两种）。回合脚本把所有 Agent2Act 启动经 `tools/tracks/a2a_usage_serve.py` 包一层（A、B 轨和 D2 都有）。2026-12-02 20:14 之前起的回合没有这个文件：`--proxy-log <Gemini 代理的 bridge_calls.jsonl>` 按每次调用的结束时刻和用时跟代理日志一一对上补 token（`token_source = proxy_match`）。
+
 ## 2. B 原子控制轨
 
 就是现有 motion 模式，范围缩小：`python3 tools/tracks/make_btrack.py` 生成 `configs/tracks/btrack_g2m.json`（开微波炉门、抓起橘子 × L0/L1，每条带 `atomic_checkpoint`）。回合脚本 `SWEEP_START_ALPHA=0` 把底座开局放到参考站位（`specs/diagnosis/reference/kosmo_g2m.json`）。原子成功 = 判定卡该检查点达成（K01 `door_60`，K02 `lifted`）。“放进车”“推车 1 m”两个原子任务等 K03 移动版参考解 5/5 后在 `make_btrack.py` 的 `ATOMIC` 里加。频率：新模型首测、季度复测。
