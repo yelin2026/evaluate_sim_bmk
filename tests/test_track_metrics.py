@@ -42,7 +42,8 @@ def _episode(run, task, success, progress, usage, wall_s, decisions, track="A -"
     (d / "end_epoch").write_text(str(1000 + wall_s))
     (d / "track").write_text(track)
     (d / "llm_usage.jsonl").write_text("".join(json.dumps(u) + "\n" for u in usage))
-    (d / "agent2act.jsonl").write_text("".join(json.dumps({"status": "issued"}) + "\n" for _ in range(decisions)))
+    (d / "agent2act.jsonl").write_text("".join(json.dumps({"status": st}) + "\n" for _ in range(decisions)
+                                               for st in ("planned", "issued")))                # 每次决策两条
     return str(d) + "/"
 
 

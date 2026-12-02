@@ -115,7 +115,9 @@ def episode(d, atomic=None):
                           "wall_s": e.get("wall_s"), "gt": []})
     # 决策次数 = 规划器调用（Agent2Act 的 agent2act.jsonl 里 planner 决策事件；没有就按 server.log 的模型调用数）
     a2a = _jsonl(f"{d}/agent2act.jsonl")
-    dec = sum(1 for e in a2a if e.get("status") in ("issued", "planned", "planner_decision")) or len(lat)
+    # 每次决策 agent2act.jsonl 里同时有 planned 和 issued 两条：只数一种（12-02 两种都数，步数翻倍）
+    st = Counter(e.get("status") for e in a2a)
+    dec = st.get("planned") or st.get("issued") or st.get("planner_decision") or len(lat)
     usage = _jsonl(f"{d}/llm_usage.jsonl")
     if usage:
         ok = [u for u in usage if u.get("outcome") == "ok"]
