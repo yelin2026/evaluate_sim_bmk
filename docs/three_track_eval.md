@@ -127,6 +127,17 @@ token 怎么来：`tools/tracks/llm_usage.py` 在进程里包一层 Agent2Act �
 - 轨道标签加 `curobo`（如 `A - ref curobo`），和不开 cuRobo 的结果分组对比。
 - 环境坑：torch（Isaac 自带）和 warp 各 dlopen 一份 libcuda（镜像 rootfs 一份、`/usr/lib` 一份），同进程两份驱动 → warp `CUDA error 304`；回合脚本给技能服务 `LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libcuda.so.1`、`CUDA_VISIBLE_DEVICES=本回合的卡`。ESDF 体素障碍（`Scene(voxel=…)`）实测不生效（IK 目标放进墙里照样成功），改用网格。
 - 自检：`tools/skills/curobo_probe.py`（空场景 / 方块，单次规划约 0.8 s）、`tools/skills/curobo_depth_check.py`（合成深度一堵矮墙：不给深度直线穿墙，给深度翻过墙顶，规划约 2.4 s，建场景约 0.1 s）。cuRobo 的 `gripper_*_center_link` 比我们的 TCP 沿工具轴远 4.4 cm，只做关节到关节规划所以不受影响。
+- 躯干碰撞球：genie 的 G2 配置躯干只有 2 个 r=0.079 的球（真实躯干宽 33 cm、深 35 cm），手臂转过来会刮躯干；`configs/curobo/g2_crsb90d_torso_spheres.json` 是按仿真机器人 `robot_fix.usda` 躯干凸包拟合的 16 个球，缺省替换（`CUROBO_TORSO_SPHERES=none` 关掉）。
+- 离线回放：`SKILL_CUROBO_DUMP=1` 把每次 reach 的 cuRobo 输入（深度、内外参、关节、目标）存到回合目录 `curobo_dump/`，`tools/skills/curobo_replay.py` / `curobo_torso_check.py` 不起仿真复现。
+
+**安装（新机器）**：mm-dev4 / mm-dev4b 已装在共享盘 `$SIM/opt/curobo_py312`，直接用。别的机器在跑仿真的宿主机环境里：
+
+```bash
+source $SIM/bin/geniesim-host-env.rc        # 和技能服务同一个 python3.12，要有 Isaac 自带的 torch / warp
+bash tools/skills/install_curobo.sh [安装目录，缺省 $SIM/opt/curobo_py312]
+```
+
+脚本做的事：克隆 NVlabs/curobo 并检出 3fd54dc；构建用 setuptools_scm 8.x（10 需要 vcs_versioning）；`pip --target` 装进单独目录（不动镜像 site-packages），依赖 `cuda-core==0.7.0`（和 Isaac 自带的 cuda-bindings 12.9 兼容）、cuda-pathfinder、numpy-quaternion、yourdfpy；不需要 nvcc（核函数走 warp / NVRTC）。最后自检：导入 + 在 GPU 上建 G2 规划器、空场景规划一次（约 0.5 s；“with blocker” 那一项目标在方块里，失败是对的）。装在别处时给回合设 `CUROBO_DIR=<安装目录>`。用的时候回合脚本加 `SKILL_CUROBO=1`（自动给技能服务加 `LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libcuda.so.1` 和本回合的卡）。
 
 ## 2. B 原子控制轨
 
