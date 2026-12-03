@@ -599,6 +599,12 @@ def grip_norm(side, q):
 
 
 ARMKIN, EE_IK = None, {}
+# Comparison config C (fixed base + whole-body IK, README_sonic.md "三种运控对比"): EE_WHOLE=1 solves the "ee" palm
+# targets with the waist in the IK (tools/g1/arm_ik.py ik_whole); KIN_BASE=1 on the fixed base moves the robot by
+# base_vel kinematically (teleport each control row, not physical walking).
+EE_WHOLE = os.environ.get("EE_WHOLE", "0") == "1"
+KIN_BASE = os.environ.get("KIN_BASE", "0") == "1"
+KIN_POSE = []
 GOAL = None                  # tools/g1/base_goal.py BaseGoal (floating base)
 # Waist guard (SONIC): SONIC walks / turns only with a straight torso. Agent2Act "looked around" with the waist
 # (waist yaw 1.3 -> 2.25 rad, K01 a2f_walk_float_L0_r2): a base_goal [0, 0, 0.85] then swung the robot around and
@@ -1042,7 +1048,7 @@ try:
                 lo = np.array([BASE_VEL_LIM[k][0] for k in ("vx", "vy", "wz")])
                 hi = np.array([BASE_VEL_LIM[k][1] for k in ("vx", "vy", "wz")])
                 fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
-                if not FLOATING:
+                if not FLOATING and not KIN_BASE:
                     fields.pop("base_vel")          # base-fix: ignored
             if SONIC and "base_height" in act:
                 set_base_height(act["base_height"])
@@ -1088,7 +1094,15 @@ try:
                         for n, v in zip(jn, fields["q"][min(r, len(fields["q"]) - 1)]):
                             if n in idx:
                                 row[idx[n]] = float(v)
-                    for side, Ts in ee.items():      # palm targets -> arm joints (IK, waist as in this row)
+                    if EE_WHOLE and ee:              # config C: waist + arms in one IK
+                        from tools.g1.arm_ik import ik_whole
+                        qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
+                        qs, res = ik_whole(armkin(), {s_: Ts[min(r, len(Ts) - 1)] for s_, Ts in ee.items()}, qd)
+                        for jn_, v in qs.items():
+                            row[idx[jn_]] = v
+                        for s_, (pe, re_) in res.items():
+                            EE_IK[s_] = {"pos_err_m": round(pe, 4), "rot_err_deg": round(re_, 2)}
+                    for side, Ts in (ee.items() if not EE_WHOLE else ()):   # palm targets -> arm joints (IK)
                         qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
                         qs, pe, re_ = armkin().ik(side, Ts[min(r, len(Ts) - 1)], qd)
                         for jn in qs:
@@ -1140,6 +1154,20 @@ try:
                 ctrl["target"], ctrl["base_vel"] = target, np.asarray(bvel, dtype=float)
             if not SONIC:
                 robot.apply_action(ArticulationAction(joint_positions=target))
+            if KIN_BASE and not FLOATING:    # config C: teleport the fixed base along base_vel (body frame)
+                bp, bq = robot.get_world_pose()
+                if not KIN_POSE:
+                    KIN_POSE[:] = [float(bp[0]), float(bp[1]), float(bp[2]),
+                                   math.atan2(2 * (bq[0] * bq[3] + bq[1] * bq[2]), 1 - 2 * (bq[2] ** 2 + bq[3] ** 2))]
+                bv = np.asarray(bvel, dtype=float)
+                if np.abs(bv).max() > 1e-6:
+                    dt_c = 1.0 / args.control_hz
+                    yw = KIN_POSE[3]
+                    KIN_POSE[0] += (math.cos(yw) * bv[0] - math.sin(yw) * bv[1]) * dt_c
+                    KIN_POSE[1] += (math.sin(yw) * bv[0] + math.cos(yw) * bv[1]) * dt_c
+                    KIN_POSE[3] += bv[2] * dt_c
+                    robot.set_world_pose(position=np.array(KIN_POSE[:3]),
+                                         orientation=np.array([math.cos(KIN_POSE[3] / 2), 0, 0, math.sin(KIN_POSE[3] / 2)]))
             for _ in range(per_ctrl):
                 physics_step(api)
             hook.step_callback(env, None)
