@@ -109,7 +109,19 @@ else
     export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
       SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-20} SKILL_GT_NOISE="${SKILL_GT_NOISE:-}"
     # 导航地图 / 地名表按场景选（bmkgen 超市 BMK = genie sandbox store；其余 = kosmo 茶水间）
-    case "$TASK" in *mk_store*|*sandbox_store*) NAV_SCENE=sandbox_store ;; *) NAV_SCENE=kosmo_teahouse ;; esac
+    # 12-03：原来只按任务名认（*mk_store*），bmkgen 别的超市项目（mk_a2_* 等）全落到茶水间地图，起点在障碍里 → no_path。
+    # 改按清单里这个任务的 scene_usd 实际引用的背景判断（超市及其加工作台 / 门槛的变体都在 background/sandbox/store/ 下；
+    # 加的工作台是 /World/Objects 下的物体，导航按真值动态障碍避开）
+    NAV_SCENE=kosmo_teahouse
+    case "$TASK" in
+      *mk_store*|*sandbox_store*) NAV_SCENE=sandbox_store ;;
+      bmkgen_*)
+        _SU=$(echo "${MANIFEST:-}" | tr , "\n" | while read -r f; do p=$(cpath "$f"); [ -f "$p" ] && python3 -c "import json,sys;[print(m.get(\"scene_usd\",\"\")) for m in json.load(open(sys.argv[1])) if m[\"task\"]==sys.argv[2]]" "$p" "$TASK"; done | head -1)
+        for _A in "${ASSETS_DIR:-}" /geniesim_assets; do
+          [ -n "$_A" ] && [ -n "$_SU" ] && grep -qs "background/sandbox/store/" "$_A/$_SU" && { NAV_SCENE=sandbox_store; break; }
+        done ;;
+    esac
+    echo "$NAV_SCENE" > "$W/nav_scene"
     export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/$NAV_SCENE} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/$NAV_SCENE.json} \
       NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
     # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
