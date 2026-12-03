@@ -194,4 +194,5 @@ def test_a2a_episode_shares_one_answer_file():
     env = dict(kv.split("=", 1) for kv in line.split()[1:])
     assert env["BMK_ANSWER_FILE"] == env["AGENT2ACT_ANSWER_FILE"] == "\"$W/answers.jsonl\""
     # 在启动 Agent2Act 之前设好（仿真也在之后起，钩子继承同一个环境变量）
-    assert text.index("AGENT2ACT_ANSWER_FILE=") < text.index("nohup /usr/bin/python3.12 \"$SERVE\"")
+    # Agent2Act 的启动行（12-02 起经 tools/tracks/a2a_usage_serve.py 包一层记 token）：按 "$SERVE" --config 找
+    assert text.index("AGENT2ACT_ANSWER_FILE=") < text.index("\"$SERVE\" --config")
