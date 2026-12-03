@@ -648,6 +648,13 @@ def target_goal_step(dt):
 # targets with the waist in the IK (tools/g1/arm_ik.py ik_whole); KIN_BASE=1 on the fixed base moves the robot by
 # base_vel kinematically (teleport each control row, not physical walking).
 EE_WHOLE = os.environ.get("EE_WHOLE", "0") == "1"
+# EE_WAIST=1 (walking G1, SONIC): while the base stands, "ee" palm targets are solved with the waist in the IK
+# (ik_whole) inside EE_WAIST_BOUNDS; the waist pitch goes through the waist_bend path (direct PD + integral, SONIC
+# alone keeps the torso upright), yaw / roll as SONIC's upper-body reference. Walking straightens the waist as before
+# (bend_guard / waist_guard). Reach (offline, 228 palm targets): arm-only IK 20, waist + arm 103.
+EE_WAIST = os.environ.get("EE_WAIST", "0") == "1"
+EE_WAIST_MIN = 0.02          # m: arm-only IK residual above which the waist joins in
+EE_WAIST_BOUNDS = {"waist_yaw_joint": (-0.5, 0.5), "waist_roll_joint": (-0.15, 0.15), "waist_pitch_joint": (0.0, 0.45)}
 KIN_BASE = os.environ.get("KIN_BASE", "0") == "1"
 KIN_POSE = []
 GOAL = None                  # tools/g1/base_goal.py BaseGoal (floating base)
@@ -1095,6 +1102,11 @@ try:
                 fields["base_vel"] = np.clip(fields["base_vel"], lo, hi)
                 if not FLOATING and not KIN_BASE:
                     fields.pop("base_vel")          # base-fix: ignored
+            if SONIC and act.get("step_ref"):      # EXPERIMENT: one scaled single-step reference (sonic.inject_step)
+                sr = act["step_ref"]
+                n_sr = loco.wbc.inject_step(float(sr.get("alpha", 1.0)), tuple(sr.get("dir", (1.0, 0.0))),
+                                            sr.get("joints", "stride"), float(sr.get("speed", 0.3)))
+                log(f"step_ref alpha {float(sr.get('alpha', 1.0)):.2f} {sr.get('joints', 'stride')}: {n_sr} frames")
             if SONIC and "base_height" in act:
                 set_base_height(act["base_height"])
             if SONIC and args.sonic_arms == "direct" and "carry_level" in act:
@@ -1139,15 +1151,53 @@ try:
                         for n, v in zip(jn, fields["q"][min(r, len(fields["q"]) - 1)]):
                             if n in idx:
                                 row[idx[n]] = float(v)
-                    if EE_WHOLE and ee:              # config C: waist + arms in one IK
+                    waist_ik = EE_WAIST and SONIC and ee and float(np.abs(ctrl["base_vel"]).max()) < 0.01 and not (
+                        GOAL is not None and GOAL.active and not GOAL.done)
+                    if waist_ik:      # arms alone first, the waist (back towards upright) only if they fall short
+                        from tools.g1.arm_ik import WAIST as _W
+                        qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
+                        q_up = dict(qd)
+                        for w_ in _W:
+                            q_up[w_] = qd[w_] - float(np.clip(qd[w_], -0.05, 0.05))
+                        arm_res, arm_q = {}, dict(q_up)
+                        for s_, Ts in ee.items():
+                            qs_, pe_, re_ = armkin().ik(s_, Ts[min(r, len(Ts) - 1)], q_up)
+                            arm_res[s_] = (pe_, re_)
+                            arm_q.update({k: v for k, v in qs_.items() if s_ in k})
+                        if max(v[0] for v in arm_res.values()) <= EE_WAIST_MIN:
+                            for jn_, v in arm_q.items():
+                                row[idx[jn_]] = v
+                            for s_, (pe, re_) in arm_res.items():
+                                EE_IK[s_] = {"pos_err_m": round(pe, 4), "rot_err_deg": round(re_, 2)}
+                            if BEND["p"] is not None and q_up["waist_pitch_joint"] <= sonic_mod.BEND_MIN + 0.01:
+                                set_waist_bend(None, " (ee waist IK upright)")
+                            elif BEND["p"] is not None:
+                                BEND["p"] = float(q_up["waist_pitch_joint"])
+                            waist_ik = False
+                            ee_done = True
+                        else:
+                            ee_done = False
+                    else:
+                        ee_done = False
+                    if (EE_WHOLE or waist_ik) and ee:    # config C / EE_WAIST: waist + arms in one IK
                         from tools.g1.arm_ik import ik_whole
                         qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
-                        qs, res = ik_whole(armkin(), {s_: Ts[min(r, len(Ts) - 1)] for s_, Ts in ee.items()}, qd)
+                        qs, res = ik_whole(armkin(), {s_: Ts[min(r, len(Ts) - 1)] for s_, Ts in ee.items()}, qd,
+                                           bounds=EE_WAIST_BOUNDS if waist_ik else None,
+                                           waist_home=0.3 if waist_ik else 0.0)
                         for jn_, v in qs.items():
                             row[idx[jn_]] = v
                         for s_, (pe, re_) in res.items():
                             EE_IK[s_] = {"pos_err_m": round(pe, 4), "rot_err_deg": round(re_, 2)}
-                    for side, Ts in (ee.items() if not EE_WHOLE else ()):   # palm targets -> arm joints (IK)
+                        if waist_ik:                 # pitch through the bend path (else SONIC keeps it upright)
+                            wp = float(qs["waist_pitch_joint"])
+                            if wp > sonic_mod.BEND_MIN + 0.01:
+                                if BEND["p"] is None or abs(BEND["p"] - wp) > 1e-3:
+                                    BEND["p"] = float(np.clip(wp, sonic_mod.BEND_MIN + 0.01, 0.52))
+                                    loco.waist_direct = True
+                            elif BEND["p"] is not None:
+                                set_waist_bend(None, " (ee waist IK upright)")
+                    for side, Ts in (ee.items() if not (EE_WHOLE or waist_ik or ee_done) else ()):   # arm IK
                         qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
                         qs, pe, re_ = armkin().ik(side, Ts[min(r, len(Ts) - 1)], qd)
                         for jn in qs:
