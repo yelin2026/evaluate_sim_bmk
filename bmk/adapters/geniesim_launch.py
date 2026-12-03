@@ -540,6 +540,23 @@ def _pin_gpu(gpu: int):
     cls.__init__ = __init__
 
 
+def _kit_args(extra):
+    """BMK_KIT_ARGS：追加给 SimulationApp extra_args 的 Kit 设置（空格分隔）。12-03：宿主机模式下所有 Isaac 共用 CPFS 上的
+    贴图转换缓存（/workspace/.kit/cache/DerivedDataCache），并发启动时偶发某张贴图 OVTex 永远加载失败、指数退避无限重试，
+    回合卡在启动；用 --/UJITSO/textures=false 绕开 OVTex 转换、直接读贴图。"""
+    import isaacsim
+    cls = isaacsim.SimulationApp
+    init0 = cls.__init__
+
+    def __init__(self, launch_config=None, *a, **k):
+        cfg = dict(launch_config or {})
+        cfg["extra_args"] = list(cfg.get("extra_args") or []) + extra
+        print(f"[bmk] Kit 追加参数 {extra}", flush=True)
+        init0(self, cfg, *a, **k)
+
+    cls.__init__ = __init__
+
+
 def main():
     args = sys.argv[1:]
     if not args or not args[0].endswith(os.path.join("app", "app.py")):
@@ -549,6 +566,8 @@ def main():
     sys.argv = args
     if os.environ.get("BMK_GPU"):
         _pin_gpu(int(os.environ["BMK_GPU"]))
+    if os.environ.get("BMK_KIT_ARGS", "").split():
+        _kit_args(os.environ["BMK_KIT_ARGS"].split())
     runpy.run_path(args[0], run_name="__main__")
 
 

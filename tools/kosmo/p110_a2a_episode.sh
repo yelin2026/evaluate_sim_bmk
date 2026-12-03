@@ -174,6 +174,8 @@ export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_
 #   （顶着门 / 底盘微动，判据是底盘 2 mm、0.1°），每次白耗 5–10 s 墙钟。设成空串恢复原来的 2.0
 # 设 BMK_ON_DEMAND_RENDER=0 / BMK_SETTLE_TIMEOUT= 回到原行为
 export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
+# 宿主机模式：共享 CPFS 贴图转换缓存并发偶发卡死（见 bmk/adapters/geniesim_launch._kit_args），缺省绕开 OVTex；BMK_KIT_ARGS= 恢复原行为
+[ -n "${RUNS_DIR:-}" ] && export BMK_KIT_ARGS=${BMK_KIT_ARGS-"--/UJITSO/textures=false"}
 RENDER_ARGS=()
 if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   RENDER_ARGS=(--app.on_demand_render=true)
