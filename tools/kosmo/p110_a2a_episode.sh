@@ -169,7 +169,9 @@ if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   # 不渲染的步 Isaac 只 simulate 不 fetch，PhysX 后台算时关节目标写入 / 状态读取被忽略；同步 fetch（geniesim_launch._sync_physics_step）
   export BMK_SYNC_PHYSICS_STEP=${BMK_SYNC_PHYSICS_STEP-1}
 fi
-SIM_CMD=(timeout "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" --
+# timeout 只发 SIGTERM：仿真卡在启动（如贴图加载无限重试）时不理 SIGTERM，回合永远不结束、一直占显存（12-02 两个回合挂了一天多）。
+# -k 60：SIGTERM 后 60 s 还没退就 SIGKILL（rc 137 = 没判定结果，批处理按基础设施失败重排）
+SIM_CMD=(timeout -k 60 "$LEFT" geniesim benchmark run "$TASK" --infer-host "localhost:$PORT" --
   --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF"
   --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim"
   --benchmark.pause_physics_during_inference=true --app.headless=true ${RENDER_ARGS[@]+"${RENDER_ARGS[@]}"})
@@ -178,7 +180,18 @@ if [ -n "${RUNS_DIR:-}" ]; then
   # 不留 Isaac / ROS 子进程占显存和端口
   setsid "${SIM_CMD[@]}" > "$W/sim.log" 2>&1 &
   SP=$!
+  # 启动卡死看门：Isaac 贴图加载失败会按 1.1 s × 2^n 无限重试（偶发，换个文件、和并发启动有关），第 8 次重试时已等约 5 分钟、
+  # 之后不会自己好 → 杀掉整组，写 sim_hang，批处理按“没判定结果”重排（MAX_TRIES）。只在还没出第一个判定前看
+  ( while kill -0 $SP 2>/dev/null; do
+      if grep -qE "Failed to load OVTex.*try: (8|9|[1-9][0-9]+)," "$W/sim.log" 2>/dev/null && ! ls "$W"/hook/*/result.json >/dev/null 2>&1; then
+        echo "texture_load_hang $(grep -o "Failed to load OVTex for file:[^ ]*" "$W/sim.log" | tail -1)" > "$W/sim_hang"
+        kill -- -$SP 2>/dev/null; sleep 10; kill -9 -- -$SP 2>/dev/null; break
+      fi
+      sleep 20
+    done ) &
+  HANG_WATCH=$!
   wait $SP; RC=$?
+  kill $HANG_WATCH 2>/dev/null
   kill -- -$SP 2>/dev/null; sleep 3; kill -9 -- -$SP 2>/dev/null
   echo $RC > "$W/sim_rc"
 else

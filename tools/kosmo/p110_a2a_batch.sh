@@ -205,6 +205,7 @@ settle() {   # 回合结束后归档：$1 条目名 $2 任务 $3 第几次 $4 �
   rc=$(cat "$W/sim_rc" 2>/dev/null || echo 无)
   if [ ! -d "$W" ]; then why="没起来（没等到空槽或回合目录没建出来）"
   elif [ -f "$W/preflight_failed" ]; then why="起不来：$(head -1 "$W/preflight_failed")"
+  elif [ -f "$W/sim_hang" ]; then why="仿真启动卡死：$(head -c 200 "$W/sim_hang")"
   elif ! ls "$W"/hook/*/result.json >/dev/null 2>&1 && [ "$rc" != 124 ]; then why="仿真没出判定结果（sim_rc $rc，看 sim.log）"
   fi
   if [ -z "$why" ]; then mv "$Q/running/$n@$HOST" "$Q/done/$n@$HOST"; return; fi
