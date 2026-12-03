@@ -101,4 +101,11 @@ def test_proxy_log_backfills_tokens_by_timing(tmp_path):
     e = eps[0]
     assert e["token_source"] == "proxy_match" and e["token_matched"] == "2/2"
     assert e["input_tokens"] == 43000 and e["output_tokens"] == 1500 and e["thinking_tokens"] == 200
-    assert e["model"] == "gemini-4-argon"
+    assert e["model"] == "gemini-4-argon"                               # 代理记录里没有推理强度
+
+
+
+def test_model_label_includes_reasoning_effort(tmp_path):
+    u = [{"model": "gemini-4-argon", "effort": "low", "outcome": "ok", "input_tokens": 1, "output_tokens": 1, "duration_s": 1}]
+    e = TS.episode(_episode(tmp_path / "r", "open_microwave_l0", False, 0.0, u, 60, 1))
+    assert e["model"] == "gemini-4-argon (low)"

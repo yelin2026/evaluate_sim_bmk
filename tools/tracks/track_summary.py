@@ -121,7 +121,9 @@ def episode(d, atomic=None):
     usage = _jsonl(f"{d}/llm_usage.jsonl")
     if usage:
         ok = [u for u in usage if u.get("outcome") == "ok"]
-        out.update(model=next((u["model"] for u in usage if u.get("model")), None),
+        m = next((u["model"] for u in usage if u.get("model")), None)
+        eff = next((u["effort"] for u in usage if u.get("effort")), None)
+        out.update(model=f"{m} ({eff})" if m and eff else m,
                    llm_calls_ok=len(ok), llm_calls_failed=len(usage) - len(ok),
                    input_tokens=sum(int(u.get("input_tokens") or 0) for u in ok),
                    output_tokens=sum(int(u.get("output_tokens") or 0) for u in ok),
@@ -241,7 +243,8 @@ def fill_from_proxy(eps, proxy_files):
             used.add(bi)
             r = recs[bi]
             matched += 1
-            model = model or r.get("model")
+            if not model and r.get("model"):
+                model = f"{r['model']} ({r['effort']})" if r.get("effort") else r["model"]
             tin += int(r.get("in_tokens") or 0)
             th = int(r.get("thought_tokens") or 0)
             tout += int(r.get("out_tokens") or 0) + th
