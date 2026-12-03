@@ -39,7 +39,7 @@ JSON
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
- "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "skill_curobo": "${SKILL_CUROBO:-0}", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
@@ -163,7 +163,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             "import json,sys;[print(e) for e in json.load(open(sys.argv[1]))['config']['Env']]" "$ROOTFS_CONFIG")
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
-            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env TRACK="${TRACK:-}" --env SKILL_GT="${SKILL_GT:-}" --env SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
+            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env TRACK="${TRACK:-}" --env SKILL_GT="${SKILL_GT:-}" --env SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" --env SKILL_CUROBO="${SKILL_CUROBO:-0}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
             --mount "type=bind,src=$ASSETS_DIR,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$GENIE_SIM_DIR,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \

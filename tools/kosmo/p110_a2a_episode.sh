@@ -121,14 +121,24 @@ else
     REF_TAG=
     case "$A2A_CFG" in *_skill_ref_*) export SKILL_ALLOW_GT_ARGS=1; REF_TAG=ref ;; esac    # 参考解脚本：参数 {"gt": true} 取真值
     # 轨道标签：A <真值替换> [ref] [noise=…]（tools/tracks/track_summary.py 按它分组；准入检查的上限 / 敏感性）
-    echo "A ${SKILL_GT:--}${REF_TAG:+ $REF_TAG}${SKILL_GT_NOISE:+ noise=$SKILL_GT_NOISE}" > "$W/track"
+    # cuRobo 避障进入段（skills/curobo_planner.py，障碍只来自头部深度）：SKILL_CUROBO=1 打开。torch 和 warp 各 dlopen 一份 libcuda
+    # （镜像 rootfs 一份、/usr/lib 一份）→ warp CUDA error 304，预载系统那份；技能服务用本回合的卡
+    CU_TAG=
+    if [ "${SKILL_CUROBO:-0}" = 1 ]; then
+      export SKILL_CUROBO=1; CU_TAG=curobo
+      # SKILL_CUROBO_DUMP=1：每次 reach 的 cuRobo 输入存到回合目录 curobo_dump/（离线回放 tools/skills/curobo_replay.py）
+      if [ "${SKILL_CUROBO_DUMP:-0}" = 1 ]; then export SKILL_CUROBO_DUMP="$W/curobo_dump"; else unset SKILL_CUROBO_DUMP; fi
+      [ -e /usr/lib/x86_64-linux-gnu/libcuda.so.1 ] && SERVE_PRELOAD=/usr/lib/x86_64-linux-gnu/libcuda.so.1
+      [ -n "${P110_GPU:-}" ] && SERVE_CVD="$P110_GPU"
+    fi
+    echo "A ${SKILL_GT:--}${REF_TAG:+ $REF_TAG}${CU_TAG:+ $CU_TAG}${SKILL_GT_NOISE:+ noise=$SKILL_GT_NOISE}" > "$W/track"
   fi
   # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
   # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）
   PP=src; [ -n "${RUNS_DIR:-}" ] && PP="src${PYTHONPATH:+:$PYTHONPATH}"
   # 每次模型调用的步数 / 输入输出 token / 用时（tools/tracks/llm_usage.py）：所有 Agent2Act 启动脚本都经 a2a_usage_serve.py 包一层
   export LLM_USAGE_LOG="$W/llm_usage.jsonl"
-  PYTHONPATH="$PP" nohup /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
 A2A=$!

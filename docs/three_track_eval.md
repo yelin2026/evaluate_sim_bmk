@@ -119,6 +119,15 @@ motion 决策的每个 waypoint 正好一个 `{"<原子操作>": {参数}}`；�
 
 token 怎么来：`tools/tracks/llm_usage.py` 在进程里包一层 Agent2Act 的 `ResponsesPlanner._send_http`（所有规划器的父类），每次模型调用写一行 `llm_usage.jsonl`：Gemini 的 `usageMetadata`、Anthropic / OpenAI 的 `usage` 都认（Agent2Act 自己的日志只认后两种）。回合脚本把所有 Agent2Act 启动经 `tools/tracks/a2a_usage_serve.py` 包一层（A、B 轨和 D2 都有）。2026-12-02 20:14 之前起的回合没有这个文件：`--proxy-log <Gemini 代理的 bridge_calls.jsonl>` 按每次调用的结束时刻和用时跟代理日志一一对上补 token（`token_source = proxy_match`）。
 
+### 1.7 cuRobo 避障进入（`SKILL_CUROBO=1`，12-03）
+
+- 分工：模型给点和原子操作序列；我们的联合规划（`skills/planner.py`）定候选姿态和贴近目标的跟随段；cuRobo（NVlabs/curobo v2，Apache-2.0，`skills/curobo_planner.py`）只接 reach 的“从当前姿态进到第一个位姿”这一段，关节空间到关节空间、避开障碍。不替模型选点、不扩大候选，规则 2 不变。
+- 障碍只来自头部深度：每次 reach 用这一帧深度建 TSDF → 抽三角网格 → `update_world`；机器人自己的手臂用 cuRobo RobotSegmenter 按当前关节去掉；模型给的点、预抓取点附近 ±6 cm 清空（要碰的东西本身不算障碍），拿着东西时手边也清空。不读场景 USD、不读真值（规则 1）。
+- cuRobo 失败（目标姿态在深度障碍里、找不到路）就退回自己的进入方式（关节插值 / 先抬手），reach 结果里 `plan.entry_planner` = `curobo` / `own_fallback`，`plan.curobo` 记调用次数、成功次数、用时；技能日志 `curobo_scene` 记深度像素、去掉的机器人像素、网格顶点数。
+- 轨道标签加 `curobo`（如 `A - ref curobo`），和不开 cuRobo 的结果分组对比。
+- 环境坑：torch（Isaac 自带）和 warp 各 dlopen 一份 libcuda（镜像 rootfs 一份、`/usr/lib` 一份），同进程两份驱动 → warp `CUDA error 304`；回合脚本给技能服务 `LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libcuda.so.1`、`CUDA_VISIBLE_DEVICES=本回合的卡`。ESDF 体素障碍（`Scene(voxel=…)`）实测不生效（IK 目标放进墙里照样成功），改用网格。
+- 自检：`tools/skills/curobo_probe.py`（空场景 / 方块，单次规划约 0.8 s）、`tools/skills/curobo_depth_check.py`（合成深度一堵矮墙：不给深度直线穿墙，给深度翻过墙顶，规划约 2.4 s，建场景约 0.1 s）。cuRobo 的 `gripper_*_center_link` 比我们的 TCP 沿工具轴远 4.4 cm，只做关节到关节规划所以不受影响。
+
 ## 2. B 原子控制轨
 
 就是现有 motion 模式，范围缩小：`python3 tools/tracks/make_btrack.py` 生成 `configs/tracks/btrack_g2m.json`（开微波炉门、抓起橘子 × L0/L1，每条带 `atomic_checkpoint`）。回合脚本 `SWEEP_START_ALPHA=0` 把底座开局放到参考站位（`specs/diagnosis/reference/kosmo_g2m.json`）。原子成功 = 判定卡该检查点达成（K01 `door_60`，K02 `lifted`）。“放进车”“推车 1 m”两个原子任务等 K03 移动版参考解 5/5 后在 `make_btrack.py` 的 `ATOMIC` 里加。频率：新模型首测、季度复测。
