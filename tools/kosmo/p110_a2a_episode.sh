@@ -116,12 +116,22 @@ else
     case "$TASK" in
       *mk_store*|*sandbox_store*) NAV_SCENE=sandbox_store ;;
       bmkgen_*)
-        _SU=$(echo "${MANIFEST:-}" | tr , "\n" | while read -r f; do p=$(cpath "$f"); [ -f "$p" ] && python3 -c "import json,sys;[print(m.get(\"scene_usd\",\"\")) for m in json.load(open(sys.argv[1])) if m[\"task\"]==sys.argv[2]]" "$p" "$TASK"; done | head -1)
+        # 清单里这个任务的一行：scene_usd、指令里有没有“goal point”、目标站位（bindings.geo.goal_stance）
+        _ML=$(python3 "$CODE/tools/kosmo/bmkgen_task_info.py" "${MANIFEST:-}" "$TASK" "$CODE")
+        _SU=${_ML%% *}; _GP=${_ML##* }
         for _A in "${ASSETS_DIR:-}" /geniesim_assets; do
-          [ -n "$_A" ] && [ -n "$_SU" ] && grep -qs "background/sandbox/store/" "$_A/$_SU" && { NAV_SCENE=sandbox_store; break; }
-        done ;;
+          [ -n "$_A" ] && [ -n "$_SU" ] && [ -f "$_A/$_SU" ] || continue
+          if grep -qs "background/sandbox/store/" "$_A/$_SU"; then
+            NAV_SCENE=sandbox_store
+            # 加了工作台的变体（return_juice_tbl，门槛 _thr 叠在它上面）：地名表多 work_table、站位避开工作台
+            grep -qsE "background/sandbox/store/return_juice_(tbl|thr)/" "$_A/$_SU" && export NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/sandbox_store_tbl.json}
+          fi
+          break
+        done
+        # 指令说“走到地图上给出的目标点”：把这个点交给导航技能（navigation.goal_point，navigate_to "goal_point"）
+        [ -n "$_GP" ] && [ "$_GP" != - ] && export NAV_GOAL_POINT=$_GP ;;
     esac
-    echo "$NAV_SCENE" > "$W/nav_scene"
+    echo "$NAV_SCENE ${NAV_PLACES:-} ${NAV_GOAL_POINT:-}" > "$W/nav_scene"
     export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/$NAV_SCENE} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/$NAV_SCENE.json} \
       NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
     # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
