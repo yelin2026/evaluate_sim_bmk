@@ -654,6 +654,10 @@ EE_WHOLE = os.environ.get("EE_WHOLE", "0") == "1"
 # (bend_guard / waist_guard). Reach (offline, 228 palm targets): arm-only IK 20, waist + arm 103.
 EE_WAIST = os.environ.get("EE_WAIST", "0") == "1"
 EE_WAIST_MIN = 0.02          # m: arm-only IK residual above which the waist joins in
+# the waist the client asked for (q rows with waist joints; start pose): the waist IK leans away from it only while the
+# arms fall short and returns to it after (not to upright: the K03 reference turns the waist itself and plans the arm
+# for that turn; returning to 0 moved its drink placements, K03 L0 2/3)
+WAIST_BASE = {}
 EE_WAIST_BOUNDS = {"waist_yaw_joint": (-0.5, 0.5), "waist_roll_joint": (-0.15, 0.15), "waist_pitch_joint": (0.0, 0.45)}
 KIN_BASE = os.environ.get("KIN_BASE", "0") == "1"
 KIN_POSE = []
@@ -891,6 +895,7 @@ CARRY_LEVEL = None
 
 
 def set_waist_bend(p, why=""):
+    BEND["ee"] = False
     if p is None or float(p) <= sonic_mod.BEND_MIN:
         if BEND["p"] is not None:
             log(f"waist_bend: straighten{why}")
@@ -1153,12 +1158,18 @@ try:
                                 row[idx[n]] = float(v)
                     waist_ik = EE_WAIST and SONIC and ee and float(np.abs(ctrl["base_vel"]).max()) < 0.01 and not (
                         GOAL is not None and GOAL.active and not GOAL.done)
-                    if waist_ik:      # arms alone first, the waist (back towards upright) only if they fall short
+                    if EE_WAIST and "q" in fields and any(w_ in jn for w_ in
+                                                           ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")):
+                        for w_ in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint"):
+                            WAIST_BASE[w_] = float(row[idx[w_]])
+                    if waist_ik:      # arms alone first, the waist (back towards the client's waist) only if short
                         from tools.g1.arm_ik import WAIST as _W
                         qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
+                        if not WAIST_BASE:
+                            WAIST_BASE.update({w_: qd[w_] for w_ in _W})
                         q_up = dict(qd)
                         for w_ in _W:
-                            q_up[w_] = qd[w_] - float(np.clip(qd[w_], -0.05, 0.05))
+                            q_up[w_] = qd[w_] + float(np.clip(WAIST_BASE[w_] - qd[w_], -0.05, 0.05))
                         arm_res, arm_q = {}, dict(q_up)
                         for s_, Ts in ee.items():
                             qs_, pe_, re_ = armkin().ik(s_, Ts[min(r, len(Ts) - 1)], q_up)
@@ -1169,9 +1180,10 @@ try:
                                 row[idx[jn_]] = v
                             for s_, (pe, re_) in arm_res.items():
                                 EE_IK[s_] = {"pos_err_m": round(pe, 4), "rot_err_deg": round(re_, 2)}
-                            if BEND["p"] is not None and q_up["waist_pitch_joint"] <= sonic_mod.BEND_MIN + 0.01:
+                            if BEND["p"] is not None and q_up["waist_pitch_joint"] <= sonic_mod.BEND_MIN + 0.01 \
+                                    and BEND.get("ee"):
                                 set_waist_bend(None, " (ee waist IK upright)")
-                            elif BEND["p"] is not None:
+                            elif BEND["p"] is not None and BEND.get("ee"):
                                 BEND["p"] = float(q_up["waist_pitch_joint"])
                             waist_ik = False
                             ee_done = True
@@ -1184,7 +1196,8 @@ try:
                         qd = {jn: float(row[idx[jn]]) for jn in armkin().jp}
                         qs, res = ik_whole(armkin(), {s_: Ts[min(r, len(Ts) - 1)] for s_, Ts in ee.items()}, qd,
                                            bounds=EE_WAIST_BOUNDS if waist_ik else None,
-                                           waist_home=0.3 if waist_ik else 0.0)
+                                           waist_home=0.3 if waist_ik else 0.0,
+                                           waist_ref=dict(WAIST_BASE) if waist_ik else None)
                         for jn_, v in qs.items():
                             row[idx[jn_]] = v
                         for s_, (pe, re_) in res.items():
@@ -1194,6 +1207,7 @@ try:
                             if wp > sonic_mod.BEND_MIN + 0.01:
                                 if BEND["p"] is None or abs(BEND["p"] - wp) > 1e-3:
                                     BEND["p"] = float(np.clip(wp, sonic_mod.BEND_MIN + 0.01, 0.52))
+                                    BEND["ee"] = True            # bend owned by the ee waist IK (not waist_bend)
                                     loco.waist_direct = True
                             elif BEND["p"] is not None:
                                 set_waist_bend(None, " (ee waist IK upright)")
