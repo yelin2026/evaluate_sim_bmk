@@ -23,6 +23,10 @@ class Instance:
     attrs: Dict[str, object] = field(default_factory=dict)   # 标签信息等：品名、价格、保质期、条码 …
 
 
+# 自动当散放区的容器类别（契约没写 loose_zones 时）：购物篮 / 购物车。周转箱、纸箱不算（里面的东西通常要求不动）
+LOOSE_ZONE_CATEGORIES = ("basket", "shopping_basket", "cart", "shopping_cart")
+
+
 class AssetContract:
     def __init__(self, data: dict):
         self.version: str = data["version"]
@@ -72,6 +76,14 @@ class AssetContract:
                 self.instances[inst.id] = inst
                 lst.append(inst)
             self.by_category[cat] = lst
+        # 契约没写 loose_zones（generative-sim-bmk 导出的契约就没有）：购物篮、购物车按 11-23 用户定的散放区处理 ——
+        # 腔体按包围盒缩 10%、往上延 5 cm（敞口）。12-03 超市 r3：提篮走（篮里有可乐）时可乐在篮里歪 38° 被判 knock_over（致命）。
+        # 契约里写了 loose_zones（哪怕是空列表）就按契约，不自动加
+        if "loose_zones" not in data:
+            for cat in LOOSE_ZONE_CATEGORIES:
+                for inst in self.by_category.get(cat, []):
+                    inst.parts.setdefault("cavity", {"derive": "aabb_shrink", "factor": 0.9, "extend_up_m": 0.05})
+                    self.loose_zones.append(f"{inst.id}.cavity")
 
     @classmethod
     def load(cls, path: str | Path) -> "AssetContract":
