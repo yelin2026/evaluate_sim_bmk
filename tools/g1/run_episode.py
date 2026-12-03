@@ -599,6 +599,51 @@ def grip_norm(side, q):
 
 
 ARMKIN, EE_IK = None, {}
+# SONIC_TARGET=1: a base_goal's last TARGET_NEAR m (and any shorter goal) uses the planner's target mode
+# (tools/g1/sonic.py TARGET_REPLAN_S): the goal pose relative to the robot goes to the planner each replan, instead of
+# base_vel. Done when within TARGET_TOL / TARGET_YAW for TARGET_HOLD_S, or accepted after TARGET_MAX_S.
+SONIC_TARGET = os.environ.get("SONIC_TARGET", "0") == "1"
+TARGET_NEAR = float(os.environ.get("TARGET_NEAR", 0.4))
+TARGET_TOL, TARGET_YAW = float(os.environ.get("TARGET_TOL", 0.02)), math.radians(float(os.environ.get("TARGET_YAW_DEG", 2.0)))
+TARGET_HOLD_S, TARGET_MAX_S = 0.5, 10.0
+TGT = {"on": False, "ok_t": 0.0, "t": 0.0, "goal": None}
+
+
+def target_goal_step(dt):
+    """SONIC_TARGET: drive GOAL (a base_goal) with the planner target mode near the goal. Returns True when it handled
+    this control step (base_vel 0, wbc.target_rel set), False to let GOAL.step run (far away / not active)."""
+    from tools.g1.base_goal import rel
+    if GOAL is None or GOAL is not BGOAL or GOAL.goal is None:
+        loco.wbc.target_rel = None
+        return False
+    if TGT["goal"] is not GOAL.goal:
+        TGT.update(on=False, ok_t=0.0, t=0.0, goal=GOAL.goal)
+    if not GOAL.active:
+        loco.wbc.target_rel = None
+        return False
+    ex, ey, eyaw = rel(base_pose2d(), GOAL.goal)
+    d = math.hypot(ex, ey)
+    if not TGT["on"] and d > TARGET_NEAR:
+        return False
+    if not TGT["on"]:
+        log(f"base_goal: target mode at {d:.3f} m / {math.degrees(eyaw):.1f} deg from the goal")
+    TGT["on"] = True
+    TGT["t"] += dt
+    GOAL.err, GOAL.cmd[:] = [ex, ey, eyaw], 0.0
+    if GOAL.done:
+        if d > 3 * TARGET_TOL or abs(eyaw) > 3 * TARGET_YAW:      # pushed off: go again
+            GOAL.done, GOAL.mode, TGT["t"], TGT["ok_t"] = False, "walk", 0.0, 0.0
+        else:
+            loco.wbc.target_rel = None
+            return True
+    loco.wbc.target_rel = (ex, ey, eyaw)
+    TGT["ok_t"] = TGT["ok_t"] + dt if d <= TARGET_TOL and abs(eyaw) <= TARGET_YAW else 0.0
+    if TGT["ok_t"] >= TARGET_HOLD_S or TGT["t"] >= TARGET_MAX_S:
+        GOAL.done, GOAL.mode = True, "hold"
+        loco.wbc.target_rel = None
+        log(f"base_goal: target mode done in {TGT['t']:.1f} s, err ({ex:+.3f}, {ey:+.3f}, {math.degrees(eyaw):+.1f} deg)"
+            + ("" if TGT["ok_t"] >= TARGET_HOLD_S else " (time limit)"))
+    return True
 # Comparison config C (fixed base + whole-body IK, README_sonic.md "三种运控对比"): EE_WHOLE=1 solves the "ee" palm
 # targets with the waist in the IK (tools/g1/arm_ik.py ik_whole); KIN_BASE=1 on the fixed base moves the robot by
 # base_vel kinematically (teleport each control row, not physical walking).
@@ -1137,7 +1182,11 @@ try:
                 d = Path(os.environ.get("NAV_DUMP_DIR", "/tmp"))
                 d.mkdir(parents=True, exist_ok=True)
                 nav_mod.grid_png(gd, str(d / f"map_{td:g}.png"), marks)
-            if FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
+            if SONIC and SONIC_TARGET and explicit_bv:
+                loco.wbc.target_rel = None          # an explicit base_vel overrides the goal (and its target)
+            if SONIC and SONIC_TARGET and not explicit_bv and target_goal_step(1.0 / args.control_hz):
+                bvel = np.zeros(3)
+            elif FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
                 if GOAL.blocked:
                     log(f"{'nav_goal ' + GOAL.state if GOAL is NAVG else 'base_goal blocked (no progress)'}, stopped; "
