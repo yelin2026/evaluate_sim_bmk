@@ -48,6 +48,7 @@ from .related import check_related, spec_related
 from .monitors import build_monitors
 from .predicates import EvalContext, ExprError, check_expr, eval_expr, warm_scans
 from .spec import ROOT, SpecError, load_spec, load_yaml
+from bmk.tmax import effective as _tmax
 
 SAFETY_EVENTS = {"fallen", "collision_human", "human_contact_force", "finger_contact", "damage"}
 LEVELS = ("subtask", "task")
@@ -326,7 +327,7 @@ class CompositeJudge:
     def __init__(self, spec: Dict[str, Any], bindings: Dict[str, Any], contract: AssetContract):
         self.spec = spec
         self.level = spec["level"]
-        self.t_max = float(spec["t_max"])
+        self.t_max = _tmax(float(spec["t_max"]))
         self.t_hold = float(spec["t_hold"])
         # J2 时限按控制步数计（与 AtomJudge 同一口径，2026-11-23 用户定）：有 step 且有 control_hz 时用
         # step / control_hz 当时限时钟，模型推理多慢都不占时限；否则退回仿真时间。保持、去抖、keep 宽限仍按仿真时间。

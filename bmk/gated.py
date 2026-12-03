@@ -29,6 +29,7 @@ from .init import plan_init
 from .judge import AtomJudge
 from .predicates import EvalContext, eval_expr
 from .state import WorldState
+from bmk.tmax import effective as _tmax
 
 GATE_OPS = ("holding", "joint_state", "place", "fill_container")
 
@@ -56,7 +57,7 @@ class GatedAtomJudge:
         self.started_step: Optional[int] = None
         self.done_t: Optional[float] = None
         self.judge: Optional[AtomJudge] = None
-        self.t_max, self.t_hold = float(spec["t_max"]), float(spec["t_hold"])
+        self.t_max, self.t_hold = _tmax(float(spec["t_max"])), float(spec["t_hold"])
 
     # ---- 喂帧 ----
     def step(self, s: WorldState) -> bool:

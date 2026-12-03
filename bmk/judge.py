@@ -12,6 +12,7 @@ from .monitors import build_monitors
 from .predicates import EvalContext, eval_expr, warm_scans
 from .related import spec_related
 from .state import WorldState
+from bmk.tmax import effective as _tmax
 
 _LOGIC = {"all", "any", "not"}
 
@@ -42,7 +43,7 @@ def related_ids(ctx, refs) -> set:
 class AtomJudge:
     def __init__(self, spec: Dict[str, Any], bindings: Dict[str, Any], contract: AssetContract):
         self.spec = spec
-        self.t_max = float(spec["t_max"])
+        self.t_max = _tmax(float(spec["t_max"]))
         # J2 时限按控制步数计（2026-11-23 用户定）：规格卡里 t_max 仍写秒，按契约的 control_hz 换成步数，
         # 状态里有 step（钩子数的控制步）时用 step / control_hz 当“时限时钟”；模型推理多慢都不占时限。
         # 没有 step（旧录像、合成轨迹）或契约没写 control_hz 时，退回仿真时间。J3 保持、去抖仍用仿真（物理）时间。

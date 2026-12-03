@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .contract import AssetContract
+from bmk.tmax import effective as _tmax
 
 
 @dataclass
@@ -220,7 +221,7 @@ def to_geniesim(ep: Episode, spec: Dict[str, Any], contract: AssetContract, out_
     """导出到 out_dir/<episode_id>/。scene.usda 和 scene_info.json 由场景生成侧提供，这里不生成。"""
     d = Path(out_dir) / ep.episode_id
     d.mkdir(parents=True, exist_ok=True)
-    step_out = int(round((spec["t_max"] + spec["t_hold"]) * sim_hz))
+    step_out = int(round((_tmax(spec["t_max"]) + spec["t_hold"]) * sim_hz))
     # 子任务 / 任务卡没有 success，用 goal；goal 里的 step_ok 之类 ADER 表达不了，多半只剩 StepOut 兜底
     checks = _ader_checks(spec.get("success") or spec["goal"], ep.bindings, contract)
     # 成功判据里没有 ADER 能表达的谓词（感知、人机类）时，ADER 只负责 StepOut 兜底

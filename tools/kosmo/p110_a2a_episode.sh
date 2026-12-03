@@ -129,9 +129,11 @@ else
           break
         done
         # 指令说“走到地图上给出的目标点”：把这个点交给导航技能（navigation.goal_point，navigate_to "goal_point"）
-        [ -n "$_GP" ] && [ "$_GP" != - ] && export NAV_GOAL_POINT=$_GP ;;
+        [ -n "$_GP" ] && [ "$_GP" != - ] && export NAV_GOAL_POINT=$_GP
+        # bmkgen 卡的 t_max 按脚本参考解定，A 轨技能太紧（bmk/tmax.py）：缺省放宽 3 倍；BMK_T_MAX_SCALE=1 恢复原卡
+        export BMK_T_MAX_SCALE=${BMK_T_MAX_SCALE:-3} ;;
     esac
-    echo "$NAV_SCENE ${NAV_PLACES:-} ${NAV_GOAL_POINT:-}" > "$W/nav_scene"
+    echo "$NAV_SCENE ${NAV_PLACES:-} ${NAV_GOAL_POINT:-} tmax_scale=${BMK_T_MAX_SCALE:-1}" > "$W/nav_scene"
     export NAV_MAP=${NAV_MAP:-$CODE/configs/nav/maps/$NAV_SCENE} NAV_PLACES=${NAV_PLACES:-$CODE/configs/nav/places/$NAV_SCENE.json} \
       NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
     # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
