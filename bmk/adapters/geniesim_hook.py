@@ -531,7 +531,9 @@ class BmkJudgeHook(HookBase):
         self.prims = json.loads(os.environ.get("BMK_PRIMS", "{}"))
         self.out_root = Path(os.environ.get("BMK_OUT", str(ROOT / "out/runs")))
         self.record = os.environ.get("BMK_RECORD", "1") == "1"
-        self.grip_delta = float(os.environ.get("BMK_GRIP_DELTA", "0.15"))
+        # 优先级：BMK_GRIP_DELTA 环境变量 > 契约 grip_delta > 0.15（omnipicker 标定）
+        cd = self.contract.grip_delta
+        self.grip_delta = float(os.environ.get("BMK_GRIP_DELTA") or (cd if cd is not None else 0.15))
         self.spec = load_any_spec(self.spec_path) if self.spec_path else None   # 原子操作卡、子任务卡、任务卡都行
         self.judge: Optional[AtomJudge] = None
         self.reader: Optional[StateReader] = None
