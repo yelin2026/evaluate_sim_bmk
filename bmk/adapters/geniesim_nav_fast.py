@@ -13,18 +13,23 @@ from __future__ import annotations
 import os
 
 
-def install(flag_path: str) -> None:
+def install(flag_path: str, images_only_path: str = "") -> None:
+    """flag_path：导航期间（不取图、不等落稳）。images_only_path（12-05）：技能序列执行期间，只不取图、照常等稳 ——
+    手臂技能执行中只用关节 / 末端状态，图在序列开始时已经用新图解析过；剖析（开微波炉参考解）里观测出图占仿真主线程约 31%。"""
     from geniesim_benchmark.benchmark.envs import pi_env
     from geniesim_benchmark.utils import data_courier
 
     def active() -> bool:
-        return os.path.exists(flag_path)
+        return bool(flag_path) and os.path.exists(flag_path)
+
+    def no_images() -> bool:
+        return active() or (bool(images_only_path) and os.path.exists(images_only_path))
 
     cache = {}
     orig_bundle = data_courier.DataCourier.get_obs_bundle
 
     def get_obs_bundle(self, fetch_images=True, link_names=None, **kwargs):
-        if fetch_images and active() and "images" in cache:
+        if fetch_images and no_images() and "images" in cache:
             bundle = orig_bundle(self, fetch_images=False, link_names=link_names, **kwargs)
             bundle["images"] = cache["images"]
             if cache.get("depth") is not None:
@@ -52,7 +57,7 @@ def install(flag_path: str) -> None:
             return _orig(self, *args, **kw)
 
         setattr(pi_env.PiEnv, name, wrapped)
-    print(f"[bmk] 导航加速：{flag_path} 存在时观测不取图、不等落稳", flush=True)
+    print(f"[bmk] 导航加速：{flag_path or '—'} 存在时观测不取图、不等落稳；{images_only_path or '—'} 存在时只不取图", flush=True)
 
 
 stats = {"skipped": 0, "fetched": 0, "no_settle": 0}

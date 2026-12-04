@@ -140,6 +140,11 @@ else
       NAV_LOG="$W/nav_log.jsonl" NAV_TUCK=${NAV_TUCK:-1} NAV_PARAMS=${NAV_PARAMS:-'{"allow_squeeze": true, "pace_s": 0.8}'}
     # 导航 / 技能期间仿真不取图、不等落稳（bmk/adapters/geniesim_nav_fast.py）；规划器宣布完成 / 放弃后再等 5 仿真秒判定（同 a2a_nav_episode.sh）
     if [ "${NAV_FAST:-1}" = 1 ]; then export NAV_FAST_FILE="$W/nav_active" BMK_NAV_FAST_FILE="$W/nav_active"; rm -f "$W/nav_active"; fi
+    # 技能序列执行期间仿真不取图（照常等稳；技能服务端 SKILL_FAST_FILE 在序列开始时建、结束时删并补一块刷新观测）。
+    # cuRobo 开着时（SKILL_CUROBO=1）每次 reach 规划要读这一帧头部深度，不开
+    if [ "${SKILL_FAST:-1}" = 1 ] && [ "${SKILL_CUROBO:-0}" != 1 ]; then
+      export SKILL_FAST_FILE="$W/skill_active" BMK_IMAGE_SKIP_FILE="$W/skill_active"; rm -f "$W/skill_active"
+    fi
     if [ "${POLICY_DONE:-1}" = 1 ]; then
       export POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_GRACE_S=${POLICY_DONE_GRACE:-5}
       rm -f "$W/policy_done"
@@ -191,6 +196,8 @@ export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_
 export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
 # 宿主机模式：共享 CPFS 贴图转换缓存并发偶发卡死（见 bmk/adapters/geniesim_launch._kit_args），缺省绕开 OVTex；BMK_KIT_ARGS= 恢复原行为
 [ -n "${RUNS_DIR:-}" ] && export BMK_KIT_ARGS=${BMK_KIT_ARGS-"--/UJITSO/textures=false"}
+# 性能剖析：BMK_SAMPLE_PROFILE=1 时仿真主线程调用栈采样写到回合目录 sample_profile.json（bmk/adapters/sample_profiler.py）
+[ "${BMK_SAMPLE_PROFILE:-}" = 1 ] && export BMK_SAMPLE_PROFILE="$W/sample_profile.json"
 RENDER_ARGS=()
 if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   RENDER_ARGS=(--app.on_demand_render=true)

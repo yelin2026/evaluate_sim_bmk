@@ -84,9 +84,10 @@ def _patch(mod):
         install_atomic_obs()
     if os.environ.get("BMK_SETTLE_TIMEOUT"):
         _settle_timeout(float(os.environ["BMK_SETTLE_TIMEOUT"]))
-    if os.environ.get("BMK_NAV_FAST_FILE"):     # 导航期间不取图、不等落稳（adapters/geniesim_nav_fast.py）
+    if os.environ.get("BMK_NAV_FAST_FILE") or os.environ.get("BMK_IMAGE_SKIP_FILE"):
+        # 导航期间不取图、不等落稳；技能序列执行期间只不取图（adapters/geniesim_nav_fast.py）
         from bmk.adapters.geniesim_nav_fast import install as _nav_fast
-        _nav_fast(os.environ["BMK_NAV_FAST_FILE"])
+        _nav_fast(os.environ.get("BMK_NAV_FAST_FILE", ""), os.environ.get("BMK_IMAGE_SKIP_FILE", ""))
     if os.environ.get("BMK_WALL_DEADLINE"):
         _wall_deadline(float(os.environ["BMK_WALL_DEADLINE"]))
     if os.environ.get("BMK_CARD_END"):
@@ -564,6 +565,9 @@ def main():
     sys.path.insert(0, BMK_ROOT)
     sys.meta_path.insert(0, _Finder())
     sys.argv = args
+    if os.environ.get("BMK_SAMPLE_PROFILE"):        # 性能剖析（bmk/adapters/sample_profiler.py）：主线程调用栈采样
+        from bmk.adapters import sample_profiler
+        sample_profiler.start(os.environ["BMK_SAMPLE_PROFILE"], float(os.environ.get("BMK_SAMPLE_INTERVAL_S") or 0.01))
     if os.environ.get("BMK_GPU"):
         _pin_gpu(int(os.environ["BMK_GPU"]))
     if os.environ.get("BMK_KIT_ARGS", "").split():
