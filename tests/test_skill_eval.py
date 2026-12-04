@@ -54,3 +54,20 @@ def test_agent_server_loads_plugin(monkeypatch):
     assert 'os.environ.get("SKILL_EVAL_PLUGIN"' in src and "EVAL.oracle.GtProvider" in src
     ep = (pathlib.Path(__file__).resolve().parents[1] / "tools/kosmo/p110_a2a_episode.sh").read_text()
     assert "SKILL_EVAL_PLUGIN=skill_eval" in ep
+
+
+def test_fixed_perturbations_point_z_and_arm():
+    from skill_eval.oracle import GtProvider
+    gt = GtProvider({"task": "x"}, "", "", set(), noise="reach.point_z=0.03,reach.arm=right,pull_arc.arm=right")
+    args, used = gt._apply_noise("reach", {"arm": "left", "point": {"base": [0.5, 0.0, 0.9]}}, ["reach.point", "reach.arm"])
+    assert args["point"]["base"] == [0.5, 0.0, 0.93] and args["arm"] == "right"
+    args, used = gt._apply_noise("pull_arc", {"arm": "left", "direction": "left"}, ["pull_arc.arm"])
+    assert args["arm"] == "right"
+
+
+def test_fixed_perturbations_point_in_and_normal():
+    from skill_eval.oracle import GtProvider
+    gt = GtProvider({"task": "x"}, "", "", set(), noise="reach.point_in=0.02,reach.approach=normal")
+    args, used = gt._apply_noise("reach", {"point": {"base": [0.5, 0.0, 0.9]}, "approach": [1.0, 0.0, 0.0]},
+                                 ["reach.point", "reach.approach"])
+    assert args["point"]["base"] == [0.52, 0.0, 0.9] and args["approach"] == "normal"

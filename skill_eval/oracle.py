@@ -211,9 +211,11 @@ class GtProvider:
     FLIP = {"left": "right", "right": "left", "up": "down", "down": "up"}
 
     def _apply_noise(self, name, args, used):
-        """只改换成了真值的参数：点在垂直接近方向的平面里往随机方向偏 v 米；direction=flip 反向。"""
+        """只改换成了真值的参数：点在垂直接近方向的平面里往随机方向偏 v 米；direction=flip 反向；
+        point_z=<米> 竖直固定抬高；arm=left|right 换手（后两项是诊断用的固定扰动）。"""
         for sk, param, v in self.noise:
-            if sk != name or f"{name}.{param}" not in used:
+            key = f"{name}.point" if param in ("point_z", "point_in") else f"{name}.{param}"   # 改的是 point 这个真值参数
+            if sk != name or key not in used:
                 continue
             if param == "point" and isinstance(args.get("point"), dict) and "base" in args["point"]:
                 p = np.array(args["point"]["base"], float)
@@ -232,6 +234,27 @@ class GtProvider:
                 p = p + (math.cos(a) * e1 + math.sin(a) * e2) * float(v)
                 args["point"] = {"base": p.round(4).tolist()}
                 used.append(f"{name}.{param}~{v}")
+            elif param == "point_z" and f"{name}.point" in used and isinstance(args.get("point"), dict) \
+                    and "base" in args["point"]:
+                # 诊断用的固定偏移（不是随机噪声）：点竖直抬 v 米，如 reach.point_z=0.03（12-04 查模型拉门时抓点偏高是否导致滑脱）
+                p = np.array(args["point"]["base"], float)
+                p[2] += float(v)
+                args["point"] = {"base": p.round(4).tolist()}
+                used.append(f"{name}.point_z+{v}")
+            elif param == "point_in" and isinstance(args.get("point"), dict) and "base" in args["point"] \
+                    and isinstance(args.get("approach"), (list, tuple)):
+                # 诊断用：点沿接近方向往里挪 v 米（模型点在把手表面后面 1–2.5 cm，12-04）
+                p = np.array(args["point"]["base"], float) + np.asarray(args["approach"], float) * float(v)
+                args["point"] = {"base": p.round(4).tolist()}
+                used.append(f"{name}.point_in+{v}")
+            elif param == "approach" and v == "normal" and f"{name}.approach" in used:
+                # 诊断用：接近方向不给真值，换成技能按深度拟合的门面法线（模型都这么给）
+                args["approach"] = "normal"
+                used.append(f"{name}.approach=normal")
+            elif param == "arm" and v in ("left", "right") and f"{name}.arm" in used:
+                # 诊断用：换手，如 reach.arm=right,pull_arc.arm=right（12-04 查右手拉门是否技能本身就做不到）
+                args["arm"] = v
+                used.append(f"{name}.arm={v}")
             elif param == "direction" and v == "flip" and args.get("direction") in self.FLIP:
                 args["direction"] = self.FLIP[args["direction"]]
                 used.append(f"{name}.{param}~flip")

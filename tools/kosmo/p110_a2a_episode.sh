@@ -156,6 +156,9 @@ else
       if [ "${SKILL_CUROBO_DUMP:-0}" = 1 ]; then export SKILL_CUROBO_DUMP="$W/curobo_dump"; else unset SKILL_CUROBO_DUMP; fi
       [ -e /usr/lib/x86_64-linux-gnu/libcuda.so.1 ] && SERVE_PRELOAD=/usr/lib/x86_64-linux-gnu/libcuda.so.1
       [ -n "${P110_GPU:-}" ] && SERVE_CVD="$P110_GPU"
+      # cuRobo / warp / torch 每个技能服务会开很多线程，同机 10 个回合时撞上线程数上限：
+      # "libgomp: Thread creation failed: Resource temporarily unavailable"，技能服务直接退出（12-04 sens_K01 L2/L3）
+      export OMP_NUM_THREADS=${SKILL_OMP_THREADS:-4} MKL_NUM_THREADS=${SKILL_OMP_THREADS:-4}
     fi
     echo "A ${SKILL_GT:--}${REF_TAG:+ $REF_TAG}${CU_TAG:+ $CU_TAG}${SKILL_GT_NOISE:+ noise=$SKILL_GT_NOISE}" > "$W/track"
   fi
