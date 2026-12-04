@@ -115,13 +115,15 @@ bash tools/bmk.sh status
 - 同时跑几个回合：`MAX_PARALLEL=6`。
 - Gemini 每次决策约 1–2 分钟，一个 K03 回合可能要 1–2 小时，截止时间要留够。
 
-**⑧ 出报告**：
+**⑧ 报告**：每一批跑完会**自动**出这一批的五层测评报告和仿真链路报告（多台机器 `join` 同一批时，由最后结束的那台出），
+产出在 `$SIM_ROOT/report/<run_id>/`，批次日志最后一行给出路径。`AUTO_REPORT=0` 关掉自动出报告，
+`AUTO_REPORT_ARGS=--no-video` 不剪评测视频。要把几批合在一起、或换个名字重出：
 
 ```bash
-bash tools/bmk.sh report round1 <run_id>
+bash tools/bmk.sh report round1 <run_id> [<run_id> …]
 ```
 
-产出在 `$SIM_ROOT/report/round1/`：
+产出在 `$SIM_ROOT/report/<名字>/`：
 - `report/five_layer/index.html`：五层报告；
 - `report/five_layer_standalone.html`：单文件版，视频内嵌，可以直接发给别人；
 - `report/pipeline/index.html`：仿真链路报告；
@@ -140,11 +142,14 @@ bash tools/bmk.sh report round1_diag <对照组 run_id> --diag <诊断批 run_id
 
 ```bash
 bash tools/bmk.sh install-bmk eval_package_<项目>.tar.gz          # 判定卡、资产契约、manifest 进本仓库，任务文件进 genie_sim，场景 USD 进资产目录
-MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run "2026-12-01 06:00"
-MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh report <名字> <run_id>   # summary.md：每个任务的成功数，旁边是参考解成功的 layout 数
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run "2026-12-01 06:00"   # 跑完自动出报告
+MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh report <名字> <run_id>   # 手动重出
 ```
 
-生成任务用的判定钩子和 kosmo 任务是同一个（generative-sim-bmk 建 BMK 时跑参考解也挂的它），所以成功率可以直接和包里记录的参考解结果对照。五层报告的离线重判目前只认 K01–K03，生成任务的 `report` 出的是按在线判定汇总的成功率。
+几个评测包一起跑时 `MANIFEST` 写逗号分隔的多个清单。报告除五层报告外另有 `summary.md`：每个任务的成功数，旁边是参考解成功的
+layout 数。生成任务用的判定钩子和 kosmo 任务是同一个（generative-sim-bmk 建 BMK 时跑参考解也挂的它），所以成功率可以直接和包里
+记录的参考解结果对照。五层报告按每个任务自己的判定卡和契约离线重判（和在线判定同一口径，A 轨的时限倍数按回合记录），
+封面、评测集、运行环境等说明按本轮数据自动生成（`tools/kosmo/a2a_report/meta_dynamic.py`）。
 
 ## 4. 运行环境
 

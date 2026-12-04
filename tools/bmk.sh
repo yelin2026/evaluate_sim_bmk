@@ -275,12 +275,12 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
   done
   local D="$SIM_ROOT/report/$name"; mkdir -p "$D"
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
-    # generative-sim-bmk 生成的任务：五层报告的离线重判只认 K01–K03，这里按在线判定（hook/*/result.json）汇总成功率
+    # generative-sim-bmk 评测包：按在线判定（hook/*/result.json）的成功率汇总照旧出（summary.md / summary.json）；
+    # 12-04 起五层报告也出（数据层按每个任务自己的判定卡和契约重判，见 a2a_report_data.py）
     "$HOST_PY" "$REPO/tools/bmk_package.py" summary "${args[@]}" --manifest "$MANIFEST" --code "$REPO" --out "$D"
-    return
   fi
   MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
-    ${diag[@]:+--diag "${diag[@]}"} "${nv[@]}"
+    ${diag[@]:+--diag "${diag[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
   echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
 }
 

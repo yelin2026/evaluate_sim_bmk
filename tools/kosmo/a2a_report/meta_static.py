@@ -104,3 +104,16 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
                           + " bash tools/g1/a2a/p110_launch.sh open_microwave 'L0 L1 L2 L3 L4' 2 3；跑完 bash tools/g1/a2a/p110_report.sh <run_id>")
         CHAIN = CHAIN[:-2] + [("Vertex 代理", "tools/gemini_vertex_proxy.py，P110 本机 18990，gcloud ADC 换 token，记每次调用（gemini_calls.jsonl）"),
                               ("Vertex AI", f"{_m}，location global，项目取凭据的 quota_project_id")]
+
+
+# 12-04：本轮数据是 generative-sim-bmk 评测包或 A 技能轨时，上面的固定说明换成按数据算的（meta_dynamic.py），
+# 别的评测包 / 别人的机器上自动出报告也不会写错。数据目录由 bmk_report.py 经 BMK_REPORT_DATA 传入
+EYEBROW = "商超具身 BMK · kosmo 家电店"
+SUITE_SHORT = "kosmo"
+try:
+    import meta_dynamic as _md
+    _ov = _md.overrides(_os_m.environ.get("BMK_REPORT_DATA"))
+    if _ov:
+        globals().update(_ov)
+except Exception as _e:          # 说明生成失败不能拖垮报告：退回固定说明
+    print(f"[meta_static] 按数据生成说明失败，用固定说明：{_e!r}")

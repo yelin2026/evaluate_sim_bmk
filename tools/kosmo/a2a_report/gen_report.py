@@ -64,7 +64,11 @@ for k in by:
 
 # ---------- Task 层 ----------
 task_rows = {}
-for k in ("K01", "K02", "K03"):
+_RA = __import__("report_auto")
+TASKS = list(_RA.TASK_LIST)                       # 茶水间数据 = K01–K03；generative-sim-bmk 数据 = 数据里有的卡
+BASIC = [k for k in TASKS if KIND_ZH[k] != "长程"]
+LONG = [k for k in TASKS if KIND_ZH[k] == "长程"]
+for k in TASKS:
     rs = by.get(k, [])
     n = len(rs); s = sum(e["success"] for e in rs)
     prog = [e["progress"] or 0 for e in rs]
@@ -74,17 +78,23 @@ for k in ("K01", "K02", "K03"):
                     "prog_ci": boot_mean(prog), "safe": sum(safe) / n if n else None,
                     "done": d, "failed": f, "unfinished": u, "unf_txt": unfinished_txt(rs),
                     "sr_judged": d / (d + f) if d + f else None, "ci_judged": wilson(d, d + f)}
-basic_sr = [task_rows[k]["sr"] for k in ("K01", "K02") if task_rows[k]["n"]]
+basic_sr = [task_rows[k]["sr"] for k in BASIC if task_rows[k]["n"]]
 official_basic = sum(basic_sr) / len(basic_sr) if basic_sr else None
-basic_eps = [float(e["success"]) for k in ("K01", "K02") for e in by.get(k, [])]
+basic_eps = [float(e["success"]) for k in BASIC for e in by.get(k, [])]
 official_basic_ci = boot_mean(basic_eps)
-official_long = task_rows["K03"]["sr"]
-TESTED = [k for k in ("K01", "K02", "K03") if task_rows[k]["n"]]
+_long_sr = [task_rows[k]["sr"] for k in LONG if task_rows[k]["n"]]
+official_long = sum(_long_sr) / len(_long_sr) if _long_sr else None
+TESTED = [k for k in TASKS if task_rows[k]["n"]]
 REPS = Counter((e["spec"], e["layout"]) for e in VALID)
 _per = sorted({(len({l for (kk, l) in REPS if kk == k}), max(c for (kk, _), c in REPS.items() if kk == k)) for k in TESTED})
-SAMPLE_TXT = "；".join(f"{k} {task_rows[k]['n']} 回合" for k in TESTED) + (
-    f"（{_per[0][0]} 个布局 × 每布局最多 {_per[0][1]} 回合）" if len(_per) == 1 else "")
-UNTESTED = [k for k in ("K01", "K02", "K03") if not task_rows[k]["n"]]
+if len(TESTED) <= 6:
+    SAMPLE_TXT = "；".join(f"{k} {task_rows[k]['n']} 回合" for k in TESTED) + (
+        f"（{_per[0][0]} 个布局 × 每布局最多 {_per[0][1]} 回合）" if len(_per) == 1 else "")
+else:      # 任务多（generative-sim-bmk 评测包）：不逐个列
+    _ns = sorted({task_rows[k]['n'] for k in TESTED})
+    SAMPLE_TXT = (f"{len(TESTED)} 个任务共 {sum(task_rows[k]['n'] for k in TESTED)} 回合（每任务 "
+                  + (f"{_ns[0]}" if len(_ns) == 1 else f"{_ns[0]}–{_ns[-1]}") + " 回合）")
+UNTESTED = [k for k in TASKS if not task_rows[k]["n"]]
 
 # ---------- Subtask 层 ----------
 sub = S.get("subtask_layer", {})
@@ -151,8 +161,8 @@ MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("pla
 w(f'<title>{E(DUT)} 五层测评</title><meta name="claude:viewport-fit-sides" content="cover">')
 w('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">')
 w(f"<style>{CSS}{diag_report.EXTRA_CSS}</style><div class='wrap'>")
-w("<div class='eyebrow'>商超具身 BMK · kosmo 家电店 · 五层测评报告</div>")
-w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：kosmo 五层测评</h1>")
+w(f"<div class='eyebrow'>{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告</div>")
+w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
 w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
 
@@ -163,10 +173,15 @@ for kk, vv in META.get("cover", {}).items():
     w(f"<dt>{E(kk)}</dt><dd>{E(str(vv))}</dd>")
 w("</dl></div>")
 lo, hi = official_basic_ci
-w(f"<div><span class='k'>官方总分 · 基础任务</span><div class='big'>{pct(official_basic)}</div><span class='note'>K01 + K02 等权；bootstrap 95% 区间 {pct(lo)}–{pct(hi)}</span></div>")
-lo3, hi3 = task_rows['K03']['ci']
-w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>K03；Wilson 95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>"
-  if task_rows["K03"]["n"] else "<div><span class='k'>官方总分 · 长程任务</span><div class='big' style='font-size:20px'>本轮未测</div><span class='note'>本轮没有 K03 回合</span></div>")
+_bt = [k for k in BASIC if task_rows[k]["n"]]
+_lt = [k for k in LONG if task_rows[k]["n"]]
+_grp = lambda ks: " + ".join(ks) if len(ks) <= 3 else f"{len(ks)} 个任务"   # noqa: E731
+w(f"<div><span class='k'>官方总分 · 基础任务</span><div class='big'>{pct(official_basic)}</div><span class='note'>{E(_grp(_bt))} 等权；bootstrap 95% 区间 {pct(lo)}–{pct(hi)}</span></div>")
+if _lt:
+    lo3, hi3 = task_rows[_lt[0]]['ci'] if len(_lt) == 1 else boot_mean([float(e["success"]) for k in _lt for e in by.get(k, [])])
+    w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>{E(_grp(_lt))}；95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>")
+else:
+    w("<div><span class='k'>官方总分 · 长程任务</span><div class='big' style='font-size:20px'>本轮未测</div><span class='note'>本轮没有长程任务回合</span></div>")
 w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>本轮只测了这一个被测方，没有排名</span></div>")
 w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p></section>")
 
@@ -181,7 +196,7 @@ w("</div></section>")
 # 03 Task
 w(head("task"))
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>做完 / 失败 / 未完成</th><th>只算判完的回合：成功 / 样本</th><th>严格成功率（全部有效回合，细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
-for k in ("K01", "K02", "K03"):
+for k in TASKS:
     r = task_rows[k]
     if not r["n"]:
         w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>0</td><td colspan='5'><span class='pill na'>本轮未测</span></td></tr>")
@@ -243,7 +258,7 @@ w("</section>")
 w(head("subtask"))
 w("<div class='na-box'>隔离模式（从干净的起始快照单独测每个子任务）本轮未测：需要先有成功回合的存档，本轮只跑了链式。下表是链式结果：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>达成</th><th>达成率</th><th>链式条件成功率</th></tr></thead><tbody>")
-for k in ("K01", "K02", "K03"):
+for k in TASKS:
     for r in sub.get(k, []):
         if r["checkpoint"] in ("cart_held", "cart_at_counter"):
             continue

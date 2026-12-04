@@ -98,7 +98,8 @@ bash tools/bmk.sh smoke        # 参考解跑 K01 开微波炉 L0，约 10 分�
 ```bash
 bash tools/bmk.sh run "2026-12-01 06:00" "_l[0-4]$"          # 三个任务 × 5 布局，Gemini + Agent2Act，打印 run id
 bash tools/bmk.sh status                                      # 各批：回合数 / 跑完 / 成功
-bash tools/bmk.sh report round1 <run_id>                       # 汇总 + 评测视频 + 两份报告
+# 跑完自动出报告：$SIM_ROOT/report/<run_id>/（批次日志最后一行给路径；AUTO_REPORT=0 关掉，AUTO_REPORT_ARGS=--no-video 不剪视频）
+bash tools/bmk.sh report round1 <run_id> [<run_id> …]         # 手动重出 / 几批合成一份
 ```
 
 - `run` 的截止时间对所有回合生效：到点前 10 分钟正常结束，判定照常出。
@@ -111,7 +112,7 @@ bash tools/bmk.sh report round1 <run_id>                       # 汇总 + 评测
   | `MAX_PARALLEL` | 同时跑几个回合，缺省 3 |
   | `MANIFEST` | 任务清单，缺省三个 G2 任务 |
 
-- 报告在 `$SIM_ROOT/report/round1/report/`：
+- 报告在 `$SIM_ROOT/report/<run_id>/report/`（手动重出时是 `<名字>`）：
   - `five_layer/index.html`：五层测评报告；视频在同目录的 `clips/`。
   - `pipeline/index.html`：仿真链路报告。
   - `five_layer_standalone.html`：单文件版，视频内嵌，可以直接发给别人。
@@ -156,6 +157,6 @@ WS_HOST=<工作站> BMK_SITE=p110 SIM_HOST=P110 bash tools/kosmo/p110_a2a_launch
 
 - **host 模式多卡**：MaxMerlin devbox 上把 Isaac 钉到非 0 号卡会崩，所以 `mm-dev4.env` 缺省把所有槽都放在 0 号卡（3 槽）。想试多卡，设 `PIN_GPU=1 GPUS="0 1 2 3"`。
 - **MaxMerlin devbox 的进程数上限**（约 7500）：同时起太多 Isaac 会报 `Resource temporarily unavailable`，每卡 3 槽为宜。
-- **看门狗**（`p110_a2a_watchdog.py`，额度暂停 / 续跑，用于 Claude 规划器的夜间批跑）只支持 ctr 站点。Gemini 批次不需要它，host 站点用 `bmk.sh report` 出报告。
+- **看门狗**（`p110_a2a_watchdog.py`，额度暂停 / 续跑，用于 Claude 规划器的夜间批跑）只支持 ctr 站点。Gemini 批次不需要它；每批跑完由批处理自动出报告（任何站点）。
 - **报告里标“本轮未测”的几块**：子任务隔离模式、指令变体分级、人类遥操作基线。代码有框架，还没跑出过数据。
 - **样本量**：D2 / D3 每组 5–15 个回合时区间很宽，结论只看方向；要下“瓶颈”结论，每组至少 20 个回合。

@@ -23,6 +23,7 @@ ap.add_argument("--title-suffix", default="Agent2Act")
 a = ap.parse_args()
 D = Path(a.data).resolve()
 (D / "clips").mkdir(parents=True, exist_ok=True)
+os.environ["BMK_REPORT_DATA"] = str(D)      # meta_static / meta_dynamic 按本轮数据生成封面等说明
 MANIFEST = os.environ.get("MANIFEST", "configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json,configs/kosmo_g2m/cart_drinks.json")
 os.environ["MANIFEST"] = MANIFEST
 MAN = {m["task"]: m for f in MANIFEST.split(",") for m in json.load(open(CODE / f))}
@@ -38,7 +39,9 @@ def run(cmd, **kw):
 
 
 # 1) 汇总
-run([PY, CODE / "tools/kosmo/a2a_report_data.py", D] + a.runs)
+FATAL = []      # 汇总 / 出报告失败 = 这份报告没出成，退出码非 0（批处理自动出报告时据此报失败，不误报“已出”）
+if run([PY, CODE / "tools/kosmo/a2a_report_data.py", D] + a.runs).returncode:
+    FATAL.append("汇总（a2a_report_data.py）")
 
 # 2) 全长评测视频：每个任务取最后一段有录像的回合
 if not a.no_video:
@@ -60,7 +63,7 @@ if not a.no_video:
         m = MAN[task]
         cmd = [PY, CODE / "tools/eval_video.py", hooks[-1].parent, vids[-1].parent, D / "clips" / f"{task}_full.mp4",
                "--spec", CODE / m["spec"], json.dumps(m["bindings"], ensure_ascii=False),
-               "--contract", CODE / "contracts/placeholder_geniesim.yaml", "--cams", "head,hand_right",
+               "--contract", CODE / (m.get("contract") or "contracts/placeholder_geniesim.yaml"), "--cams", "head,hand_right",
                "--title", f"{Path(m['spec']).stem} {m['layout']} · {a.title_suffix}"]
         if a.font:
             cmd += ["--font", a.font]
@@ -76,3 +79,7 @@ if a.diag:
 # 5) 两份报告
 r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
 print(r.stdout)
+if r.returncode:
+    FATAL.append("出报告（make_reports.sh）")
+if FATAL:
+    sys.exit("报告没出成：" + "、".join(FATAL) + "失败，见上面的 [report] 输出")

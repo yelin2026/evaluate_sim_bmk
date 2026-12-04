@@ -5,7 +5,23 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-TASK_ZH = {"K01": "开微波炉", "K02": "把橘子拿到卡座桌", "K03": "饮料放进购物车"}
+class _Names(dict):
+    """查不到的键给默认值（12-04：五层报告原来只认 K01–K03 三张手写卡，generative-sim-bmk 的卡名、检查点一查就 KeyError）。"""
+
+    def __init__(self, d, missing):
+        super().__init__(d)
+        self._missing = missing
+
+    def __missing__(self, k):
+        return self._missing(k)
+
+    def get(self, k, default=None):
+        return self[k] if k in self else self._missing(k)
+
+
+KOSMO_TASKS = ("K01", "K02", "K03")
+TASK_LIST = list(KOSMO_TASKS)          # 本轮报告按哪些任务列：茶水间数据 = K01–K03；其他数据 = 数据里实际有的卡（use_episodes 设）
+TASK_ZH = _Names({"K01": "开微波炉", "K02": "把橘子拿到卡座桌", "K03": "饮料放进购物车"}, lambda k: str(k))
 # K02 在 2026-11-25 从保温壶改成橘子（docs/kosmo_tasks/K02_orange.md）。报告按回合实际跑的 kosmo_task 起名，
 # 旧数据不能被写成橘子：各脚本读完 episodes 后调 use_episodes(EP)。
 K02_OBJ = {"move_thermos_to_table": "保温壶", "move_orange_to_table": "橘子"}
@@ -14,7 +30,23 @@ K02_OBJ_ZH = ["橘子"]
 
 
 def use_episodes(eps):
-    """按数据里 K02 回合的 kosmo_task 设 K02 的名字和物体词；两种都有时并列写出。"""
+    """按数据里 K02 回合的 kosmo_task 设 K02 的名字和物体词；两种都有时并列写出。
+    12-04：数据里有 K01–K03 以外的卡（generative-sim-bmk 评测包）时，任务名 / 基础或长程按回合里记的判定卡 name_zh / kind，
+    TASK_LIST 换成数据里实际有的卡。"""
+    specs = sorted({e.get("spec") for e in eps if e.get("spec")})
+    if any(s not in KOSMO_TASKS for s in specs):
+        TASK_LIST[:] = specs
+        # 检查点名是 K02（橘子）/ K03（瓶子）写的；别的卡同名检查点用通用叫法
+        CP_ZH.update({"grasp": "抓住目标", "lifted": "抬起", "carried": "搬到目标附近", "placed": "放稳在目标上",
+                      "door_60": "门开到 60°"})
+        for t in ("never_grasped",):
+            PENALTY_ZH[t] = "没抓住目标"
+        for e in eps:
+            sp = e.get("spec")
+            if sp and sp not in KOSMO_TASKS:
+                if e.get("task_name_zh"):
+                    TASK_ZH[sp] = e["task_name_zh"]
+                KIND_ZH[sp] = "长程" if e.get("task_kind") == "long_horizon" else "基础"
     ks = sorted({e.get("kosmo_task") for e in eps if e.get("spec") == "K02" and e.get("kosmo_task") in K02_NAME})
     if not ks:
         return
@@ -24,19 +56,34 @@ def use_episodes(eps):
     CP_ZH["grasp"] = f"抓住{obj}"
     for t in ("never_grasped",):
         PENALTY_ZH[t] = f"没抓住{obj}"
-KIND_ZH = {"K01": "基础", "K02": "基础", "K03": "长程"}
-CP_ZH = {"touch": "碰到门或把手", "door_20": "门开到 20°", "door_45": "门开到 45°", "door_60": "门开到 60°（目标）",
+KIND_ZH = _Names({"K01": "基础", "K02": "基础", "K03": "长程"}, lambda k: "基础")
+CP_ZH = _Names({"touch": "碰到门或把手", "door_20": "门开到 20°", "door_45": "门开到 45°", "door_60": "门开到 60°（目标）",
          "grasp": "抓住橘子", "lifted": "抬起 ≥ 5 cm", "carried": "拿到目标台面 0.5 m 内", "placed": "放稳在目标台面上",
          "cart_held": "握住购物车", "cart_at_counter": "购物车到台前",
          "grasp_1": "抓住第 1 瓶", "lifted_1": "抬起第 1 瓶", "in_cart_1": "第 1 瓶进车",
          "grasp_2": "抓住第 2 瓶", "lifted_2": "抬起第 2 瓶", "in_cart_2": "第 2 瓶进车",
-         "grasp_3": "抓住第 3 瓶", "lifted_3": "抬起第 3 瓶", "in_cart_3": "第 3 瓶进车"}
+         "grasp_3": "抓住第 3 瓶", "lifted_3": "抬起第 3 瓶", "in_cart_3": "第 3 瓶进车",
+         "arrived": "到达目标", "stopped": "停稳并朝向目标", "gripped": "握住", "both_hands": "双手握住",
+         "upright": "扶正", "out_1": "取出", "in_1": "放进容器", "on_top": "叠放到上面", "crossed": "开过门槛"},
+        lambda k: str(k))
 # 检查点 → 单步大类（Instruction 层按大类统计）
-CP_CAT = {"touch": "接触 / 靠近", "door_20": "铰接开合", "door_45": "铰接开合", "door_60": "铰接开合",
+CP_CAT = _Names({"touch": "接触 / 靠近", "door_20": "铰接开合", "door_45": "铰接开合", "door_60": "铰接开合",
           "grasp": "抓取", "grasp_1": "抓取", "grasp_2": "抓取", "grasp_3": "抓取",
           "lifted": "抬起", "lifted_1": "抬起", "lifted_2": "抬起", "lifted_3": "抬起",
           "carried": "搬运", "placed": "放置", "in_cart_1": "放入容器", "in_cart_2": "放入容器", "in_cart_3": "放入容器",
-          "cart_held": "推车（G2 版不考）", "cart_at_counter": "推车（G2 版不考）"}
+          "cart_held": "推车（G2 版不考）", "cart_at_counter": "推车（G2 版不考）"}, lambda k: _cp_cat(k))
+
+
+def _cp_cat(k):
+    """K01–K03 以外的检查点按名字归大类。"""
+    k = str(k)
+    for pre, cat in (("door", "铰接开合"), ("touch", "接触 / 靠近"), ("grasp", "抓取"), ("grip", "抓取"),
+                     ("both_hands", "抓取"), ("lift", "抬起"), ("carr", "搬运"), ("cart", "推车"), ("in_", "放入容器"),
+                     ("out", "取出"), ("place", "放置"), ("on_", "放置"), ("upright", "放置"), ("arriv", "导航"),
+                     ("stop", "导航"), ("cross", "导航"), ("reach", "导航")):
+        if k.startswith(pre):
+            return cat
+    return "其他"
 # 首个失败检查点 → 失败归因
 STAGE = {"touch": "没碰到目标", "door_20": "碰到了但拉不开门", "door_45": "门开度不够", "door_60": "门开度不够",
          "grasp": "抓取失败", "grasp_1": "抓取失败", "grasp_2": "抓取失败", "grasp_3": "抓取失败",
@@ -141,8 +188,30 @@ def efforts_txt(b):
     return "、".join(f"{k}（{v:,} 次）" for k, v in ef.items())
 
 
+CAT_ZH = {"NAV": "导航", "GRASP": "抓取", "PLACE": "放置", "ART": "铰接 / 按键", "DEX": "灵巧操作", "DEF": "柔性物",
+          "PER": "感知 / 作答", "HRI": "人机交互"}
+
+
+def short(k):
+    """任务短名：去掉卡名前面的编码（“GRASP.BASKET_HANDLE 握住购物篮提手” → “握住购物篮提手”）；K01–K03 不变。"""
+    nm = str(TASK_ZH[k])
+    m = re.match(r"^[A-Z][A-Z0-9_]*(\.[A-Z0-9_]+)+\s+(.+)$", nm)
+    return m.group(2) if m else nm
+
+
+def category(k):
+    """任务大类：卡名编码的第一段（NAV / GRASP / PLACE …）；没有编码的（K01–K03）归“基础 / 长程”。"""
+    m = re.match(r"^([A-Z]+)\.", str(TASK_ZH[k]))
+    return CAT_ZH.get(m.group(1), m.group(1)) if m else KIND_ZH[k]
+
+
+def clip(text, n=68):
+    """要点不超过 report_spec 的长度上限：太长就截断，末尾加“…”。"""
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
 def name(e):
-    return f"{TASK_ZH.get(e['spec'], e['spec'])} {e['layout']}"
+    return f"{short(e['spec'])} {e['layout']}"
 
 
 def join_names(es, limit=4):
@@ -151,7 +220,7 @@ def join_names(es, limit=4):
     shown, by = es[:limit], {}
     for e in shown:
         by.setdefault(e["spec"], []).append(e["layout"])
-    s = "；".join(f"{TASK_ZH.get(k, k)} {'、'.join(ls)}" for k, ls in by.items())
+    s = "；".join(f"{short(k)} {'、'.join(ls)}" for k, ls in by.items())
     return s + (f" 等 {len(es)} 个" if len(es) > limit else "")
 
 
@@ -205,16 +274,26 @@ def conclusions(valid, invalid, summary, code_dir=None):
         by[e["spec"]].append(e)
     # 1. 总体：做完 / 失败 / 未完成分开说，没成功的里有多少其实是没做完
     d, f, u = class_counts(valid)
-    inv = "（无效：" + "、".join(re.sub(r"^(g2op_manip_kosmo_|g2m_manip_kosmo_|g1a2a_)", "", i["task"]) for i in invalid) + "）" if invalid else ""
-    pts = [f"{n + len(invalid)} 个回合有效 {n} 个{inv}；做完 {d}，失败 {f}，未完成 {u}"]
+    _inv = [re.sub(r"^(g2op_manip_kosmo_|g2m_manip_kosmo_|g1a2a_|bmkgen_)", "", i["task"]) for i in invalid]
+    inv = ("（无效：" + "、".join(_inv[:2]) + (f" 等 {len(_inv)} 个" if len(_inv) > 2 else "") + "）") if invalid else ""
+    pts = [clip(f"{n + len(invalid)} 个回合有效 {n} 个{inv}；做完 {d}，失败 {f}，未完成 {u}")]
     if u:
         pts.append(f"未完成 = 没做完就被停，不算做错：{unfinished_txt(valid)}")
     pts.append(f"成功率：全部有效回合 {succ}/{n}；只算判完的回合（成功、致命违规或到时限）{d}/{d + f}")
     his = [wilson_hi(sum(x['success'] for x in es), len(es)) for es in by.values()]
-    rates = "各任务：" + "，".join(f"{TASK_ZH[k]} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items()))
-    if max((len(es) for es in by.values()), default=0) < 10 and his:
-        rates += f"；95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%"
-    pts.append(rates)
+    if len(by) <= 6:
+        rates = "各任务：" + "，".join(f"{short(k)} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items()))
+        if max((len(es) for es in by.values()), default=0) < 10 and his:
+            rates += f"；95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%"
+        pts.append(rates)
+    else:   # 任务多：按大类汇总，再说全成功 / 全失败的任务各几个（逐个任务的成绩在 Task 层表格里）
+        cat = defaultdict(lambda: [0, 0])
+        for k, es in by.items():
+            cat[category(k)][0] += sum(x["success"] for x in es); cat[category(k)][1] += len(es)
+        allok = sum(1 for es in by.values() if all(x["success"] for x in es))
+        none = sum(1 for es in by.values() if not any(x["success"] for x in es))
+        pts.append(clip("按大类：" + "，".join(f"{c} {a}/{b}" for c, (a, b) in sorted(cat.items(), key=lambda kv: -kv[1][1]))
+                        + f"；{len(by)} 个任务 {allok} 个全成功、{none} 个全失败"))
     if succ == 0:
         title = f"严格成功 0/{n}，没成功的 {n} 个里 {u} 个没做完" if u else f"{len(by)} 个任务都没有完成，严格成功 0/{n}"
     else:
@@ -227,7 +306,8 @@ def conclusions(valid, invalid, summary, code_dir=None):
         c, k, m, es = max(cand, key=lambda x: (x[1] / x[2], x[2]))
         pts = [f"涉及{c}的 {m} 个回合里，{k} 个做到"]
         tk = Counter(e["spec"] for e in es); tm = Counter(e["spec"] for e in valid if c in {CP_CAT.get(x) for x in (e.get("subtasks") or {})})
-        pts.append("按任务：" + "，".join(f"{TASK_ZH[t]} {tk[t]}/{tm[t]}" for t in sorted(tm)))
+        top_t = sorted(tm, key=lambda t: (-tm[t], t))
+        pts.append(clip("按任务：" + "，".join(f"{short(t)} {tk[t]}/{tm[t]}" for t in top_t[:4]) + (f" 等 {len(tm)} 个" if len(tm) > 4 else "")))
         far = sorted(valid, key=lambda e: -progress(e))[:2]
         if far and progress(far[0]) > 0:
             pts.append(f"做得最远：{join_names(far)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in far)}）")
@@ -243,16 +323,16 @@ def conclusions(valid, invalid, summary, code_dir=None):
             viol[v.get("type") if isinstance(v, dict) else str(v)].append(e)
     if att:
         top = sorted(att.items(), key=lambda kv: -len(kv[1]))
-        pts = [f"「{a}」{len(es)} 个（未完成 {sum(map(is_unfinished, es))}）：{join_names(es)}" for a, es in top[:2]]
+        pts = [clip(f"「{a}」{len(es)} 个（未完成 {sum(map(is_unfinished, es))}）：{join_names(es, 2)}") for a, es in top[:2]]
         for t, es in sorted(viol.items(), key=lambda kv: -len(kv[1]))[:2]:
-            pts.append(f"{VIOL_ZH.get(t, t)}（{t}）{len(es)} 次：{join_names(es)}")
+            pts.append(clip(f"{VIOL_ZH.get(t, t)}（{t}）{len(es)} 次：{join_names(es, 2)}"))
         out.append({"title": f"没成功的回合最多卡在「{top[0][0]}」", "points": pts[:4]})
     # 4. 最弱的任务
     if len(by) > 1:
         k, es = min(by.items(), key=lambda kv: sum(progress(e) for e in kv[1]) / len(kv[1]))
         mp = sum(progress(e) for e in es) / len(es)
         ffc = Counter(CP_ZH.get(first_failed(e), first_failed(e)) for e in es if not e["success"])
-        pts = [f"平均进度 {100 * mp:.0f}%；卡在：" + "，".join(f"{c} {v} 个" for c, v in ffc.most_common(3))]
+        pts = [clip(f"平均进度 {100 * mp:.0f}%；卡在：" + "，".join(f"{c} {v} 个" for c, v in ffc.most_common(3)))]
         if k == "K01":
             d = max((e["metrics"].get("door_final_deg") or 0 for e in es), default=0)
             mv = [e for e in es if (e["metrics"].get("mw_disp_cm") or 0) > 1]
@@ -266,7 +346,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         elif k == "K03":
             inc = max((sum(1 for c in ("in_cart_1", "in_cart_2", "in_cart_3") if (e.get("subtasks") or {}).get(c) is not None) for e in es), default=0)
             pts.append(f"单回合最多放进 {inc} 瓶（共 3 瓶）")
-        out.append({"title": f"{TASK_ZH[k]}最弱，平均进度 {100 * mp:.0f}%", "points": pts})
+        out.append({"title": clip(f"{short(k)}最弱，平均进度 {100 * mp:.0f}%", 30), "points": pts})
     # 5. 时间是否够用
     ratios = [(e["sim_s"] / t_max(e["spec"], code_dir)) for e in valid if t_max(e["spec"], code_dir)]
     b = summary.get("bridge") or {}

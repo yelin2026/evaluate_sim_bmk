@@ -119,7 +119,7 @@ w(f"<style>{CSS}.flow{{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}}
   ".flow b{{font-size:13.5px}}.flow span{{font-size:12px;color:var(--muted)}}.flow i{{align-self:center;font-style:normal;color:var(--muted);flex:0 0 auto}}"
   ".kpi{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}.kpi>div{{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:grid;gap:2px}}"
   ".kpi .v{{font-family:var(--f-head);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}}</style><div class='wrap'>")
-w("<div class='eyebrow'>商超具身 BMK · kosmo · 仿真链路测试报告</div>")
+w(f"<div class='eyebrow'>{E(getattr(MS, 'EYEBROW', '商超具身 BMK · kosmo'))} · 仿真链路测试报告</div>")
 w(f"<h1>{E(META.get('dut_short', ''))} 评测链路测试</h1>")
 w(f"<p class='muted'>测的是链路本身能不能稳定跑完、留下可判定的数据，不评机器人做得好不好（成绩见五层测评报告）。"
   f"数据：{E(META.get('subtitle', ''))}</p>")

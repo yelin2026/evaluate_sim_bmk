@@ -95,7 +95,9 @@ _d, _f, _u = class_counts(V)
 meta = {
     "end_class_counts": {"done": _d, "failed": _f, "unfinished": _u, "invalid": len(INV)},
     "dut_short": dut_short_of(V, MS.DUT_SHORT), "robot_short": MS.ROBOT_SHORT,
-    "subtitle": f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，有效 {len(V)} 个（做完 {_d}、失败 {_f}、未完成 {_u}）；"
+    "eyebrow": getattr(MS, "EYEBROW", "商超具身 BMK · kosmo 家电店"), "suite_short": getattr(MS, "SUITE_SHORT", "kosmo"),
+    "subtitle": (f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，" if len(specs) <= 3 else f"{len(specs)} 个任务共 {len(EP)} 个回合，")
+                + f"有效 {len(V)} 个（做完 {_d}、失败 {_f}、未完成 {_u}）；"
                 f"{RUN.get('runs') and len(RUN['runs']) or 1} 个批次，{ts(RUN.get('start_epoch'))} 至 {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}。",
     "deadline": "、".join(deadlines) or "—",
     "t_max": {k: t_max(k, CODE) for k in specs},

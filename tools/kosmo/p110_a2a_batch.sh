@@ -273,3 +273,23 @@ PY
 done
 wait
 echo "[batch] 全部结束 $(date +%T)（$HOST：完成 $(ls "$Q/done" | wc -l)，放弃 $(ls "$Q/failed" | wc -l)，重排 $(cat "$Q/retries.jsonl" 2>/dev/null | wc -l) 次）"
+
+# 跑完自动出这一批的报告（12-04：五层测评报告 + 仿真链路报告，generative-sim-bmk 评测包另有成功率汇总）。
+# 只在整批都结束时出：队列里没有在跑的回合（多台机器 join 同一批时，最后结束的那台出，目录锁保证只出一次）。
+# AUTO_REPORT=0 关掉；AUTO_REPORT_ARGS 透传给 bmk.sh report（如 --no-video 不剪视频）。之后可用 bmk.sh report 重出
+if [ "${AUTO_REPORT:-1}" = 1 ]; then
+  sleep 5
+  if compgen -G "$Q/running/*" >/dev/null; then
+    echo "[batch] 别的机器还有回合在跑，报告由最后结束的那台出"
+  elif mkdir "$OUTB/.report_lock" 2>/dev/null; then
+    echo "[batch] 出报告 $(date +%T)（日志 $OUTB/report.log）"
+    if MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" bash "$CODE_HOST/tools/bmk.sh" report "$RUN_ID" "$RUN_ID" ${AUTO_REPORT_ARGS:-} \
+         > "$OUTB/report.log" 2>&1; then
+      R="$SIM_ROOT/report/$RUN_ID"
+      echo "[batch] 报告已出 $(date +%T)：五层测评报告 $R/report/five_layer/index.html（单文件 $R/report/five_layer_standalone.html），仿真链路报告 $R/report/pipeline/index.html"
+      echo "$R" > "$OUTB/REPORT_DIR"
+    else
+      echo "[batch] 出报告失败（退出码 $?），看 $OUTB/report.log；修好后可手动重出：bash tools/bmk.sh report $RUN_ID $RUN_ID"
+    fi
+  fi
+fi

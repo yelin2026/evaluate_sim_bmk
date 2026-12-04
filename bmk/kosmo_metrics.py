@@ -159,7 +159,9 @@ def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldSta
     for v in rec["violations"]:
         if f"violation:{v['type']}" not in penalties:
             penalties.append(f"violation:{v['type']}")
-    extra = PARTIAL[task](j, ctx) if ctx.history and ctx.settled else {"partial": {}, "metrics": {}}
+    # K01–K03 有专门的部分完成量 / 连续指标；其他卡（generative-sim-bmk 生成的等）只出通用的检查点、扣分、违规
+    fn = PARTIAL.get(task)
+    extra = fn(j, ctx) if fn and ctx.history and ctx.settled else {"partial": {}, "metrics": {}}
     geo = bindings.get("geo") if isinstance(bindings.get("geo"), dict) else {}
     return {"task": task, "layout": geo.get("layout"), "success": rec["success"], "progress": rec["progress"],
             "end_reason": rec["end_reason"], "end_t": rec["end_t"],

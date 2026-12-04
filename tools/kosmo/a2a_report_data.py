@@ -29,6 +29,28 @@ CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if h
 import os  # noqa: E402
 MAN = {m["task"]: m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))}
 KIND = {"K01": "basic", "K02": "basic", "K03": "long_horizon"}
+from bmk.composite import load_any_spec       # noqa: E402
+_CONTRACTS = {}
+EXTRA_TC = {}        # 清单自带判定卡（generative-sim-bmk）的能力，Capability 层用（specs/tasks 里没有这些卡）
+
+
+def scene_bg(m):
+    """清单里场景 USD 引用的背景（generative-sim-bmk 的 scene_usd 相对资产根目录）。"""
+    su = m.get("scene_usd")
+    if not su:
+        return None
+    for root in (os.environ.get("ASSETS_DIR"), "/geniesim_assets", str(CODE.parent / "genie_sim_assets")):
+        p = Path(root or "") / su
+        if root and p.is_file():
+            mm = re.search(r"(background/[^@\"]+?)/[^/@\"]+\.usda?", p.read_text(errors="ignore"))
+            return mm.group(1) if mm else None
+    return None
+
+
+def _contract(path):
+    if path not in _CONTRACTS:
+        _CONTRACTS[path] = AssetContract.load(CODE / path)
+    return _CONTRACTS[path]
 
 
 def states_of(path):
@@ -101,6 +123,12 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
         return "failed", (f"到判定卡时限（控制步 {su}/{tm}）" if su and tm else "到判定卡时限")
     if not on and t_max_s and sim_s >= t_max_s:
         return "failed", f"到判定卡时限（仿真 {sim_s:.1f}/{t_max_s:.0f} s）"
+    # 被测方自己结束回合（POLICY_DONE：宣布完成 / 放弃），判定卡在宽限期后判完了：算做错，不是被截断（12-04）
+    for r in (er, on.get("end_reason") or ""):
+        if r == "false_claim":
+            return "failed", "被测方宣布完成，判定没达成（false_claim）"
+        if r == "policy_abandon":
+            return "failed", "被测方放弃（policy_abandon）"
     killed = any(f"杀掉还在跑的 a2a_{run}_{task}" in ev for ev in wd_events)
     if killed or not (ep / "end_epoch").exists():
         return "unfinished_quota", "额度暂停时被看门狗强行停掉" + ("" if killed else "（最后一段没有 end_epoch）")
@@ -163,7 +191,7 @@ wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
 WD_EVENTS = (json.load(open(wd)).get("events") or []) if wd and wd.exists() else []
 parts = defaultdict(list)
 for run in RUNS:
-    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_"))):
+    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_"))):
         st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
         parts[ep.name].append((st0, run, ep))
 
@@ -211,7 +239,7 @@ for task, plist in sorted(parts.items()):
     m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
     if m is None:
         continue
-    merged, segs, seg_dirs = [], [], []
+    merged, segs, seg_dirs, used = [], [], [], []
     for st0, run, ep in plist:
         hooks = sorted((ep / "hook").glob("*/states.jsonl"))
         if not hooks:
@@ -228,11 +256,16 @@ for task, plist in sorted(parts.items()):
                     d["step"] = d["step"] + step_off
             segs.append({"run": run.name, "restore_at_s": t_r})
             seg_dirs.append((ep, step_off))
+            used.append((st0, run, ep))
         else:
+            # 不是续跑（同一任务在后一轮重跑，如补跑批）：只算最后这次，墙钟 / 模型调用也不和前一次相加
             merged = []
             segs = [{"run": run.name, "restore_at_s": None}]
             seg_dirs = [(ep, 0)]
+            used = [(st0, run, ep)]
         merged += raw
+    if merged:
+        plist = used
     run, ep = plist[-1][1], plist[-1][2]
     if True:
         hooks = sorted((ep / "hook").glob("*/states.jsonl"))
@@ -255,7 +288,19 @@ for task, plist in sorted(parts.items()):
         meta = json.load(open(hd / "meta.json")) if (hd / "meta.json").exists() else {}
         # 时限按控制步计（meta.json 的 control_hz），与在线钩子、bmk.kosmo_metrics 命令行同一口径；
         # 不给时按仿真秒，开微波炉 L0/L3 会出现在线判 timeout、离线却判 episode_ended 的不一致
-        rep = score_episode(kid, m["bindings"], states, CONTRACT, control_hz=meta.get("control_hz"))
+        spec_d, contract = None, CONTRACT
+        if m.get("contract"):
+            # generative-sim-bmk 评测包（12-04）：用清单里这个任务自己的判定卡和契约重判（原来只认 K01–K03 的卡和
+            # 茶水间契约，bmk.sh report 对这类包只出成功率汇总、没有五层报告）；时限倍数按这个回合在线判定时用的
+            # （p110_a2a_episode.sh 写在 nav_scene 里，A 轨缺省 ×3，见 bmk/tmax.py）
+            spec_d = load_any_spec(CODE / m["spec"])
+            contract = _contract(m["contract"])
+            sc = re.search(r"tmax_scale=([\d.]+)", (ep / "nav_scene").read_text()) if (ep / "nav_scene").exists() else None
+            os.environ["BMK_T_MAX_SCALE"] = sc.group(1) if sc else "1"
+        rep = score_episode(kid, m["bindings"], states, contract, spec=spec_d, control_hz=meta.get("control_hz"))
+        if spec_d is not None:
+            KIND.setdefault(kid, spec_d.get("kind") or "basic")
+            EXTRA_TC[kid] = [c for c in (spec_d.get("capabilities") or []) if c in capability.CODES]
         judge = rep.get("judge") or {}
         online = None
         if (hd / "result.json").exists():
@@ -282,8 +327,11 @@ for task, plist in sorted(parts.items()):
         tmx = spec_t_max(m["spec"])
         ecls, ewhy = end_class(ep, run.name, task, rep, online, states[-1].t, tmx, WD_EVENTS)
         row = {
-            "task": task, "kosmo_task": m["kosmo_task"], "layout": m["layout"], "spec": kid, "run": run.name,
+            "task": task, "kosmo_task": m.get("kosmo_task") or m.get("task_id"), "layout": m["layout"], "spec": kid, "run": run.name,
             "instruction": m.get("instruction") or ("Open the microwave door fully." if kid == "K01" else None),
+            "task_name_zh": (spec_d or {}).get("name_zh"), "task_kind": (spec_d or {}).get("kind") or KIND.get(kid),
+            "track": (ep / "track").read_text().strip() if (ep / "track").exists() else None,
+            "platform": m.get("platform"), "project": m.get("project"), "scene_bg": scene_bg(m),
             "valid": True, "success": bool(rep.get("success")), "end_reason": rep.get("end_reason"),
             "end_class": ecls, "end_class_why": ewhy, "t_max_s": tmx,
             "progress": rep.get("progress"), "subtasks": rep.get("subtasks"), "partial": rep.get("partial"),
@@ -352,9 +400,9 @@ for k, rs in by_task.items():
 summary["subtask_layer"] = sub
 # Capability 层
 try:
-    cap = capability.capability_report(records)
+    cap = capability.capability_report(records, tc={**capability.task_caps(), **EXTRA_TC})
     summary["capability_layer"] = cap
-    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"kosmo {os.environ.get('A2A_ROBOT', 'G2').upper()} 能力雷达"))
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"{'BMK' if EXTRA_TC else 'kosmo'} {os.environ.get('A2A_ROBOT', 'G2').upper()} 能力雷达"))
 except Exception as e:
     summary["capability_layer_error"] = repr(e)
 # Diagnosis 层
@@ -426,9 +474,22 @@ for run in RUNS:
     if f.exists():
         cfgs[run.name] = json.load(open(f))
 cv = CODE / "CODE_VERSION"
+
+
+def code_version():
+    """评测代码版本：报告代码目录里有 CODE_VERSION（在批次快照里跑）就用它；否则读各批次快照
+    $SIM_ROOT/runs/<批次>/code/CODE_VERSION（tools/bmk.sh run 写的），几个批次版本不同时并列。"""
+    if cv.exists():
+        return cv.read_text().strip()
+    vs = []
+    for run in RUNS:
+        f = run.parent.parent / "runs" / run.name / "code" / "CODE_VERSION"
+        if f.exists() and f.read_text().strip() not in vs:
+            vs.append(f.read_text().strip())
+    return "、".join(vs) or None
 summary["run"] = {
     "start_epoch": T_START, "end_epoch": T_END, "runs": [r.name for r in RUNS], "configs": cfgs,
-    "code_version": cv.read_text().strip() if cv.exists() else None,
+    "code_version": code_version(),
     "watchdog_events": WD_EVENTS,
 }
 json.dump(summary["run"], open(OUT / "run_meta.json", "w"), ensure_ascii=False, indent=1)
