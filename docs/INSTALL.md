@@ -112,6 +112,7 @@ bash tools/bmk.sh report round1 <run_id> [<run_id> …]         # 手动重出 /
   | `MAX_PARALLEL` | 同时跑几个回合，缺省 3 |
   | `MANIFEST` | 任务清单，缺省三个 G2 任务 |
   | `LAUNCH_STAGGER_S` | 两个回合启动之间的间隔（秒），缺省 10 |
+  | `EP_WALL_MAX_MIN` | 每回合墙钟上限（分钟），A 轨（`TRACK=A`）缺省 30；到点正常结束、按失败计 |
   | `AUTO_REPORT` | 跑完自动出报告，缺省 1；`AUTO_REPORT_ARGS=--no-video` 不剪视频 |
 
 - 报告在 `$SIM_ROOT/report/<run_id>/report/`（手动重出时是 `<名字>`）：

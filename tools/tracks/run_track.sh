@@ -9,7 +9,7 @@
 # 准入检查（docs/three_track_eval.md 1.5）：1 上限 = ref（5 个布局全成功）；2 敏感性 = sens 0.01 / 0.03 / 0.05 / flip（成功率随噪声
 #   明显下降，偏 5 cm 必须失败）；3 区分度 = A <模型> 3 'open_microwave_l[0-4]$'，两三个模型（成功率不全 0、不全 100、模型间有差距）
 # <模型>：gemini（Gemini 4 Argon，经本机 19800 Vertex 代理）| opus（Opus 5.5，经本机桥）| 直接写 configs/agent2act/ 下的配置名
-# 环境变量：A_MANIFEST（A 轨换清单）、EP_WALL_MAX_MIN（A 轨每回合墙钟上限，缺省 40 分钟）、HOST_MAX_EPISODES（每台机器同时回合数，缺省 12）、SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
+# 环境变量：A_MANIFEST（A 轨换清单）、EP_WALL_MAX_MIN（A 轨每回合墙钟上限，缺省 30 分钟）、HOST_MAX_EPISODES（每台机器同时回合数，缺省 12）、SKILL_GT（A 轨诊断层 D2 真值替换，如 open_articulated.direction）、MAX_PARALLEL（缺省 5）、GPUS、PIN_GPU（缺省 1）
 # 每次重复是单独一个 run（run id 前缀 track<轨>_<模型>_r<k>），按 GPU 槽排队；汇总：
 #   python3 tools/tracks/track_summary.py $SIM_ROOT/out/<run id>... --md summary.md [--atomic configs/tracks/btrack_g2m.json]
 set -euo pipefail
@@ -31,7 +31,7 @@ case $TRACK in
   A)
     REPS=${3:-3}; FILTER=${4:-'(open_microwave|move_orange)_l[0-4]$'}; H=${5:-4}   # 用 A_MANIFEST 时任务正则一般给 .
     # 提速（12-02）：每回合墙钟上限 40 分钟（到点判定、正常结束，按失败计），整台机器同时最多 HOST_MAX_EPISODES（12）个回合
-    export EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-40} HOST_MAX_EPISODES=${HOST_MAX_EPISODES:-12}
+    export EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-30} HOST_MAX_EPISODES=${HOST_MAX_EPISODES:-12}
     CFG=$(model_cfg "$MODEL" A)
     for k in $(seq 1 "$REPS"); do
       TRACK=A POLICY=a2a A2A_CONFIG=$CFG MANIFEST=$G2M_A RUN_PREFIX=trackA_${MODEL%.json}_r$k${SKILL_GT:+_gt} \

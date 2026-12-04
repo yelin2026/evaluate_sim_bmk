@@ -220,8 +220,11 @@ do_join() {   # <run_id>：本机加入一批已经在别的机器上起了的�
   local rid=${1:?run_id（另一台机器上 bmk.sh run 打印的）}
   local cfg="$SIM_ROOT/out/$rid/run_config.json"
   [ -f "$cfg" ] && [ -d "$SIM_ROOT/runs/$rid/code" ] || { echo "没找到 $rid（$cfg 或 $SIM_ROOT/runs/$rid/code 不在）：两台机器的 SIM_ROOT 要是同一个共享目录"; return 1; }
-  local deadline policy man a2a ref
-  read -r deadline policy man a2a ref < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['deadline'].replace(' ','T'),c['policy'],c['manifest'],c['a2a_config'],c.get('ref_server') or 'tools/kosmo/ref_server.py')" "$cfg")
+  local deadline policy man a2a ref track epw
+  read -r deadline policy man a2a ref track epw < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['deadline'].replace(' ','T'),c['policy'],c['manifest'],c['a2a_config'],c.get('ref_server') or 'tools/kosmo/ref_server.py',c.get('track') or '-',c.get('ep_wall_max_min') or '-')" "$cfg")
+  # 轨道和每回合墙钟上限跟起批的那台一致（12-04：原来要在加入的机器上手动再传 TRACK / EP_WALL_MAX_MIN，漏传就按 motion 模式跑）
+  [ "$track" != - ] && export TRACK=${TRACK:-$track}
+  [ "$epw" != - ] && export EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-$epw}
   # Gemini 批：本机也要有代理（每台机器的规划器请求都发到自己的 127.0.0.1）
   [ "$policy" = ref ] || ! grep -q ":$GEMINI_PROXY_PORT/" "$SIM_ROOT/runs/$rid/code/configs/agent2act/$a2a" || do_proxy || return 1
   kit_dir

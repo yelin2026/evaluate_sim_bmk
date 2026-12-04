@@ -16,6 +16,9 @@
 set -uo pipefail
 RUN_ID=$1; DEADLINE_STR=$2; FILTER=${3:-.}
 . "$(dirname "$0")/site.sh"
+# A 轨每回合墙钟上限缺省 30 分钟（12-04 用户定，原 40）：12-03/04 三轮 46 个成功回合中位 8.8 分钟、90% 在 23 分钟内；
+# 降到 30 分钟丢 3 个成功回合，失败回合少跑约 300 分钟。EP_WALL_MAX_MIN 可改；不是 A 轨时不设上限（照旧按截止时间分）
+[ "${TRACK:-}" = A ] && EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-30}
 SIM=$SIM_ROOT
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
@@ -271,7 +274,7 @@ while true; do
   budget=$(( (DEADLINE - 600 - now) * PT / (left + 1) ))
   dl=$(( now + budget + 600 ))
   [ $dl -le $DEADLINE ] || dl=$DEADLINE
-  # 每回合墙钟上限（EP_WALL_MAX_MIN 分钟；A 轨缺省 40）：失败的回合不再拖满时限，一个 BMK 的总时长由最慢的回合决定
+  # 每回合墙钟上限（EP_WALL_MAX_MIN 分钟；A 轨缺省 30）：失败的回合不再拖满时限，一个 BMK 的总时长由最慢的回合决定
   if [ -n "${EP_WALL_MAX_MIN:-}" ]; then cap=$(( now + EP_WALL_MAX_MIN * 60 + 600 )); [ $dl -le $cap ] || dl=$cap; fi
   budget=$(( dl - 600 - now ))
   echo "[batch] 第 $((10#${item%%_*} + 1))/$n 个（第 $try 次，$HOST）：$task，给 $((budget / 60)) 分钟（到 $(date -d @$((dl - 600)) +%T) 正常结束）"
