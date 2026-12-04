@@ -405,6 +405,25 @@ class StateReader:
             cache[root] = path
         return cache[root]
 
+    def _rigid_whole(self, root: str) -> bool:
+        """物体内部没有关节（整个是一块刚体）：位姿不变时包围盒也不变，可以复用。带关节的（冰箱门、微波炉门）根节点
+        不动、门在动，包围盒会变，不能复用。每个物体只查一次。"""
+        cache = self.__dict__.setdefault("_rigid_whole_cache", {})
+        if root not in cache:
+            ok = True
+            try:
+                from pxr import Usd, UsdPhysics
+                from isaacsim.core.utils.stage import get_current_stage
+                rp = get_current_stage().GetPrimAtPath(root)
+                for prim in Usd.PrimRange(rp):
+                    if prim.IsA(UsdPhysics.Joint) or prim.HasAPI(UsdPhysics.ArticulationRootAPI):
+                        ok = False
+                        break
+            except Exception:
+                ok = False
+            cache[root] = ok
+        return cache[root]
+
     # ---------- 每次采样（物理线程） ----------
     def read(self, t: float, physics_dt: float) -> WorldState:
         from isaacsim.core.utils.bounds import compute_aabb, create_bbox_cache
@@ -412,10 +431,21 @@ class StateReader:
 
         cache = create_bbox_cache()
         objects: Dict[str, ObjState] = {}
+        # 包围盒复用（12-05）：整块刚体的物体位姿和上次一样（逐分量差 < 1e-7）就用上次的包围盒，结果和重算完全一样；
+        # 剖析里每步给所有物体重算 compute_aabb 占仿真主线程约 5–6%（场景里多数商品不动）。BMK_AABB_REUSE=0 关
+        reuse = os.environ.get("BMK_AABB_REUSE", "1") != "0"
+        last_bb = self.__dict__.setdefault("_last_bb", {})
         for oid, root in self.objects.items():
             try:
                 pos, quat = self.api.get_obj_world_pose(self._pose_path(root))
-                bb = compute_aabb(cache, prim_path=root)
+                key = tuple(float(x) for x in pos) + tuple(float(x) for x in quat)
+                prev = last_bb.get(oid)
+                if reuse and prev is not None and all(abs(a - b) < 1e-7 for a, b in zip(prev[0], key)) \
+                        and self._rigid_whole(root):
+                    bb = prev[1]
+                else:
+                    bb = compute_aabb(cache, prim_path=root)
+                    last_bb[oid] = (key, bb)
                 objects[oid] = ObjState(tuple(float(x) for x in pos), AABB(tuple(map(float, bb[:3])), tuple(map(float, bb[3:]))),
                                         tuple(float(x) for x in quat))
             except Exception:

@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -24,8 +25,15 @@ def start(out_path, interval=0.01, dump_every=30.0):
 
     def dump():
         tmp = out_path + ".tmp"
+        names = Counter(re.sub(r"[-_]?\\d+$", "", t.name) for t in threading.enumerate())
+        try:
+            native = len(os.listdir("/proc/self/task"))
+        except OSError:
+            native = None
         with open(tmp, "w") as f:
-            json.dump({"samples": state["n"], "interval_s": interval, "wall_s": round(time.time() - state["t0"], 1),
+            json.dump({"python_threads": sum(names.values()), "native_threads": native,
+                       "python_thread_names": names.most_common(20),
+                       "samples": state["n"], "interval_s": interval, "wall_s": round(time.time() - state["t0"], 1),
                        "self": self_cnt.most_common(300), "cum": cum_cnt.most_common(300)}, f)
         os.replace(tmp, out_path)
 
@@ -60,6 +68,8 @@ def main(argv):
     n = int(argv[1]) if len(argv) > 1 else 30
     tot = max(1, d["samples"])
     print(f"{d['samples']} 次采样，{d['wall_s']} s")
+    if "native_threads" in d:
+        print(f"线程：系统层 {d['native_threads']}，Python 层 {d['python_threads']}：{d['python_thread_names'][:8]}")
     for title, key in (("自身耗时（栈顶）", "self"), ("含子调用", "cum")):
         print(f"--- {title}")
         for k, c in d[key][:n]:
