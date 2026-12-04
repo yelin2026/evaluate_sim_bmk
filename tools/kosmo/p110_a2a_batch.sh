@@ -283,7 +283,7 @@ PY
   [ "${need:-0}" -gt 0 ] && [ "$budget" -lt "$need" ] && echo "[batch] 提醒：$task 走满判定卡时限约要 $((need / 60)) 分钟墙钟，只分到 $((budget / 60)) 分钟，成绩会被时间截断"
   ( echo $BASHPID > "$HR/$RUN_ID.$item"; run_one "$task" "$spec" "$gf" "$sc" "$dl" "${rs:-}"; settle "$item" "$task" "$try" "$line"
     rm -f "$HR/$RUN_ID.$item" ) < /dev/null &
-  sleep 30     # 错开启动
+  sleep "${LAUNCH_STAGGER_S:-10}"     # 错开启动（12-04：30 → 10 s：两台开发机都没碰到进程数上限，30 s 时 21 个槽要 20 分钟才填满）；LAUNCH_STAGGER_S 可调
 done
 wait
 echo "[batch] 全部结束 $(date +%T)（$HOST：完成 $(ls "$Q/done" | wc -l)，放弃 $(ls "$Q/failed" | wc -l)，重排 $(cat "$Q/retries.jsonl" 2>/dev/null | wc -l) 次）"

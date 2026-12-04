@@ -111,6 +111,8 @@ bash tools/bmk.sh report round1 <run_id> [<run_id> …]         # 手动重出 /
   | `POLICY=ref` | 参考解 |
   | `MAX_PARALLEL` | 同时跑几个回合，缺省 3 |
   | `MANIFEST` | 任务清单，缺省三个 G2 任务 |
+  | `LAUNCH_STAGGER_S` | 两个回合启动之间的间隔（秒），缺省 10 |
+  | `AUTO_REPORT` | 跑完自动出报告，缺省 1；`AUTO_REPORT_ARGS=--no-video` 不剪视频 |
 
 - 报告在 `$SIM_ROOT/report/<run_id>/report/`（手动重出时是 `<名字>`）：
   - `five_layer/index.html`：五层测评报告；视频在同目录的 `clips/`。
