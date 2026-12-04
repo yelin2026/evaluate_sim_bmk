@@ -207,6 +207,9 @@ do_run() {   # <截止> <过滤>
   # 代码快照：这批跑完前改代码不影响它
   tar -C "$REPO" --exclude=.git --exclude=./genie_sim_maxinsights --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
   echo "$ver" > "$SIM_ROOT/runs/$rid/code/CODE_VERSION"
+  # agent 代码在子模块 g2_agent：技能一改成绩就不能直接比，单独记提交号（run_config.json 的 g2_agent_commit）
+  (cd "$REPO/g2_agent" 2>/dev/null && echo "$(git rev-parse --short HEAD)$(git diff --quiet HEAD 2>/dev/null || echo +本地改动)") \
+    > "$SIM_ROOT/runs/$rid/code/G2_AGENT_VERSION" 2>/dev/null || true
   site_chown -R "$SIM_ROOT/runs/$rid/code"
   kit_dir
   POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \

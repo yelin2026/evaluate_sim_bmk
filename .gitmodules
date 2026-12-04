@@ -6,3 +6,6 @@
 	path = unitree_g1_loco
 	url = https://github.com/yelin2026/unitree_g1_loco.git
 	branch = main
+[submodule "g2_agent"]
+	path = g2_agent
+	url = git@github.com:yelin2026/g2_agent.git

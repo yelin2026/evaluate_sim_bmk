@@ -69,7 +69,7 @@ MaxInsights 仿真 BMK 测评代码：在 genie_sim + Isaac Sim 里让机器人�
 git clone --recursive https://github.com/yelin2026/evaluate_sim_bmk.git && cd evaluate_sim_bmk
 ```
 
-如果 clone 时忘了加 `--recursive`，补一句 `git submodule update --init`。两个子模块（修改版 genie_sim、G1 运控）都会拉下来；G1 运控在 `unitree_g1_loco/` 里改、提交、推到它自己的仓库，再回本仓库提交子模块指针（见 `unitree_g1_loco/README.md` 第 4 节）。
+如果 clone 时忘了加 `--recursive`，补一句 `git submodule update --init`。三个子模块（修改版 genie_sim、G1 运控、G2 agent）都会拉下来；G2 agent（`g2_agent/`，私有仓库 yelin2026/g2_agent，SSH 地址，要有它的访问权限）是大模型调的原子技能、导航、Agent2Act 启动器和模型配置，原来的 `skills/`、`navigation/`、`tools/skills/`、`configs/agent2act/g2*.json` 等现在是指向它的链接，路径照旧能用；技能要改就在 `g2_agent/` 里改、提交、推到它自己的仓库，再回本仓库提交子模块指针。真值替换和“技能不读真值”的检查留在本仓库的 `skill_eval/`（评测插件，见 `g2_agent/docs/INTERFACE.md`）；G1 运控在 `unitree_g1_loco/` 里改、提交、推到它自己的仓库，再回本仓库提交子模块指针（见 `unitree_g1_loco/README.md` 第 4 节）。
 
 **② 准备镜像和资产**：它们不在 git 里，按 [INSTALL.md](docs/INSTALL.md) §2 准备：
 - geniesim4 镜像，约 32 GB；

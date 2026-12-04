@@ -106,6 +106,8 @@ else
   if [ "${TRACK:-}" = A ]; then
     [ "$SERVE" = scripts/serve_llm.py ] || { echo "TRACK=A 不能和 ORACLE=$ORACLE 同时用（A 轨的真值替换用 SKILL_GT）" > "$W/preflight_failed"; exit 6; }
     SERVE="$CODE/tools/skills/a2a_skill_serve.py"
+    # 技能代码在子模块 g2_agent（tools/skills 等是指过去的链接）；真值替换 / 真值检查由评测插件 skill_eval 提供
+    export SKILL_EVAL_PLUGIN=skill_eval EVAL_PP="$CODE"
     export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
       SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-20} SKILL_GT_NOISE="${SKILL_GT_NOISE:-}"
     # 导航地图 / 地名表按场景选（bmkgen 超市 BMK = genie sandbox store；其余 = kosmo 茶水间）
@@ -160,6 +162,7 @@ else
   # 宿主机模式（RUNS_DIR 有值）的包装脚本靠 PYTHONPATH 带进镜像的 site 目录（sitecustomize）：在前面加 src，不能整个覆盖
   # （覆盖了 Agent2Act 找不到 pydantic）。容器模式照旧只给 src（不带入 ROS 的 PYTHONPATH，行为和以前一样）
   PP=src; [ -n "${RUNS_DIR:-}" ] && PP="src${PYTHONPATH:+:$PYTHONPATH}"
+  [ -n "${EVAL_PP:-}" ] && PP="$PP:$EVAL_PP"
   # 每次模型调用的步数 / 输入输出 token / 用时（tools/tracks/llm_usage.py）：所有 Agent2Act 启动脚本都经 a2a_usage_serve.py 包一层
   export LLM_USAGE_LOG="$W/llm_usage.jsonl"
   PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
