@@ -18,6 +18,8 @@ ap.add_argument("data")
 ap.add_argument("runs", nargs="+")
 ap.add_argument("--diag", nargs="*", default=[], help="诊断层批次目录（p110_diag_bench.sh / bmk.sh diag 跑的）：出 diag_d2d3.json，报告 7.7 节用")
 ap.add_argument("--no-video", action="store_true")
+ap.add_argument("--video-jobs", type=int, default=int(os.environ.get("BMK_REPORT_VIDEO_JOBS") or 0),
+                help="同时剪几个评测视频（缺省 min(8, CPU 数 / 4)）；12-04：原来一个接一个剪，56 个回合要 1 小时")
 ap.add_argument("--font", default=os.environ.get("BMK_FONT", ""))
 ap.add_argument("--title-suffix", default="Agent2Act")
 a = ap.parse_args()
@@ -50,6 +52,7 @@ if not a.no_video:
         for ep in Path(rd).iterdir():
             if ep.is_dir() and ep.name in MAN:
                 eps.setdefault(ep.name, []).append(ep)
+    jobs = []
     for task, lst in sorted(eps.items()):
         ep = sorted(lst, key=lambda p: p.stat().st_mtime)[-1]
         hooks = sorted(ep.glob("hook/*/frames.json"))
@@ -67,7 +70,13 @@ if not a.no_video:
                "--title", f"{Path(m['spec']).stem} {m['layout']} · {a.title_suffix}"]
         if a.font:
             cmd += ["--font", a.font]
-        run(cmd)
+        jobs.append(cmd)
+    # 每个回合的视频互不相关：并行剪（ffmpeg 编码 + 判定面板绘制都吃 CPU）
+    from concurrent.futures import ThreadPoolExecutor
+    nj = a.video_jobs or max(1, min(8, (os.cpu_count() or 4) // 4))
+    print(f"[report] 剪 {len(jobs)} 个评测视频，{nj} 路并行", flush=True)
+    with ThreadPoolExecutor(nj) as pool:
+        list(pool.map(run, jobs))
     # 3) 选片剪片（每种失败模式挑代表回合，剪判失败前 8 s 到后 3 s）
     run([PY, CODE / "tools/kosmo/a2a_report/pick_clips.py", D])
 

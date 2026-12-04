@@ -201,19 +201,24 @@ claim() {   # 从队列取一个回合：改名到 running/<条目>@<本机>（r
 }
 
 settle() {   # 回合结束后归档：$1 条目名 $2 任务 $3 第几次 $4 条目内容。基础设施失败重排，其余（含做错、到时限）都算跑完
-  local n=$1 task=$2 try=$3 line=$4 W=$OUTB/$2 why="" rc
+  local n=$1 task=$2 try=$3 line=$4 W=$OUTB/$2 why="" rc auth=0
   rc=$(cat "$W/sim_rc" 2>/dev/null || echo 无)
   if [ ! -d "$W" ]; then why="没起来（没等到空槽或回合目录没建出来）"
   elif [ -f "$W/preflight_failed" ]; then why="起不来：$(head -1 "$W/preflight_failed")"
+  elif grep -qsE "LLM HTTP status (401|403)|http_status=(401|403)|\"http_status\": (401|403)" "$W"/skill_log.jsonl "$W"/server.log "$W"/agent2act.jsonl; then
+    # 模型鉴权失败（12-04：Vertex 登录约 8 小时失效，之后整批回合都在 401 上白跑）：这一回合不算数，不计重试次数，
+    # 批处理暂停取新回合，等 model_auth_probe.py 探到接口恢复再继续
+    why="模型鉴权失败（HTTP 401/403，凭据过期？）"; auth=1
+    echo "$(date +%s) $task" >> "$Q/auth_blocked"
   elif [ -f "$W/sim_hang" ]; then why="仿真启动卡死：$(head -c 200 "$W/sim_hang")"
   elif ! ls "$W"/hook/*/result.json >/dev/null 2>&1 && [ "$rc" != 124 ]; then why="仿真没出判定结果（sim_rc $rc，看 sim.log）"
   fi
   if [ -z "$why" ]; then mv "$Q/running/$n@$HOST" "$Q/done/$n@$HOST"; return; fi
-  if [ "$try" -lt "${MAX_TRIES:-3}" ] && [ "$(date +%s)" -lt $((DEADLINE - 1800)) ] && ! grep -qs "离截止不到" "$W/preflight_failed"; then
+  if { [ "$auth" = 1 ] || [ "$try" -lt "${MAX_TRIES:-3}" ]; } && [ "$(date +%s)" -lt $((DEADLINE - 1800)) ] && ! grep -qs "离截止不到" "$W/preflight_failed"; then
     mkdir -p "$OUTB/_retries"
     [ -d "$W" ] && mv "$W" "$OUTB/_retries/$task.try$try"
     [ -f "$OUTB/$task.ctr.log" ] && mv "$OUTB/$task.ctr.log" "$OUTB/_retries/$task.try$try.ctr.log"
-    printf '%s\n' "$line" > "$Q/pending/${n%_t*}_t$((try + 1))"
+    printf '%s\n' "$line" > "$Q/pending/${n%_t*}_t$((try + 1 - auth))"
     rm -f "$Q/running/$n@$HOST"
     printf '{"task": "%s", "try": %s, "host": "%s", "why": "%s", "at": %s}\n' "$task" "$try" "$HOST" "${why//\"/}" "$(date +%s)" >> "$Q/retries.jsonl"
     echo "[batch] $task 第 $try 次$why，重新排队 $(date +%T)"
@@ -244,6 +249,15 @@ host_running() {
 while true; do
   while [ "$(jobs -rp | wc -l)" -ge "$PAR" ] || [ "$(host_running)" -ge "$HOSTMAX" ]; do sleep 15; done
   [ "$(date +%s)" -lt $((DEADLINE - 600)) ] || { echo "[batch] 离截止不到 10 分钟，不再取新回合"; break; }
+  if [ -f "$Q/auth_blocked" ]; then          # 有回合因模型鉴权失败：先探测接口，恢复了再取新回合
+    if probe=$("$HOST_PY" "$CODE_HOST/tools/kosmo/model_auth_probe.py" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>&1); then
+      rm -f "$Q/auth_blocked"; echo "[batch] 模型接口恢复（$probe），继续取回合 $(date +%T)"
+    else
+      [ "${AUTH_WARNED:-0}" = 1 ] || { echo "[batch] 模型鉴权失败，暂停取新回合，每 5 分钟探测一次（$probe）；重新登录 / 更新令牌后自动继续 $(date +%T)"; AUTH_WARNED=1; }
+      sleep 300; continue
+    fi
+    AUTH_WARNED=0
+  fi
   if ! item=$(claim); then
     # 没有待跑的：本机或别的机器还有在跑的（可能失败重排回来），等一会儿再看；都跑完了才结束
     if [ "$(jobs -rp | wc -l)" -gt 0 ] || compgen -G "$Q/running/*" >/dev/null; then sleep 30; continue; fi
