@@ -3,7 +3,7 @@
 技能在解析参数和执行期间（`with active():`）一旦去读真值文件就直接抛 TruthAccessError，防止以后有人顺手加回去：
   - 钩子写的状态 / 判定（states.jsonl、result.json、frames.json）、真值文件（BMK_TARGET_FILE）、BMK 清单（SKILL_MANIFEST）、
     genie 资产里的抓取 / 交互标注（interaction/、grasp 标注）
-  - skills/oracle.py 的真值提供器（诊断层 D2 的真值替换在技能开始“之前”做，不在技能里）
+  - skill_eval/oracle.py 的真值提供器（诊断层 D2 的真值替换在技能开始“之前”做，不在技能里）
 唯一的例外：导航模块的定位（navigation/sources.py 的 TruthLocalizer 读底盘世界位姿，同导航；机器人自身位姿，不是场景真值）。
 静态检查见 tests/test_skill_atoms.py：技能代码里不能出现 genie 的真值接口名（get_object_pose 等）。"""
 from __future__ import annotations
@@ -79,7 +79,7 @@ def check_path(path) -> None:
 
 
 def check_call(what: str) -> None:
-    """真值提供器（skills/oracle.py）的入口调这个：技能执行期间调用就报错。"""
+    """真值提供器（skill_eval/oracle.py）的入口调这个：技能执行期间调用就报错。"""
     if is_active():
         raise TruthAccessError(f"skills must not use ground truth during execution ({what})")
 
