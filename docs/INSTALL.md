@@ -110,7 +110,7 @@ bash tools/bmk.sh report round1 <run_id> [<run_id> …]         # 手动重出 /
   |---|---|
   | `A2A_CONFIG` | 规划配置，在 `configs/agent2act/` 下，缺省 `g2crsb90d_gemini4argon.json` |
   | `POLICY=ref` | 参考解 |
-  | `MAX_PARALLEL` | 同时跑几个回合，缺省 3 |
+  | `MAX_PARALLEL` | 本机同时跑几个回合，缺省 3；A 轨（`TRACK=A`）缺省 24（`A_MAX_PARALLEL` 改） |
   | `MANIFEST` | 任务清单，缺省三个 G2 任务 |
   | `LAUNCH_STAGGER_S` | 两个回合启动之间的间隔（秒），缺省 10 |
   | `EP_WALL_MAX_MIN` | 每回合墙钟上限（分钟），A 轨（`TRACK=A`）缺省 30；到点正常结束、按失败计 |

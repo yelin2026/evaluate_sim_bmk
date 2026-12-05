@@ -213,7 +213,7 @@ do_run() {   # <截止> <过滤>
   site_chown -R "$SIM_ROOT/runs/$rid/code"
   kit_dir
   POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \
-    MAX_PARALLEL=${MAX_PARALLEL:-3} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} \
+    MAX_PARALLEL=${MAX_PARALLEL:-} REF_SERVER=${REF_SERVER:-tools/kosmo/ref_server.py} \
     nohup bash "$SIM_ROOT/runs/$rid/code/tools/kosmo/p110_a2a_batch.sh" "$rid" "$deadline" "$filter" \
     > "$SIM_ROOT/out/$rid/batch.log" 2>&1 < /dev/null &
   echo "$rid"
@@ -231,7 +231,7 @@ do_join() {   # <run_id>：本机加入一批已经在别的机器上起了的�
   # Gemini 批：本机也要有代理（每台机器的规划器请求都发到自己的 127.0.0.1）
   [ "$policy" = ref ] || ! grep -q ":$GEMINI_PROXY_PORT/" "$SIM_ROOT/runs/$rid/code/configs/agent2act/$a2a" || do_proxy || return 1
   kit_dir
-  POLICY=$policy MANIFEST=$man A2A_CONFIG=$a2a REF_SERVER=$ref MAX_PARALLEL=${MAX_PARALLEL:-3} \
+  POLICY=$policy MANIFEST=$man A2A_CONFIG=$a2a REF_SERVER=$ref MAX_PARALLEL=${MAX_PARALLEL:-} \
     nohup bash "$SIM_ROOT/runs/$rid/code/tools/kosmo/p110_a2a_batch.sh" "$rid" "${deadline/T/ }" . \
     > "$SIM_ROOT/out/$rid/batch_$(hostname -s).log" 2>&1 < /dev/null &
   echo "$(hostname -s) 已加入 $rid（日志 $SIM_ROOT/out/$rid/batch_$(hostname -s).log）"

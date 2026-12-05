@@ -19,6 +19,9 @@ RUN_ID=$1; DEADLINE_STR=$2; FILTER=${3:-.}
 # A 轨每回合墙钟上限缺省 30 分钟（12-04 用户定，原 40）：12-03/04 三轮 46 个成功回合中位 8.8 分钟、90% 在 23 分钟内；
 # 降到 30 分钟丢 3 个成功回合，失败回合少跑约 300 分钟。EP_WALL_MAX_MIN 可改；不是 A 轨时不设上限（照旧按截止时间分）
 [ "${TRACK:-}" = A ] && EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-30}
+# A 轨（技能 + Gemini，不用 Claude Code 额度）本机缺省同时跑 24 个回合（12-05 用户定；= 4 卡 × 每卡 6 槽，线程补丁 +
+# 渲染超时下限之后两台各 24 个实测零重排队）。其它轨道仍按 11-24 的 3 个（下面 PAR）。A_MAX_PARALLEL 改 A 轨缺省
+[ "${TRACK:-}" = A ] && MAX_PARALLEL=${MAX_PARALLEL:-${A_MAX_PARALLEL:-24}}
 SIM=$SIM_ROOT
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
@@ -234,7 +237,7 @@ settle() {   # 回合结束后归档：$1 条目名 $2 任务 $3 第几次 $4 �
   fi
 }
 
-# 本机最多 MAX_PARALLEL 个回合同时跑（2026-11-24 用户定 3：15 个并行一小时就把 Claude Code 额度用掉一半）。
+# 本机最多 MAX_PARALLEL 个回合同时跑（2026-11-24 用户定 3：15 个并行一小时就把 Claude Code 额度用掉一半；A 轨缺省 24，见开头）。
 # 每起一个回合，按“剩余时间 × 并行数 ÷ 还没起的回合数”给它分墙钟，回合到点正常结束（BMK_WALL_DEADLINE），轮到后面的回合。
 # 多台机器一起跑时并行数按 QUEUE_PAR_TOTAL（所有机器之和）算，没给就按本机的。
 PAR=${MAX_PARALLEL:-3}
