@@ -24,6 +24,9 @@ CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
 A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
 SLOTS=$SLOTS_PER_GPU
+# ROS 域号 1 + SLOTS×GPU + 槽（12-05 修：原来写死 1 + 3×GPU + 槽，每卡超过 3 槽时 GPU0 槽3 和 GPU1 槽0 撞同一个域）；
+# 端口 18700 + 10×GPU + 槽，所以每卡最多 10 槽
+[ "$SLOTS" -gt 10 ] && { echo "[batch] SLOTS_PER_GPU=$SLOTS 超过 10，端口会撞，改成 10"; SLOTS=10; }
 DEADLINE=$(date -d "$DEADLINE_STR" +%s)
 HOST=$(hostname -s)
 # GPU 槽锁按机器分开：数据目录在共享盘上时，两台机器的“GPU 0 槽 0”是两张不同的卡，不能互相等
@@ -155,7 +158,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             ( export CODE="$CODE_HOST" OUT="$OUTB" WORKSPACE="$GENIE_SIM_DIR" RUNS_DIR="$SIM/out" P110_GPU="$g" \
                 POLICY="${POLICY:-a2a}" MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" \
                 REF_ARGS="${REF_ARGS:-}" ORACLE="${ORACLE:-}" SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" \
-                KOSMO="$ASSETS_DIR/background/kosmo_appliances" ROS_DOMAIN_ID=$((1 + 3 * g + k))
+                KOSMO="$ASSETS_DIR/background/kosmo_appliances" ROS_DOMAIN_ID=$((1 + SLOTS * g + k))
               export BMK_LD_EXTRA="${HOST_LD_EXTRA:-}"   # 回合脚本在包装脚本之后补进 LD_LIBRARY_PATH
               [ "$PIN_GPU" = 1 ] && export BMK_GPU="$g"
               cd /tmp && ${HOSTENV:+$HOSTENV} bash "$CODE_HOST/tools/kosmo/p110_a2a_episode.sh" $task $spec "$OUTB/$task.bind.json" $port $gf $dl $sc $A2A_CONFIG $rs
@@ -166,7 +169,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             "import json,sys;[print(e) for e in json.load(open(sys.argv[1]))['config']['Env']]" "$ROOTFS_CONFIG")
           ctr -n default run --rm --net-host --rlimit-nofile 65535:65535 --runc-binary /usr/bin/nvidia-container-runtime --rootfs \
             "${ENVS[@]}" --env NVIDIA_VISIBLE_DEVICES="$g" --env NVIDIA_DRIVER_CAPABILITIES=all --env P110_GPU="$g" \
-            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env TRACK="${TRACK:-}" --env SKILL_GT="${SKILL_GT:-}" --env SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" --env SKILL_CUROBO="${SKILL_CUROBO:-0}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + 3 * g + k)) \
+            --env CODE=/code --env POLICY="${POLICY:-a2a}" --env MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" --env REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" --env REF_ARGS="${REF_ARGS:-}" --env ORACLE="${ORACLE:-}" --env SWEEP_START_ALPHA="${SWEEP_START_ALPHA:-}" --env TRACK="${TRACK:-}" --env SKILL_GT="${SKILL_GT:-}" --env SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" --env SKILL_CUROBO="${SKILL_CUROBO:-0}" --env KOSMO=/geniesim_assets/background/kosmo_appliances --env OUT=/out --env ROS_DOMAIN_ID=$((1 + SLOTS * g + k)) \
             --mount "type=bind,src=$ASSETS_DIR,dst=/geniesim_assets,options=rbind:rw" \
             --mount "type=bind,src=$GENIE_SIM_DIR,dst=/workspace,options=rbind:rw" \
             --mount "type=bind,src=$CODE_HOST,dst=/code,options=rbind:ro" \
