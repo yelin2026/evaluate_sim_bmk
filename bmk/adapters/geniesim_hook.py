@@ -754,6 +754,9 @@ class BmkJudgeHook(HookBase):
                 self.errors.append(f"answers init {type(e).__name__}: {e}")
         if self.record:
             self._fh = open(self.out_dir / "states.jsonl", "w", encoding="utf-8")
+            fl = getattr(getattr(self.reader, "signals", None), "fluid", None)
+            if fl is not None:      # 液体 BMK：粒子位置也录下来（回放视频用，bmk/fluid.py FluidRecorder）
+                fl.record_to(self.out_dir)
         (self.out_dir / "meta.json").write_text(json.dumps({
             "task": task, "spec": self.spec_path, "bindings": self.bindings,
             "objects": self.reader.objects, "gripper_joints": self.reader.gripper_joints,

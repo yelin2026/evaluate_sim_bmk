@@ -17,6 +17,9 @@
   诊断（不进判定）：fluid.spill_at_src / spill_at_dst / spill_low，fluid.dbg_spill_near / far / r_med / air / dz_med
   （洒出的水在接水容器靠盛水容器一侧 / 另一侧、离轴中位距离、仍在杯口以上、相对内腔底的中位高度）
 
+录制（回放视频用）：判定钩子开回合时调用 FluidSignals.record_to(输出目录)，粒子位置按 BMK_FLUID_REC_HZ（缺省 5）抽帧、
+最多 BMK_FLUID_REC_N（缺省 2000）个，写 fluid_particles.json / .bin（FluidRecorder）。
+
 | 谓词 | 含义 |
 |---|---|
 | fluid_ge {key, min} | coverage["fluid.<key>"] ≥ min；信号缺失一律 False（不会悄悄判成功） |
@@ -102,6 +105,49 @@ def measure(P, geo: dict, objects: Dict[str, tuple]) -> Dict[str, float]:
     return out
 
 
+# ---------------------------------------------------------------------------- 粒子录制（回放视频用，12-05）
+REC_HZ = float(os.environ.get("BMK_FLUID_REC_HZ", "5"))      # 0 = 不录
+REC_N = int(os.environ.get("BMK_FLUID_REC_N", "2000"))       # 最多录这么多个粒子（等间隔抽）
+REC_FORMAT = "bmk-fluid-rec/1"
+
+
+class FluidRecorder:
+    """把粒子位置按 REC_HZ 抽帧、最多 REC_N 个粒子，边跑边追加写进回合输出目录（回合被强杀也留得下）：
+    fluid_particles.json  头：粒子 prim、总数、抽样步长、原点（开局抽样粒子的重心）、频率、记录格式
+    fluid_particles.bin   每条记录 = float32 仿真时间 t + n × 3 个 float16（位置 − 原点，米）
+    回放（generative-sim-bmk bmkgen/render_replay.py）按时间取最近一条摆回粒子，视频里才看得到水。"""
+
+    def __init__(self, out_dir, geo: dict):
+        from pathlib import Path
+        self.dir, self.geo = Path(out_dir), geo
+        self.f = self.idx = self.origin = self.last = None
+
+    def add(self, t: float, P) -> None:
+        import numpy as np
+        if REC_HZ <= 0 or (self.last is not None and t - self.last < 1.0 / REC_HZ - 1e-6):
+            return
+        if self.f is None:
+            n = len(P)
+            step = max(1, int(math.ceil(n / max(1, REC_N))))
+            self.idx = np.arange(0, n, step)
+            self.origin = P[self.idx].mean(0)
+            (self.dir / "fluid_particles.json").write_text(json.dumps({
+                "format": REC_FORMAT, "particles": self.geo["particles"], "count": int(n), "n": int(len(self.idx)),
+                "stride": step, "origin": [float(x) for x in self.origin], "rate_hz": REC_HZ,
+                "record": "float32 t + n*3 float16 (position - origin, m)"}, ensure_ascii=False), encoding="utf-8")
+            self.f = open(self.dir / "fluid_particles.bin", "ab")
+        if len(P) <= self.idx[-1]:
+            return                                     # 粒子数变了（不该发生）：不录这一帧
+        self.f.write(np.float32(t).tobytes() + (P[self.idx] - self.origin).astype(np.float16).tobytes())
+        self.f.flush()
+        self.last = t
+
+    def close(self) -> None:
+        if self.f:
+            self.f.close()
+            self.f = None
+
+
 # ---------------------------------------------------------------------------- 仿真侧读数（判定钩子，物理线程）
 class FluidSignals:
     """每个判定帧读一次粒子位置，写 s.coverage 的 fluid.*；SignalReader 在绑定带 geo.fluid 时建一个"""
@@ -109,6 +155,13 @@ class FluidSignals:
     def __init__(self, geo: dict):
         self.geo = geo
         self.attr = None
+        self.rec: Optional[FluidRecorder] = None
+
+    def record_to(self, out_dir) -> None:
+        """判定钩子在回合开始时给出输出目录：之后按 REC_HZ 录粒子（FluidRecorder）"""
+        if self.rec:
+            self.rec.close()
+        self.rec = FluidRecorder(out_dir, self.geo) if REC_HZ > 0 else None
 
     @classmethod
     def from_env(cls) -> Optional["FluidSignals"]:
@@ -128,6 +181,8 @@ class FluidSignals:
         P = np.array(self.attr.Get(), float)
         objs = {k: (o.pos, o.quat) for k, o in s.objects.items() if k in (self.geo["src"], self.geo.get("dst"))}
         s.coverage.update(measure(P, self.geo, objs))
+        if self.rec is not None:
+            self.rec.add(float(s.t), P)
 
 
 # ---------------------------------------------------------------------------- 谓词

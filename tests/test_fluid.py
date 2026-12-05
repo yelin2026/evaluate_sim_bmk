@@ -85,3 +85,22 @@ def test_signals_from_env(monkeypatch):
     assert s is not None and s.geo["dst"] == "CoffeeCup"
     monkeypatch.setenv("BMK_BINDINGS", json.dumps({"obj": "x"}))
     assert fluid.FluidSignals.from_env() is None
+
+
+def test_recorder(tmp_path, monkeypatch):
+    monkeypatch.setattr(fluid, "REC_N", 3)
+    rec = fluid.FluidRecorder(tmp_path, GEO)
+    P = np.array([[1.0, 2.0, 0.8], [1.01, 2.0, 0.8], [1.0, 2.01, 0.8], [1.0, 2.0, 0.81], [1.02, 2.0, 0.8]])
+    rec.add(0.0, P)
+    rec.add(0.05, P + 1)                       # < 1 / REC_HZ later: skipped
+    rec.add(0.2, P + [0, 0, -0.05])
+    rec.close()
+    head = json.loads((tmp_path / "fluid_particles.json").read_text())
+    assert head["count"] == 5 and head["n"] == 3 and head["stride"] == 2
+    raw = (tmp_path / "fluid_particles.bin").read_bytes()
+    size = 4 + head["n"] * 3 * 2
+    assert len(raw) == 2 * size
+    t1 = np.frombuffer(raw[size:size + 4], np.float32)[0]
+    Q = np.frombuffer(raw[size + 4:2 * size], np.float16).reshape(-1, 3).astype(float) + head["origin"]
+    assert t1 == pytest.approx(0.2)
+    assert Q[:, 2] == pytest.approx(P[::2, 2] - 0.05, abs=1e-3)
