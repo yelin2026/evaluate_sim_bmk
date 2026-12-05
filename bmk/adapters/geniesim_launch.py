@@ -98,8 +98,24 @@ def _patch(mod):
         _sim_paced(float(os.environ["BMK_SIM_PACED_HZ"]))
     if os.environ.get("BMK_SYNC_PHYSICS_STEP") not in (None, "", "0"):
         _sync_physics_step()
+    if float(os.environ.get("BMK_RENDER_CALL_MIN_TIMEOUT_S", "300") or 0) > 0:   # 设 0 用 Genie Sim 原来的 120 s
+        _render_call_min_timeout(float(os.environ.get("BMK_RENDER_CALL_MIN_TIMEOUT_S", "300")))
     if os.environ.get("BMK_DEBUG_THREADS"):
         _debug_threads()
+
+
+def _render_call_min_timeout(sec: float):
+    """渲染循环调用的超时下限（12-05）：Genie Sim 缺省 120 s（机器人初始化单独给 300 s）。两台开发机每卡 6 槽、48 个回合
+    一起起时，启动阶段的 _collect_init_physics 偶尔要 2 分钟以上（调用在执行中、不是卡死），超时 → RenderCallTimeout →
+    回合没判定结果、批处理重排（那一批 13 次，每次白耗约 5.5 分钟）。真卡死的调用照样会超时，只是晚一点。"""
+    from geniesim_benchmark.app.controllers import APICore
+
+    orig = APICore.run_on_render_loop
+
+    def run_on_render_loop(self, func, *args, timeout=120, **kwargs):
+        return orig(self, func, *args, timeout=max(float(timeout), sec), **kwargs)
+
+    APICore.run_on_render_loop = run_on_render_loop
 
 
 def _debug_threads():
