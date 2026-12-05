@@ -211,6 +211,19 @@ SIM_CMD=(timeout -k 60 "$LEFT" geniesim benchmark run "$TASK" --infer-host "loca
   --benchmark.instance_ids=0 --benchmark.gripper_drive_max_force="$GF"
   --benchmark.record=true --benchmark.record_video_dir="$W/video" --benchmark.output_dir="$W/geniesim"
   --benchmark.pause_physics_during_inference=true --app.headless=true ${RENDER_ARGS[@]+"${RENDER_ARGS[@]}"})
+# 宿主机模式限线程（12-05）：开发机 256 核，Isaac 里几个库按核数开线程池（Replicator EXR 写图 256、图像解码插件 127、
+# OpenCV 126、网络插件 64，全空闲），每个仿真约 660 个线程，一台机器的线程上限下只能同时跑约 16 个回合。
+# 预加载 tools/nprocs_shim.c，让仿真进程树只看到 BMK_NPROCS 个核（缺省 16）；BMK_NPROCS=0 关。编不出来（没 gcc）就照旧跑
+SIM_ENV=()
+if [ -n "${RUNS_DIR:-}" ] && [ "${BMK_NPROCS:-16}" != 0 ]; then
+  SHIM="${TMPDIR:-/tmp}/bmk_nprocs_shim_$(id -u).so"
+  if [ ! -s "$SHIM" ] || [ "$CODE/tools/nprocs_shim.c" -nt "$SHIM" ]; then
+    gcc -shared -fPIC -O2 -o "$SHIM.$$" "$CODE/tools/nprocs_shim.c" -ldl 2>/dev/null && mv -f "$SHIM.$$" "$SHIM"
+  fi
+  [ -s "$SHIM" ] && SIM_ENV=(env "LD_PRELOAD=$SHIM${LD_PRELOAD:+:$LD_PRELOAD}" "BMK_NPROCS=${BMK_NPROCS:-16}"
+                             "OPENCV_FOR_THREADS_NUM=${OPENCV_FOR_THREADS_NUM:-4}")
+fi
+SIM_CMD=(${SIM_ENV[@]+"${SIM_ENV[@]}"} "${SIM_CMD[@]}")
 if [ -n "${RUNS_DIR:-}" ]; then
   # 宿主机模式（站点 RUNNER=host，p110_a2a_batch.sh 设 RUNS_DIR）：没有容器替我们收尾，仿真放进单独的进程组，结束后整组清掉，
   # 不留 Isaac / ROS 子进程占显存和端口
