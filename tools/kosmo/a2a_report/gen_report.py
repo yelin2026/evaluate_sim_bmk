@@ -211,16 +211,21 @@ _jd = ALL_D + ALL_F
 w(f"<p class='note'>{E(END_DEF)}合计 {len(VALID)} 个有效回合：做完 {ALL_D}，失败 {ALL_F}，未完成 {ALL_U}。"
   f"严格成功率按全部有效回合算（未完成也算没成功）；只算判完的回合（做完 + 失败，共 {_jd} 个）的成功率 {ALL_D}/{_jd}"
   + (f" = {pct(ALL_D / _jd)}，Wilson 95% 区间 {pct(wilson(ALL_D, _jd)[0])}–{pct(wilson(ALL_D, _jd)[1])}" if _jd else "") + "。</p>")
-w("<h3>按布局</h3><div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>L{i}</th>" for i in range(5)) + "</tr></thead><tbody>")
+# 列 = 这批实际出现的布局（kosmo 是 L0–L4；generative-sim-bmk 的包只留参考解成功的布局，编号不连续，各任务不同）
+def _lay_key(x):
+    return (0, int(x[1:])) if x[:1] == "L" and x[1:].isdigit() else (1, x)
+_lays = sorted({e["layout"] for e in EP if e.get("spec") in TESTED and e.get("layout")}, key=_lay_key) or [f"L{i}" for i in range(5)]
+w("<h3>按布局</h3><div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>{E(x)}</th>" for x in _lays) + "</tr></thead><tbody>")
 for k in TESTED:
     cells = defaultdict(list)
     for e in by.get(k, []):
         cells[e["layout"]].append(e)
+    _ran = {e.get("layout") for e in EP if e.get("spec") == k}
     w(f"<tr><td>{k} {TASK_ZH[k]}</td>")
-    for i in range(5):
-        es = cells.get(f"L{i}")
+    for lay in _lays:
+        es = cells.get(lay)
         if not es:
-            w("<td><span class='pill na'>无效 / 缺</span></td>"); continue
+            w("<td><span class='pill na'>无效 / 缺</span></td>" if lay in _ran else "<td><span class='note'>—（本任务没有这个布局）</span></td>"); continue
         w("<td>" + "<br>".join(f"{pill(e)}<br><span class='note'>进度 {pct(e['progress'])} · 仿真 {e['sim_s']:.0f} s"
                                + (f"<br>{E(planner_tag(e))}" if MIXED else "") + "</span>" for e in es) + "</td>")
     w("</tr>")
