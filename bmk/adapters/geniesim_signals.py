@@ -95,6 +95,11 @@ class SignalReader:
         self._fired = set()
         self.errors: Dict[str, str] = {}             # 各子功能第一次出错的信息（写进 result.json 便于排查）
         self.unowned: Dict[str, int] = {}            # 和物体接触、却认不出是谁的刚体路径 → 次数（排查机身接触用）
+        from ..fluid import FluidSignals
+        self.fluid = FluidSignals.from_env()         # 绑定带 geo.fluid（液体 BMK）时读粒子流体（bmk/fluid.py）
+        if self.fluid is not None:
+            g = self.fluid.geo
+            print(f"[bmk] 流体判定信号：{g['particles']} 盛水 {g['src']} 接水 {g.get('dst')}", flush=True)
 
     def _err(self, key: str, e: Exception) -> None:
         if key not in self.errors:
@@ -156,6 +161,12 @@ class SignalReader:
 
     # ---------- 每次采样（物理线程） ----------
     def augment(self, s: WorldState) -> None:
+        if self.fluid is not None and "fluid" not in self.errors:   # 判定直接要用：不受 BMK_SIGNALS=0 影响；出错一次就停
+            try:
+                self.fluid.augment(s)
+            except Exception as e:
+                self._err("fluid", e)
+                print(f"[bmk] 流体判定信号出错，之后流体谓词一律判假：{type(e).__name__}: {e}", flush=True)
         if not self.enabled:
             return
         for name, fn in (("unowned", self._unowned), ("ee", self._ee), ("camera", self._camera), ("dofs", self._dofs),

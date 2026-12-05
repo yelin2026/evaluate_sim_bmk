@@ -809,3 +809,5 @@ def warm_scans(expr: Any, ctx: EvalContext) -> None:
 from . import signals  # noqa: E402,F401
 from . import step_predicates  # noqa: E402,F401  子任务 / 任务卡引用检查点的谓词
 from . import kosmo_predicates  # noqa: E402,F401  Kosmo 家电店任务卡 K01–K03 的几何谓词
+from . import fluid as _fluid  # noqa: E402  液体判定 fluid_ge / fluid_le（PBD 粒子信号，bmk/fluid.py）
+_fluid.register(PREDICATES)
