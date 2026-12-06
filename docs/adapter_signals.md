@@ -36,6 +36,18 @@
 | `answers` | 模型提交的结构化答案（只记第一次） | **已接（`bmk/answers.py`）**：答案文件 JSONL，每键只记第一次，卡外的键拒收；作答说明按规格卡自动导出（answer_schema.json）；Agent 用 answer 技能交 | PER / HRI.ASK / HRI.REPORT |
 | `truth` | 真值：`count`、`label`、`state`、`subgoal_done`、`condition_t`、`ambiguous`、`ambiguity_type`、`candidates`、`report` … | **已接（`bmk/truth.py`）**：count / distractors / label / label_promo / label_neighbors / state(door) 按状态和契约算；其余由场景经 `BMK_TRUTH` 给，没给的记进 result.json 的 truth_missing | PER / HRI |
 
+## 液体（2026-12-05，`bmk/fluid.py`）
+倒水 / 端水类任务（generative-sim-bmk 的 `pour` / `liq_carry` 模板）用 PBD 粒子流体。判定信号写在 `WorldState.coverage` 的 `fluid.*`，
+谓词 `fluid_ge {key, min}` / `fluid_le {key, max}` / `fluid_frac {key}`（另有同形的 `cloth_*`，读 `cloth.*`）。
+
+- 绑定：`$geo.fluid`（生成器写进 manifest 的 bindings，评测原样放进 BMK_BINDINGS）：粒子 prim 路径、开局粒子数、盛水 / 接水容器名、
+  两个容器局部系里的竖直圆柱（盛水容器包络 `src_env`、接水容器内腔 `dst_cav`）。字段说明见 `bmk/fluid.py` 开头。
+- Genie Sim 侧：`SignalReader` 在绑定带 `geo.fluid` 时建 `FluidSignals`，每个判定帧读一次粒子位置算比例（不受 `BMK_SIGNALS=0` 影响）。
+  仿真日志里有 `[bmk] 流体判定信号：…`；出错时记进 result.json 的 signals errors，之后流体谓词一律判假。
+- 比例相对开局粒子数：`in_dst` 在接水内腔里、`in_src` 还在盛水容器里、`spilled` 两处都不在、`total` 粒子数比；另有洒出位置诊断量（不进判定）。
+- 信号缺失时 `fluid_ge` / `fluid_le` 一律 False，不会悄悄判成功。场景要开 `enable_gpu_dynamics`（PBD 只在 GPU 上模拟），生成器写的任务 yaml 已带。
+- 2026-12-05 以前这部分在生成器里（bmkgen/fluid.py、bmk_ext.py），评测包离开生成器判不了；生成器现在只写绑定，判定以本仓库为准。
+
 ## 补充信号（2026-11-23：原 29 个人工标注项已全部改成自动判定）
 新增字段在 `bmk/state.py`，谓词在 `bmk/signals.py`，Genie Sim 侧在 `bmk/adapters/geniesim_signals.py` 填。
 适配层没提供某个信号时，对应谓词返回“不成立”，标签不贴，不会误报；所以“Genie Sim 现状”一栏写的是在仿真里实际能不能贴出来。

@@ -34,6 +34,9 @@ if err:
 
 specs = sorted({e["spec"] for e in V})
 layouts = sorted({e["layout"] for e in V})
+# 每个任务各自的布局数（generative-sim-bmk 的包只留参考解成功的布局，编号不连续，各任务不同：并集会多算）
+_nlay = sorted({len({e["layout"] for e in V if e["spec"] == sp}) for sp in specs})
+_lay_txt = f"{_nlay[0]} 布局" if len(_nlay) == 1 else f"{'/'.join(map(str, _nlay))} 个布局"
 cfgs = RUN.get("configs") or {}
 a2a_cfgs = sorted({c.get("a2a_config") for c in cfgs.values() if c.get("a2a_config")})
 deadlines = sorted({c.get("deadline") for c in cfgs.values() if c.get("deadline")})
@@ -96,7 +99,7 @@ meta = {
     "end_class_counts": {"done": _d, "failed": _f, "unfinished": _u, "invalid": len(INV)},
     "dut_short": dut_short_of(V, MS.DUT_SHORT), "robot_short": MS.ROBOT_SHORT,
     "eyebrow": getattr(MS, "EYEBROW", "商超具身 BMK · kosmo 家电店"), "suite_short": getattr(MS, "SUITE_SHORT", "kosmo"),
-    "subtitle": (f"{len(specs)} 任务 × {len(layouts)} 布局 = {len(EP)} 个回合，" if len(specs) <= 3 else f"{len(specs)} 个任务共 {len(EP)} 个回合，")
+    "subtitle": (f"{len(specs)} 任务 × {_lay_txt} = {len(EP)} 个回合，" if len(specs) <= 3 else f"{len(specs)} 个任务共 {len(EP)} 个回合，")
                 + f"有效 {len(V)} 个（做完 {_d}、失败 {_f}、未完成 {_u}）；"
                 f"{RUN.get('runs') and len(RUN['runs']) or 1} 个批次，{ts(RUN.get('start_epoch'))} 至 {ts(RUN.get('end_epoch'), '%m-%d %H:%M')}。",
     "deadline": "、".join(deadlines) or "—",

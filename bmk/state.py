@@ -137,7 +137,7 @@ class WorldState:
     scans: List[Tuple[str, float]] = field(default_factory=list)  # 本回合累计的解码事件 (物体 id, 时刻)
     presses: Dict[str, int] = field(default_factory=dict)         # 按钮 "<设备>.<按钮>" → 累计触发次数
     latched: Set[str] = field(default_factory=set)                # 已锁上的门 "<设备>.door"
-    coverage: Dict[str, float] = field(default_factory=dict)      # 区域 → 污渍残留比例 0–1
+    coverage: Dict[str, float] = field(default_factory=dict)      # 区域 → 污渍残留比例 0–1；fluid.* 液体比例（bmk/fluid.py）
     mouth_area: Dict[str, float] = field(default_factory=dict)    # 袋子 → 袋口投影面积 m²
     probes: Dict[str, bool] = field(default_factory=dict)         # 运行器施加的测试（如“给提手加 5 N”）→ 是否通过
     groups: Dict[str, List[str]] = field(default_factory=dict)    # 叠放物 / 一组食物 → 成员 id
