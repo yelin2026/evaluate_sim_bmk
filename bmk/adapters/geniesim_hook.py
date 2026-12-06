@@ -138,6 +138,23 @@ def grasped_objects(link_normals: Dict[str, Dict[str, Tuple[float, float, float]
     return out
 
 
+def latch_held(prev: Set[str], closed: bool, contacts, held: Optional[Set[str]]) -> Optional[Set[str]]:
+    """“真夹住”加锁存（2026-12-06）：两侧法向相对的判据（grasped_objects）在夹得好好的时候也会闪——PhysX 接触报告
+    某一帧只给一侧连杆的法向（侧握圆柱形杯身最常见），holding 就掉一帧，判定卡贴 lost:grasp / dropped_source
+    （LIQ-1 倒水：杯子离夹爪中心一直 0.9 cm、夹爪一直合着，held 却跳了 20 次，回合判失败）。
+    规则：夹爪合着、和这个物体还有接触，就继续算夹住；张开或接触断了才放掉。没有法向信息（held=None）原样返回。"""
+    if held is None:
+        return None
+    if not closed:
+        return set(held)
+    touching = set()
+    for c in contacts or ():
+        c = c if isinstance(c, str) else str(c)
+        touching.add(c)
+        touching.add(c.split(".", 1)[0])
+    return {o for o in prev if o in touching} | set(held)
+
+
 class ContactCollector:
     """PhysX 接触报告：维护“当前接触中的刚体对”，以及两次采样之间每对的峰值冲量。
 
@@ -230,6 +247,7 @@ class StateReader:
         self.gripper_joints = {"left": gj[0], "right": gj[1]} if len(gj) >= 2 else {}
         self.grip_q0: Dict[str, float] = {}
         self.grip_limits: Dict[str, Tuple[float, float]] = {}
+        self._held_latch: Dict[str, Set[str]] = {}    # 每只手锁存的“真夹住”物体（latch_held）
         self.contacts = ContactCollector()
         self.signals = SignalReader(self)          # 补充派生信号（末端、相机视野、关节限位、手臂连杆……）
 
@@ -506,6 +524,8 @@ class StateReader:
             closed = closed or (cmd.get(side, False) and bool(hand_contacts[side]))
             # 真夹住的物体：两侧接触法向相对（见 grasped_objects）。接触报告没给法向时（BMK_CONTACTS=0 等）退回原判据
             held = grasped_objects(hand_normals[side]) if self.contacts.mode != "none" else None
+            held = latch_held(self._held_latch.get(side, set()), closed, hand_contacts[side], held)   # 去闪烁
+            self._held_latch[side] = held or set()
             grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side], held=held)
 
         # 铰接物体：关节值。转动关节换算成度；契约 part 可声明 unit: m（滑动）或 joint_index
