@@ -240,5 +240,7 @@ w("<section id='p110'><h2><span class='sec-n'>07</span>运行环境</h2><ul>" + 
 
 w(generator_note("gen_pipeline_report.py"))
 OUTF.parent.mkdir(parents=True, exist_ok=True)
-OUTF.write_text("\n".join(o), encoding="utf-8")
+# 自带 doctype / 字符集：经不声明字符集的服务器或隧道打开时不乱码（12-07）；发布时外层骨架里的重复 doctype 会被忽略
+OUTF.write_text("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+                "<style>body{margin:0}</style>" + "\n".join(o), encoding="utf-8")
 print("wrote", OUTF)
