@@ -112,14 +112,14 @@ def _patch(mod):
 
 
 def _rpc_batch():
-    """BMK_RPC_BATCH=1（12-07 实验，缺省关）：物理线程调用合并到同一个 tick。
+    """BMK_RPC_BATCH=1（12-07，回合脚本缺省开）：物理线程调用合并到同一个 tick。
     Genie Sim 每个物理 tick 只执行一个排队的 run_on_physics_loop 调用；PiEnv.step 串行发“写关节 → 设底盘目标 → 读观测”
     三个调用，每个都要等一个 tick（BMK_RPC_STATS 实测每控制步 3.0–3.6 个 tick，全部由调用拖出来），于是每控制步实际走
     0.05–0.06 仿真秒，不是 BMK_SIM_PACED_HZ 设计的 1/30 s。这里：
       - 写关节、设底盘目标只排队不等（不用返回值；出错在下一次排队时抛出，不吞）；
       - 每个物理 tick 把队列里排着的调用按顺序全执行完（原来只执行一个）。
     于是三个调用在同一个 tick 里完成，每控制步回到 2 个 tick。注意：这会让机器人在仿真时间里按设计的 30 Hz 动作
-    （比现在快约 1.7 倍），改变被测环境的动力学，要和原行为对比结局后再决定是否采用。"""
+    （比原来快约 1.5 倍），改变被测环境的动力学。12-07 真模型对比后用户定按设计的 30 Hz 跑（p110_a2a_episode.sh 缺省开）。"""
     from geniesim_benchmark.app.controllers import APICore
     from geniesim_benchmark.benchmark.envs import pi_env
 

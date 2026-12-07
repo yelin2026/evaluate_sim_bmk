@@ -223,6 +223,12 @@ if [ -n "$LKC" ]; then
 fi
 # 性能剖析：BMK_SAMPLE_PROFILE=1 时仿真主线程调用栈采样写到回合目录 sample_profile.json（bmk/adapters/sample_profiler.py）
 [ "${BMK_SAMPLE_PROFILE:-}" = 1 ] && export BMK_SAMPLE_PROFILE="$W/sample_profile.json"
+# 控制按设计的 30 Hz 仿真时间走（12-07 用户定）：Genie Sim 每个物理 tick 只执行一个物理线程调用，每控制步“写关节 → 设底盘目标
+# → 读观测”各等一个 tick，实际每步 0.055–0.068 仿真秒（约 15–18 Hz）。BMK_RPC_BATCH=1 把它们合到同一个 tick
+# （bmk/adapters/geniesim_launch._rpc_batch），每步回到约 1/30 s，回合墙钟约 -18%。机器人在仿真里动得更快，任务难度变了：
+# 真模型对比（mm-dev8，30+30 回合）成功 4 → 5/30、平均进度 0.52 → 0.41、出现 1 次摔倒，和 12-07 之前的成绩不可直接比较。
+# BMK_RPC_BATCH=0 恢复原来的行为（和旧成绩对比时用）
+export BMK_RPC_BATCH=${BMK_RPC_BATCH-1}
 RENDER_ARGS=()
 if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   RENDER_ARGS=(--app.on_demand_render=true)
