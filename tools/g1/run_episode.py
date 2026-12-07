@@ -371,6 +371,17 @@ REACH_YAW_NEAR = math.radians(float(os.environ.get("REACH_YAW_NEAR_DEG", 20.0)))
 REACH_TOL, REACH_YAW = float(os.environ.get("REACH_TOL", 0.02)), math.radians(float(os.environ.get("REACH_YAW_DEG", 2.0)))
 REACH_HOLD_S, REACH_MAX_S = 0.5, float(os.environ.get("REACH_MAX_S", 8.0))
 REACH_KEEP = os.environ.get("REACH_KEEP", "1") == "1"
+# DWBC=1 (SONIC mode): legs + waist from NVIDIA GR00T Decoupled WBC (tools/g1/dwbc.py; velocity command = base_vel,
+# torso rpy command = the client's waist roll / pitch / yaw targets), arms from the client target as with SONIC's
+# direct arms. DWBC_ARM_GAINS=dwbc also sets the arms to DWBC's simulation gains (default: keep SONIC's arm gains).
+DW = None
+DW_ARM = {"prev": None}
+if SONIC and os.environ.get("DWBC", "0") == "1":
+    from tools.g1.dwbc import DecoupledWBC
+    DW = DecoupledWBC(names)
+    DW.configure_gains(robot, arms=os.environ.get("DWBC_ARM_GAINS", "sonic") == "dwbc")
+    log(f"DWBC: legs + waist from GR00T Decoupled WBC ({os.environ.get('DWBC_DIR', 'default dir')}), "
+        f"arm gains {os.environ.get('DWBC_ARM_GAINS', 'sonic')}")
 REACH_WAIST = os.environ.get("REACH_WAIST", "client")   # client: waist follows the (guarded) client target; sonic: SONIC's last output
 REACH = {"on": False, "pol": None, "rel": (0.0, 0.0, 0.0), "ok_t": 0.0, "t": 0.0, "goal": None, "done": False,
          "waist": None, "sonic_out": None}
@@ -387,6 +398,23 @@ def loco_tick():
     if SONIC:
         if LOCO_OFF or n_physics < LOCO_WARMUP_S * args.physics_hz:
             robot.apply_action(ArticulationAction(joint_positions=loco.hold(target)))
+            return
+        if DW is not None:       # DWBC=1: legs + waist from Decoupled WBC, arms at the client target
+            out = np.array(target, dtype=float).copy()
+            # arm slew limit as in SonicLoco.tick (a one-row arm jump threw the robot; K03 'tuck' fell without it)
+            ia = loco.arm_full
+            q_now = robot.get_joint_positions()
+            if DW_ARM["prev"] is None:
+                DW_ARM["prev"] = np.asarray(q_now, dtype=float)[ia].copy()
+            stp = sonic_mod.ARM_SLEW * sonic_mod.CONTROL_DT
+            DW_ARM["prev"] = DW_ARM["prev"] + np.clip(out[ia] - DW_ARM["prev"], -stp, stp)
+            out[ia] = DW_ARM["prev"]
+            iw = [idx[n] for n in ("waist_roll_joint", "waist_pitch_joint", "waist_yaw_joint")]
+            lw, i_lw = DW.step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
+                               robot.get_joint_positions(), robot.get_joint_velocities(), ctrl["base_vel"],
+                               rpy_cmd=[float(target[i]) for i in iw])
+            out[i_lw] = lw
+            robot.apply_action(ArticulationAction(joint_positions=out))
             return
         if REACH["on"]:          # REACH_POLICY: legs from the point-reaching policy, arms at the client target
             out = np.array(target, dtype=float).copy()
