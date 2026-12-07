@@ -39,6 +39,7 @@ bash tools/kosmo/a2a_report/make_reports.sh <数据目录>        # 已有汇总
 | `build_meta.py` | 汇总成 meta.json：封面（评测时间、推理强度从数据算）、版本（代码版本从 CODE_VERSION）、卡片、结论、视频清单（读 clips_plan.json） | 一般不改 |
 | `pick_clips.py` | 第 09 节“出错视频”：按失败模式选代表回合、算剪辑区间、从全长视频剪片（见下“评测视频怎么选、怎么剪”） | 改选片规则 |
 | `gen_report.py` | 五层测评报告 HTML | 改版式 |
+| `compare_page.py` | 五层报告的“组内对比”子页面（有 peers.json 时出）：读各成员 headline.json 逐项排名 | 改对比指标 |
 | `diag_data.py` | 07 节溯因的数据（`a2a_report_data.py` 逐回合调用，写进 episodes.jsonl 的 `diag`）：执行阶段、责任模块、证据；阶段定义、模块判定规则、察觉关键词都在这里 | 改溯因规则 |
 | `diag_report.py` | 07 节溯因的排版（gen_report.py 调用）：方法与数据量、责任模块、阶段漏斗、逐回合溯因卡、行为指标、专题、D2/D3 实测（有 diag_d2d3.json 时）或补跑方案 | 改溯因版式 |
 | `gen_pipeline_report.py` | 仿真链路测试报告 HTML；测试项通过与否、遗留问题按规则判定 | 改链路测试项 |
@@ -114,6 +115,28 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 5. 要点用简单直接的中文，一个要点只说一件事，数字带单位和样本。
 6. 链路、批跑、额度、机器环境不进五层报告，放仿真链路测试报告。
 7. 没成功的回合分“失败”和“未完成”分开计数；成功率按全部有效回合报，同时报只算判完回合的成功率和样本数。
+
+## 组内对比：同组几次评测互相排名（子页面 compare.html）
+
+同一批 BMK 上测了几个被测方（不同模型，或同一模型的 high / low 推理档）时，每次评测仍各出一份五层报告（详细分析本方的五层能力），
+报告里多一个子页面 **“组内对比”**（`compare.html`，导航里紧跟总览）：参评各方、五层指标逐项排名、逐任务 / 单步大类 / 能力分 / 责任模块对比。
+只比指标，不放出错回合和视频。封面的“组内排名”卡给名次并链到这个子页面。不另出对比报告。
+
+开法：在**每个**成员的数据目录放 `peers.json`（`self` 填本方名字，`members` 包括自己）：
+
+```json
+{"group": "gemini-4 推理档", "self": "high",
+ "members": [{"label": "gemini-4 high", "dir": "/…/bmk/report/n27_final_high"},
+             {"label": "gemini-4 low",  "dir": "/…/bmk/report/n27_final_low"}]}
+```
+
+- 每次生成都会在数据目录写 `headline.json`：五层各项指标（口径与报告各节相同），对比页读各成员的 `headline.json`。
+  所以**各成员都生成一遍后，再全部生成一遍**（第一遍时别人的 headline.json 可能还没有，对比页会写“缺 xx 的结果”）。
+  只重出页面不用跑整条流程：`python3 tools/kosmo/a2a_report/gen_report.py <数据目录> <数据目录>/report/five_layer/index.html`。
+- 名次按官方总分 · 基础任务，相同按平均进度；有 95% 区间的指标标“误差内”（区间重叠，名次只作参考）或“区间分开”。
+- 时间、没成功占比、安全事件等越低越好；各方任务集不同会注明。
+- 排版：`compare_page.py`（指标清单 `METRICS` 在那里改）。
+- 没有 peers.json 时不出这个子页面，封面照旧写“—，本轮只测了这一个被测方”。
 
 ## 发布到 claude.ai 页面
 

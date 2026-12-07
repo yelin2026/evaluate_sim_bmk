@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
+import compare_page  # noqa: E402  组内对比子页面
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
@@ -158,6 +159,8 @@ if _cerr:
 SUBPAGES = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
             ("capability", "capability.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
             ("appendix", "episodes.html")]
+if (D / "peers.json").exists():
+    SUBPAGES.insert(0, ("compare", "compare.html"))
 PAGE_OF = dict(SUBPAGES)
 PAGE_OF.update({k: "index" for k in ("cover", "overview", "time", "safety")})
 PAGES = {"index": []}
@@ -192,8 +195,93 @@ if _lt:
     w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>{E(_grp(_lt))}；95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>")
 else:
     w("<div><span class='k'>官方总分 · 长程任务</span><div class='big' style='font-size:20px'>本轮未测</div><span class='note'>本轮没有长程任务回合</span></div>")
-w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>本轮只测了这一个被测方，没有排名</span></div>")
-w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p></section>")
+# 组内排名：数据目录里有 peers.json 时，和同组其他评测（各自数据目录的 headline.json）按官方总分 · 基础任务排
+PEERS = json.load(open(D / "peers.json")) if (D / "peers.json").exists() else None
+HEADLINE = {"label": (PEERS or {}).get("self") or DUT, "dut": DUT, "official_basic": official_basic,
+            "basic_ci": list(official_basic_ci), "official_long": official_long,
+            "n_valid": len(VALID), "n_success": sum(1 for e in VALID if e["success"]),
+            "progress": (sum(e["progress"] or 0 for e in VALID) / len(VALID)) if VALID else None,
+            "tasks": {k: [task_rows[k]["k"], task_rows[k]["n"]] for k in TESTED}}
+# 五层各项指标（组内对比报告逐项排名用；口径与本报告各节相同）
+_failed = [e for e in VALID if not e["success"]]
+_cp_n = sum(c["n"] for v in sub.values() for c in v); _cp_k = sum(c["achieved"] for v in sub.values() for c in v)
+_in_n = sum(r[1] for r in inst_rows); _in_k = sum(r[2] * r[1] for r in inst_rows if r[2] is not None)
+_dec = sum(e["agent2act"].get("inference_ok") or 0 for e in VALID)
+HEADLINE["layers"] = {
+    "task": {"official_basic": official_basic, "basic_ci": list(official_basic_ci), "official_long": official_long,
+             "strict_sr": HEADLINE["n_success"] / len(VALID) if VALID else None,
+             "strict_ci": list(wilson(HEADLINE["n_success"], len(VALID))),
+             "sr_judged": ALL_D / (ALL_D + ALL_F) if ALL_D + ALL_F else None, "sr_judged_ci": list(wilson(ALL_D, ALL_D + ALL_F)),
+             "done": ALL_D, "failed": ALL_F, "unfinished": ALL_U,
+             "safe_score": (sum(task_rows[k]["safe"] * task_rows[k]["n"] for k in TESTED) / len(VALID)) if VALID else None,
+             "per_task": {k: {"k": task_rows[k]["k"], "n": task_rows[k]["n"], "progress": task_rows[k]["progress"],
+                              "name": TASK_ZH.get(k, k)} for k in TESTED}},
+    "subtask": {"progress": HEADLINE["progress"], "checkpoint_rate": _cp_k / _cp_n if _cp_n else None, "checkpoint_ci": list(wilson(_cp_k, _cp_n)), "checkpoints": _cp_n},
+    "instruction": {"rate": _in_k / _in_n if _in_n else None, "rate_ci": list(wilson(round(_in_k), _in_n)), "n": _in_n,
+                    "by_cat": {r[0]: {"n": r[1], "rate": r[2]} for r in inst_rows}},
+    "capability": {k: {"name": v.get("name_zh", k), "score": v.get("score"), "ci": v.get("ci95"), "episodes": v.get("episodes"),
+                       "grade": v.get("grade")} for k, v in (cap.get("capabilities") or {}).items()},
+    "diagnosis": {"n_failed": len(_failed),
+                  # 责任模块（有判定的回合才计；generative-sim-bmk 的卡多数没有模块判定，对比页就退回首个失败环节）
+                  "module": dict(Counter(diag_report.MOD_ZH.get(m, m) for m in ((e.get("diag") or {}).get("module") for e in _failed) if m).most_common()),
+                  # 首个失败环节：按 STAGE 现象名，没有的按单步动作大类（与 Instruction 层同一套），都没有记“其他”
+                  "first_stage": dict(Counter(STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他"
+                                              for ff in (first_failed(e) for e in _failed)).most_common()),
+                  "false_claim": sum(1 for e in VALID if e.get("end_reason") == "false_claim")},
+    "time": {"wall_s_per_ep": wall_total / len(VALID) if VALID else None, "sim_s_per_ep": (sum(e["sim_s"] for e in VALID) / len(VALID)) if VALID else None,
+             "inference_share": inf_total / wall_total if wall_total else None,
+             "decisions_per_ep": _dec / len(VALID) if VALID else None, "s_per_decision": inf_total / _dec if _dec else None,
+             "efforts": bridge.get("efforts")},
+    "safety": {"events": sum(1 for e in VALID if e.get("safety_event")),
+               "violations": sum(len(e.get("violations") or []) for e in VALID)},
+}
+(D / "headline.json").write_text(json.dumps(HEADLINE, ensure_ascii=False))
+RANK = None
+if PEERS:
+    rows, missing = [], []
+    for m in PEERS.get("members", []):
+        md = Path(m["dir"])
+        if md.resolve() == D.resolve():
+            rows.append(dict(HEADLINE, label=m.get("label") or HEADLINE["label"], me=True)); continue
+        hf = md / "headline.json"
+        if hf.exists():
+            rows.append(dict(json.load(open(hf)), label=m.get("label") or md.name, me=False))
+        else:
+            missing.append(m.get("label") or md.name)
+    rows = [r for r in rows if r.get("official_basic") is not None]
+    rows.sort(key=lambda r: (-r["official_basic"], -(r.get("progress") or 0)))
+    if len(rows) > 1:
+        me_i = next(i for i, r in enumerate(rows) if r["me"])
+        same_tasks = len({json.dumps(sorted(r["tasks"]), ensure_ascii=False) for r in rows}) == 1
+        RANK = {"rows": rows, "me": me_i, "missing": missing, "same_tasks": same_tasks, "group": PEERS.get("group", "同组")}
+if RANK:
+    _me = RANK["rows"][RANK["me"]]
+    _others = [r for r in RANK["rows"] if not r["me"]]
+    # 区间不重叠才算分出高下；重叠就写“差异在误差内”
+    _sep = all(r["basic_ci"][1] < _me["basic_ci"][0] or r["basic_ci"][0] > _me["basic_ci"][1] for r in _others)
+    _list = "；".join(f"{i + 1}. {E(r['label'])} {pct(r['official_basic'])}" + ("（本报告）" if r["me"] else "")
+                      for i, r in enumerate(RANK["rows"]))
+    w(f"<div><span class='k'>组内排名 · {E(RANK['group'])}</span><div class='big'>{RANK['me'] + 1} / {len(RANK['rows'])}</div>"
+      f"<span class='note'>按官方总分 · 基础任务：{_list}。"
+      + ("95% 区间不重叠，排名可信。" if _sep else "95% 区间重叠，差异在误差内，排名只作参考。")
+      + ("" if RANK["same_tasks"] else "各方测的任务集不同，只能粗比。")
+      + (f"缺 {E('、'.join(RANK['missing']))} 的结果（还没生成）。" if RANK["missing"] else "")
+      + "<br><a href='compare.html'>组内对比：五层各项指标逐项排名 →</a>"
+      + "</span></div>")
+else:
+    w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>"
+      + ("同组其他评测的结果还没生成，没有排名" if PEERS else "本轮只测了这一个被测方，没有排名（同组对比：数据目录放 peers.json）")
+      + "</span></div>")
+w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p>")
+
+w("</section>")
+if PEERS:
+    w(head("compare"))
+    if RANK:
+        w(compare_page.render(RANK["rows"], RANK["missing"], RANK["same_tasks"], RANK["group"]))
+    else:
+        w("<p class='note'>同组其他评测的结果还没生成（它们的数据目录里还没有 headline.json）；那几份报告生成后，再生成一次本报告。</p>")
+    w("</section>")
 
 # 02 总览
 sub_mean = [e["progress"] or 0 for e in VALID]
