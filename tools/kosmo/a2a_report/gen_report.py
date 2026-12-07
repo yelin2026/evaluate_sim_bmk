@@ -145,6 +145,7 @@ def pill(e):
 def head(sid):
     """章节标题统一来自 report_spec.SECTIONS（模版只在那里定义）。"""
     _, num, lv, lvname, title, _need = SECTION[sid]
+    CUR[0] = PAGE_OF.get(sid, "index")      # 每层、出错视频、逐回合记录各自一个子页面，其余章节在总览页
     tag = f"<span class='lv' style='--l:var(--l-{lv})'>{lvname}</span>" if lv else ""
     return f"<section id='{sid}'><h2><span class='sec-n'>{num}</span>{tag}{title}</h2>"
 
@@ -153,15 +154,24 @@ _cerr = check_conclusions(META.get("conclusions", []))
 if _cerr:
     sys.exit("conclusions.json 不符合 report_spec 的写法：\n  " + "\n  ".join(_cerr))
 
-o = []
-w = o.append
+# 页面：总览（index.html：封面、总览、时间、安全与版本）+ 子页面（一页太长，12-07 拆开）
+SUBPAGES = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
+            ("capability", "capability.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
+            ("appendix", "episodes.html")]
+PAGE_OF = dict(SUBPAGES)
+PAGE_OF.update({k: "index" for k in ("cover", "overview", "time", "safety")})
+PAGES = {"index": []}
+PAGES.update({f: [] for _, f in SUBPAGES})
+CUR = ["index"]
+
+
+def w(x):
+    PAGES[CUR[0]].append(x)
+
+
 DUT = META.get("dut_short", "被测方")
 from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
-w(f'<title>{E(DUT)} 五层测评</title><meta name="claude:viewport-fit-sides" content="cover">')
-w('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">')
-w(f"<style>{CSS}{diag_report.EXTRA_CSS}</style><div class='wrap'>")
-w(f"<div class='eyebrow'>{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告</div>")
 w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
 w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
@@ -190,7 +200,7 @@ sub_mean = [e["progress"] or 0 for e in VALID]
 inst_any = [r for r in inst_rows if r[2] is not None]
 w(head("overview") + "<div class='five'>")
 for lvl, color, name, val, metric, concl in META.get("five", []):
-    w(f"<a href='#{lvl}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
+    w(f"<a href='{PAGE_OF.get(lvl, '#' + lvl)}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
 w("</div></section>")
 
 # 03 Task
@@ -401,8 +411,51 @@ for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
       f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(CP_ZH.get(e.get('first_failed_step') or '', e.get('first_failed_step') or '—'))}</td>"
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")
-w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section></div>")
-w(generator_note("gen_report.py"))
+w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
+
+NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;border-bottom:1px solid var(--line)}
+.pnav a{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}
+.pnav a::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--l,var(--muted))}
+.pnav a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}.pnav a[aria-current]::before{background:#fff}
+.pnav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:28px;font-size:14px}.pager a{color:var(--accent)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}"""
+NAV = [("index", "index.html", "总览", None)] + [
+    (sid, f, (SECTION[sid][3] or SECTION[sid][4]) if sid not in ("videos", "appendix") else SECTION[sid][4], SECTION[sid][2])
+    for sid, f in SUBPAGES]
+EYEBROW = f"{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告"
+
+
+def frame(page):
+    i = [n[1] for n in NAV].index("index.html" if page == "index" else page)
+    sid, f, name, lv = NAV[i]
+    nav = "<nav class='pnav' aria-label='报告页面'>" + "".join(
+        f"<a href='{f2}'" + (f" style='--l:var(--l-{lv2})'" if lv2 else "") + (" aria-current='page'" if f2 == f else "") + f">{E(n2)}</a>"
+        for _, f2, n2, lv2 in NAV) + "</nav>"
+    title = f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}")
+    top = [f'<title>{title}</title><meta name="claude:viewport-fit-sides" content="cover">',
+           '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">',
+           f"<style>{CSS}{diag_report.EXTRA_CSS}{NAV_CSS}</style><div class='wrap'>",
+           f"<div class='eyebrow'>{EYEBROW}</div>"]
+    if page == "index":
+        body = PAGES["index"][:3] + [nav] + PAGES["index"][3:]     # 大标题、副标题、链路报告链接之后放导航
+    else:
+        top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / {E(name)}</p>")
+        body = [nav] + PAGES[page]
+    prev_, next_ = NAV[i - 1] if i > 0 else None, NAV[i + 1] if i + 1 < len(NAV) else None
+    pager = ("<div class='pager'>" + (f"<a href='{prev_[1]}'>← {E(prev_[2])}</a>" if prev_ else "<span></span>")
+             + (f"<a href='{next_[1]}'>{E(next_[2])} →</a>" if next_ else "<span></span>") + "</div>")
+    return "\n".join(top + body + [pager, "</div>", generator_note("gen_report.py")])
+
+
 OUTF.parent.mkdir(parents=True, exist_ok=True)
-OUTF.write_text("\n".join(o), encoding="utf-8")
-print("wrote", OUTF)
+for page in PAGES:
+    f = OUTF if page == "index" else OUTF.parent / page
+    # 子页面是独立的 HTML 文件（本地直接打开、或作为发布页面的附带文件单独打开），自带 doctype / 字符集 / 视口；
+    # 总览页保持原样（发布时外层会包一层页面骨架）
+    pre = "" if page == "index" else ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+                                      "<style>body{margin:0}</style>")
+    f.write_text(pre + frame(page), encoding="utf-8")
+# 单文件版（standalone.py）按这个顺序把子页面合成一个文件
+(OUTF.parent / "pages.json").write_text(json.dumps([["index", OUTF.name, "总览"]] + [[sid, f, n] for sid, f, n, _ in NAV[1:]], ensure_ascii=False))
+print("wrote", OUTF, "+", len(SUBPAGES), "个子页面")
