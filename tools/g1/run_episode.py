@@ -5,7 +5,8 @@ Run inside the geniesim4 container with the system python (it has isaacsim + msg
   python3 $MSS_CTR/tools/g1/run_episode.py --task open_microwave --level L0 --policy localhost:18994
 Host-side wrapper: tools/g1/bench.sh (syncs the code, starts a policy server, prints the verdict).
 
-Scene: <kosmo>/tasks/<task>/<level>.usda (built by kosmo/build_tasks.py with the Dex3 hand); the robot reference is
+Scene: <kosmo>/tasks/<task>/<level>.usda (built by kosmo/build_tasks.py with the Dex3 hand) or --scene <usd> (same
+layout, e.g. a generative-sim-bmk G1 task); the robot reference is
 swapped to the Dex1 base-fix USD in the session layer, so the task files stay untouched.
 
 Episode loop (synchronous: physics is paused while the policy thinks):
@@ -57,6 +58,10 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True, help="open_microwave | move_thermos_to_table | cart_drinks_to_cart")
 ap.add_argument("--level", default="L0", help="layout level L0..L4 (tasks/<task>/<level>.usda)")
 ap.add_argument("--kosmo", default="/geniesim_assets/background/kosmo_appliances")
+ap.add_argument("--scene", default="", help="task scene USD (e.g. a generative-sim-bmk G1 task, same layout as "
+                "kosmo/build_tasks.py writes); default <kosmo>/tasks/<task>/<level>.usda. --task / --level stay the names")
+ap.add_argument("--assets-root", default="", help="genie_sim assets root for the manifest check (default: two levels "
+                "above --kosmo, i.e. /geniesim_assets)")
 ap.add_argument("--robot-usd", default="", help="default: Dex1 base-fix USD, or the floating Dex1 USD with --base floating")
 ap.add_argument("--base", default="fixed", choices=["fixed", "floating"], help="floating = walking G1 (needs --loco)")
 ap.add_argument("--loco", default="/geniesim_assets/robot/unitree_g1/loco_policy/policy1.npz",
@@ -158,13 +163,13 @@ def log(msg):
 
 
 # ---------------------------------------------------------------- scene
-usd = Path(args.kosmo) / "tasks" / args.task / f"{args.level}.usda"
+usd = Path(args.scene) if args.scene else Path(args.kosmo) / "tasks" / args.task / f"{args.level}.usda"
 if not usd.exists():
     sys.exit(f"no task scene {usd}")
 manifest_report = None
 if args.manifest != "none" and Path(args.manifest).exists():
     from bmk import manifest as bmk_manifest
-    assets_root = str(Path(args.kosmo).parents[1])         # .../geniesim_assets
+    assets_root = args.assets_root or str(Path(args.kosmo).parents[1])         # .../geniesim_assets
     rel = os.path.relpath(str(usd), assets_root)
     ok_m, rep_m = bmk_manifest.verify(args.manifest, assets_root, tasks=[rel])
     manifest_report = {"ok": ok_m, "task": rel, **{k: v for k, v in rep_m.items() if v}}
