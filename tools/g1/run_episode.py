@@ -420,8 +420,10 @@ def loco_tick():
             out = np.array(target, dtype=float).copy()
             if REACH_WAIST == "sonic" and REACH["waist"] is not None:
                 out[REACH["waist"][0]] = REACH["waist"][1]
+            wc = [float(target[idx[n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
             leg, i_leg = REACH["pol"].step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
-                                           robot.get_joint_positions(), robot.get_joint_velocities(), REACH["rel"])
+                                           robot.get_joint_positions(), robot.get_joint_velocities(), REACH["rel"],
+                                           waist_cmd=wc)
             out[i_leg] = leg
             robot.apply_action(ArticulationAction(joint_positions=out))
             return
@@ -789,6 +791,13 @@ def reach_debug(dt):
     st = "reach" if REACH["on"] else f"sonic+{RDBG['t'] - RDBG['off_t']:.2f}"
     log(f"[reach_dbg] {st} pelvis ({pe[0]:+.3f}, {pe[1]:+.3f}, {math.degrees(pe[2]):+.1f}) feet_mid ({fe[0]:+.3f}, "
         f"{fe[1]:+.3f}) feet_w {fw:.3f} pelvis-feet ({pe[0] - fe[0]:+.3f}, {pe[1] - fe[1]:+.3f}) tilt {tilt:.1f}")
+
+
+def reach_hold_zero(fields):
+    """REACH_POLICY: the client sent only zero base_vel rows while the reach policy holds a goal."""
+    if not (REACH_POLICY and REACH["on"]) or "base_vel" not in fields:
+        return False
+    return float(np.abs(np.asarray(fields["base_vel"], dtype=float)).max()) < 1e-3
 
 
 def reach_off(why):
@@ -1297,9 +1306,11 @@ try:
                     GOAL.set(base_pose2d(), act["base_goal"])
                     log(f"base_goal {np.round(np.asarray(act['base_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
                         f"from {np.round(GOAL.anchor, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}")
-                elif "base_vel" in fields:
+                elif "base_vel" in fields and not reach_hold_zero(fields):
                     GOAL.cancel()                   # an explicit velocity overrides the goal
-            explicit_bv = "base_vel" in fields
+            # a zero base_vel ("stand still", K03 sends it every row while grasping) keeps the reach policy holding;
+            # before, it handed back to SONIC, which stepped the pelvis 5-8 cm and the client aborted the grasp
+            explicit_bv = "base_vel" in fields and not reach_hold_zero(fields)
             ee = ee_targets(act, target) if act.get("ee") else {}
             n_rows = max([len(v) for v in fields.values()] + [len(v) for v in ee.values()], default=0)
             if n_rows:
