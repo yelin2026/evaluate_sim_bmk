@@ -43,6 +43,9 @@ ap.add_argument("--settle-s", type=float, default=0.5)
 ap.add_argument("--base-v", type=float, default=0.6, help="base speed limit m/s")
 ap.add_argument("--base-w", type=float, default=90.0, help="base turn rate limit deg/s")
 ap.add_argument("--hand-cfg", default=str(ROOT / "configs/r1pro_hand.json"))
+ap.add_argument("--init-arms", default="tucked", choices=["tucked", "task"],
+                help="tucked (default): both arms at zero (OmniGibson r1pro 'tucked', links inside the base footprint) "
+                     "instead of the task file's arm posture; task: as the task USD says")
 ap.add_argument("--truth", action="store_true")
 ap.add_argument("--cams", default="")
 ap.add_argument("--video", default="")
@@ -97,6 +100,9 @@ for _ in range(10):
 stage = omni.usd.get_context().get_stage()
 layer_data = stage.GetRootLayer().customLayerData
 init_deg = dict(layer_data.get("init_joint_positions_deg", {}))
+if args.init_arms == "tucked":
+    # 12-07 NAV-1 L0: the task files' parked left arm (|y| 0.58 m) touched a shelf from t = 0 and snagged the base
+    init_deg.update({f"{s_}_arm_joint{k}": 0.0 for s_ in ("left", "right") for k in range(1, 8)})
 task_info = dict(stage.GetPrimAtPath("/World/Task").GetCustomDataByKey("task") or {}) \
     if stage.GetPrimAtPath("/World/Task").IsValid() else {}
 instr = task_info.get("instruction_en") or args.task
@@ -241,17 +247,32 @@ if need_render:
     cam.CreateHorizontalApertureAttr(20.955)
     cam.CreateClippingRangeAttr(Gf.Vec2f(0.02, 200))
     third_op = UsdGeom.Xformable(cam.GetPrim()).AddTransformOp()
+    hcam = UsdGeom.Camera.Define(stage, "/World/EvalCams/hand")
+    hcam.CreateFocalLengthAttr(12.0)
+    hcam.CreateHorizontalApertureAttr(20.955)
+    hcam.CreateClippingRangeAttr(Gf.Vec2f(0.02, 50))
+    hand_op = UsdGeom.Xformable(hcam.GetPrim()).AddTransformOp()
+    from bmk.adapters.isaac_r1pro import find_link as _fl
+    _L7 = _fl(stage, ROBOT_ROOT, "right_arm_link7")
+
+    def api_link(_n):
+        return _L7
 
     def place_third_cam():
         x, y, yw = base_world()
         f = np.array([math.cos(math.radians(yw)), math.sin(math.radians(yw)), 0.0])
         l_ = np.array([-f[1], f[0], 0.0])
-        eye = np.array([x, y, 0.0]) - 1.6 * f + 0.9 * l_ + np.array([0, 0, 1.9])
-        tgt = np.array([x, y, 0.0]) + 0.7 * f + np.array([0, 0, 0.8])
+        eye = np.array([x, y, 0.0]) - 1.2 * f + 0.7 * l_ + np.array([0, 0, 2.6])
+        tgt = np.array([x, y, 0.0]) + 0.6 * f + np.array([0, 0, 0.7])
         third_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0, 0, 1)).GetInverse())
+        from isaacsim.core.utils.xforms import get_world_pose as _gwp
+        hp = np.asarray(_gwp(api_link("right_arm_link7"))[0], dtype=float)
+        heye = hp - 0.45 * f + 0.35 * l_ + np.array([0, 0, 0.45])
+        hand_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*heye), Gf.Vec3d(*hp), Gf.Vec3d(0, 0, 1)).GetInverse())
 
     place_third_cam()
     cams["third"] = "/World/EvalCams/third"
+    cams["hand"] = "/World/EvalCams/hand"
     for name, path in cams.items():
         rp_ = rep.create.render_product(path, (640, 480))
         annots[name] = rep.AnnotatorRegistry.get_annotator("rgb")
@@ -338,6 +359,10 @@ def save_video(frames):
 
 
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
+TRACE = [n for n in names if n.startswith(("torso_joint", "right_arm_joint", "base_footprint")) or n in (
+    "r_index_finger_mcp_flex", "r_thumb_mcp", "r_middle_finger_mcp_flex")]
+STATES = open(hook.out_dir / "r1_states.jsonl", "w") if os.environ.get("R1_STATES", "1") == "1" else None
+log(f"init targets: " + json.dumps({n: round(float(target[idx[n]]), 3) for n in TRACE if not n.startswith("base")}))
 n_ctrl_max = int(args.max_s * args.control_hz)
 dt_c = 1.0 / args.control_hz
 try:
@@ -384,6 +409,11 @@ try:
             hook.step_callback(env, None)
             env.current_step += 1
             step += 1
+            if STATES is not None and step % max(1, int(args.control_hz / 10)) == 0:
+                qa = robot.get_joint_positions()
+                STATES.write(json.dumps({"t": round(sim_time, 2), "base": [round(v, 4) for v in base_world()],
+                                         "q": {n: round(float(qa[idx[n]]), 4) for n in TRACE},
+                                         "cmd": {n: round(float(target[idx[n]]), 4) for n in TRACE}}) + "\n")
             if video_dir and step % vid_every == 0 and row is not rows[-1]:
                 save_video(render_frames())
             if hook.judge is not None and hook.judge.done:
