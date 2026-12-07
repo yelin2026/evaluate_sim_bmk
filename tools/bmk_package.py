@@ -158,6 +158,11 @@ def episode(task_dir: str) -> dict:
     except ValueError as e:
         return {"valid": False, "error": f"result.json: {e}"}
     x = R.get("result") or {}
+    if (R.get("diag") or {}).get("ticks") == 0 and not R.get("frames"):
+        # 仿真一步没走就异常终止（如相机第一帧为空，OpenCV cvtColor 断言）：判定卡照样给出 episode_ended，
+        # 但这不是模型失败，是没跑起来 —— 记无效，不计入成功率（12-07 n27 有 10 个这样的回合）
+        err = "; ".join(map(str, (R.get("errors") or [])[:1]))[:160]
+        return {"valid": False, "error": "启动即异常终止（0 帧）：" + err, "result_json": rs[-1]}
     if not x:
         return {"valid": False, "error": "judge gave no result: " + "; ".join(map(str, (R.get("errors") or [])[:2])),
                 "result_json": rs[-1]}

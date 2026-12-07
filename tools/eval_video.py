@@ -388,6 +388,8 @@ def main():
         judged.append((spec, bt, snaps, res))
         print(f"{spec['id']}: success={res['success']} end={res['end_reason']} started_t={res.get('started_t')} "
               f"tags={res['failure_tags']}")
+    if not states:     # 钩子目录在但没记下状态（回合刚开就被停 / 重启留下的空钩子）：没东西可剪
+        sys.exit(f"{run}/states.jsonl 是空的，不剪")
     end_t = states[-1].t
 
     cams = [c for c in a.cams.split(",") if (vdir / f"{c}.webm").exists()]
@@ -445,6 +447,10 @@ def main():
         recs.append(rec)
         enc.stdin.write(np.asarray(canvas).tobytes())
         i += 1
+    if i == 0:       # 录像解不出帧（webm 空 / 截断：回合被停时没封好）：不出片
+        enc.stdin.close(); enc.wait()
+        Path(a.out).unlink(missing_ok=True)
+        sys.exit(f"{vdir}/{cams[0]}.webm 解不出帧，不剪")
     # 结尾定格 2 s，显示最终结果
     for _ in range(60):
         enc.stdin.write(np.asarray(canvas).tobytes())
