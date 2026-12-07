@@ -42,6 +42,10 @@ ap.add_argument("--control-hz", type=float, default=30.0)
 ap.add_argument("--settle-s", type=float, default=0.5)
 ap.add_argument("--base-v", type=float, default=0.6, help="base speed limit m/s")
 ap.add_argument("--base-w", type=float, default=90.0, help="base turn rate limit deg/s")
+ap.add_argument("--base-a", type=float, default=0.6, help="base acceleration limit m/s^2 (0 = none)")
+ap.add_argument("--base-aw", type=float, default=180.0, help="base turn acceleration limit deg/s^2 (0 = none)")
+ap.add_argument("--no-interp", action="store_true", help="hold each control target for all physics substeps (old behaviour: "
+                "the 1e7 body drives jump to it in one substep -> 30 Hz jerk that shakes held objects loose)")
 ap.add_argument("--hand-cfg", default=str(ROOT / "configs/r1pro_hand.json"))
 ap.add_argument("--init-arms", default="tucked", choices=["tucked", "task"],
                 help="tucked (default): both arms at zero (OmniGibson r1pro 'tucked', links inside the base footprint) "
@@ -210,20 +214,48 @@ def world_to_joint(b):
     return c * dx + s * dy, -s * dx + c * dy, math.radians(b[2] - START[2])
 
 
+PREV_TGT = [None]                         # last control target (substep interpolation)
 BASE_CMD = [list(base_world())]          # rate-limited commanded world pose
 BASE_GOAL = [list(BASE_CMD[0])]
 
 
+BASE_VEL = [np.zeros(2), 0.0]            # commanded world velocity (m/s) and yaw rate (deg/s)
+
+
 def base_rate_step(dt_c):
+    """move the commanded base pose toward the goal: speed <= base_v, |accel| <= base_a, and slowing down in time to stop
+    at the goal (v <= sqrt(2 a d)); same for yaw with base_w / base_aw"""
     cur, goal = BASE_CMD[0], BASE_GOAL[0]
     d = np.array(goal[:2]) - np.array(cur[:2])
     n = float(np.linalg.norm(d))
-    vmax = args.base_v * dt_c
-    xy = (np.array(goal[:2]) if n <= vmax else np.array(cur[:2]) + d / n * vmax).tolist()
+    v_old = BASE_VEL[0]
+    if args.base_a > 0:
+        v_des = (d / n * min(args.base_v, math.sqrt(2 * args.base_a * n))) if n > 1e-6 else np.zeros(2)
+        dv = v_des - v_old; dvn = float(np.linalg.norm(dv)); amax = args.base_a * dt_c
+        v_new = v_old + (dv / dvn * amax if dvn > amax else dv)
+        step_xy = v_new * dt_c
+        if n <= 0.002 or float(np.linalg.norm(step_xy)) >= n:
+            xy, v_new = np.array(goal[:2]), np.zeros(2) if n <= 0.002 else v_new
+        else:
+            xy = np.array(cur[:2]) + step_xy
+        BASE_VEL[0] = v_new
+    else:
+        vmax = args.base_v * dt_c
+        xy = np.array(goal[:2]) if n <= vmax else np.array(cur[:2]) + d / n * vmax
     dyaw = (goal[2] - cur[2] + 180.0) % 360.0 - 180.0
-    wmax = args.base_w * dt_c
-    yaw = cur[2] + max(-wmax, min(wmax, dyaw))
-    BASE_CMD[0] = [xy[0], xy[1], yaw]
+    if args.base_aw > 0:
+        w_des = math.copysign(min(args.base_w, math.sqrt(2 * args.base_aw * abs(dyaw))), dyaw)
+        w_new = BASE_VEL[1] + max(-args.base_aw * dt_c, min(args.base_aw * dt_c, w_des - BASE_VEL[1]))
+        if abs(dyaw) <= 0.1 or abs(w_new * dt_c) >= abs(dyaw):
+            yaw = goal[2] if abs(dyaw) <= 0.1 or abs(w_new * dt_c) >= abs(dyaw) else cur[2] + w_new * dt_c
+            w_new = 0.0 if abs(dyaw) <= 0.1 else w_new
+        else:
+            yaw = cur[2] + w_new * dt_c
+        BASE_VEL[1] = w_new
+    else:
+        wmax = args.base_w * dt_c
+        yaw = cur[2] + max(-wmax, min(wmax, dyaw))
+    BASE_CMD[0] = [float(xy[0]), float(xy[1]), yaw]
     return BASE_CMD[0]
 
 
@@ -403,9 +435,17 @@ try:
             for jn_ in LOCKED_JOINTS:
                 if jn_ in idx:
                     target[idx[jn_]] = 0.0
-            robot.apply_action(ArticulationAction(joint_positions=target))
-            for _ in range(per_ctrl):
-                physics_step(api)
+            target = np.asarray(target, float)
+            if PREV_TGT[0] is None or args.no_interp:
+                robot.apply_action(ArticulationAction(joint_positions=target))
+                for _ in range(per_ctrl):
+                    physics_step(api)
+            else:                                   # ramp every joint target across the substeps (no 30 Hz jerk)
+                t0_ = PREV_TGT[0]
+                for k_ in range(per_ctrl):
+                    robot.apply_action(ArticulationAction(joint_positions=t0_ + (target - t0_) * ((k_ + 1) / per_ctrl)))
+                    physics_step(api)
+            PREV_TGT[0] = target.copy()
             hook.step_callback(env, None)
             env.current_step += 1
             step += 1
