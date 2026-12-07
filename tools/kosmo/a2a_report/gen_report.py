@@ -451,10 +451,10 @@ def frame(page):
 OUTF.parent.mkdir(parents=True, exist_ok=True)
 for page in PAGES:
     f = OUTF if page == "index" else OUTF.parent / page
-    # 子页面是独立的 HTML 文件（本地直接打开、或作为发布页面的附带文件单独打开），自带 doctype / 字符集 / 视口；
-    # 总览页保持原样（发布时外层会包一层页面骨架）
-    pre = "" if page == "index" else ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
-                                      "<style>body{margin:0}</style>")
+    # 每页都是独立的 HTML 文件（本地直接打开、经 http.server / 隧道看、或作为发布页面），都自带 doctype / 字符集 / 视口；
+    # 总览页以前不带，经不声明字符集的服务器打开时中文乱码（12-07）。发布时外层骨架里再出现的 doctype 会被浏览器忽略
+    pre = ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+           "<style>body{margin:0}</style>")
     f.write_text(pre + frame(page), encoding="utf-8")
 # 单文件版（standalone.py）按这个顺序把子页面合成一个文件
 (OUTF.parent / "pages.json").write_text(json.dumps([["index", OUTF.name, "总览"]] + [[sid, f, n] for sid, f, n, _ in NAV[1:]], ensure_ascii=False))
