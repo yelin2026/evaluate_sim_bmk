@@ -203,10 +203,11 @@ export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
 #   驱动着色器缓存（/isaac-sim/kit/cache/nv_shadercache，上限 4000 MB，三台机器的条目互相挤掉，日志“95 percent of the
 #   driver's shadercache size limit”，n27 那轮 mm-dev8 渲染初始化 + 首帧平均约 110 s，mm-dev4 低并发时约 6 s）；
 #   UJITSO 派生数据缓存（DerivedDataCache，含 PhysX 碰撞网格 cook 结果）。
-# BMK_LOCAL_KIT_CACHE=<本机目录> 把两者放到本机盘（宿主机模式缺省 /tmp/bmk_kitcache_<uid>；=0 恢复原来的 CPFS 共享缓存）。
-# 每台机器第一次起会冷编一遍，之后命中本机缓存
-LKC=${BMK_LOCAL_KIT_CACHE-}
-[ -z "$LKC" ] && [ -n "${RUNS_DIR:-}" ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
+# BMK_LOCAL_KIT_CACHE=<本机目录> 把两者放到本机盘（缺省不开 = 原来的 CPFS 共享缓存；=1 用 /tmp/bmk_kitcache_<uid>）。
+# 每台机器每个场景第一次起会冷编一遍（12-07 实测冷启动 228 s / 热 120 s）。mm-dev4b 单独起时 CPFS 缓存本来就热，本机缓存
+# 没有差别（120 s 对 119 s）；只对 mm-dev8 那种三台机器互相挤缓存的情况有用，还没在 mm-dev8 上验证，所以不缺省打开
+LKC=${BMK_LOCAL_KIT_CACHE:-}
+[ "$LKC" = 1 ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
 [ "$LKC" = 0 ] && LKC=
 if [ -n "$LKC" ]; then
   mkdir -p "$LKC/DerivedDataCache" "$LKC/nv_shadercache"
@@ -222,8 +223,6 @@ if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   export BMK_VIDEO_RENDER_EVERY=${BMK_VIDEO_RENDER_EVERY-3}
   # 不渲染的步 Isaac 只 simulate 不 fetch，PhysX 后台算时关节目标写入 / 状态读取被忽略；同步 fetch（geniesim_launch._sync_physics_step）
   export BMK_SYNC_PHYSICS_STEP=${BMK_SYNC_PHYSICS_STEP-1}
-  # 控制步之间用物理闸门代替暂停 / 恢复 timeline（12-07 测速，见 geniesim_launch._sim_paced）：省掉每步恢复物理时多渲染的一帧
-  export BMK_PACE_GATE=${BMK_PACE_GATE-1}
 fi
 # timeout 只发 SIGTERM：仿真卡在启动（如贴图加载无限重试）时不理 SIGTERM，回合永远不结束、一直占显存（12-02 两个回合挂了一天多）。
 # -k 60：SIGTERM 后 60 s 还没退就 SIGKILL（rc 137 = 没判定结果，批处理按基础设施失败重排）
