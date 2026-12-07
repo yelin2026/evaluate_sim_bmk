@@ -146,15 +146,41 @@ else
   [ -f "$Q/ready" ] || { echo "[batch] 等了 4 分钟队列还没就绪（$Q/ready），退出"; exit 3; }
 fi
 
+# 重任务占多个槽（12-07）：布料（FEM，GPU 动力学）回合对同卡并发极敏感 —— n27 同卡 0 个别的仿真时每控制步 0.33 s，
+# 2–3 个时 0.7–1.2 s，4–5 个时 2–4 s（最差 19.6 s）；改求解器参数（迭代 16→8、关自碰撞 / CCD）物理速率不变。
+# 任务名匹配 HEAVY_TASK_RE 的回合要在同一张卡上同时拿到 HEAVY_SLOTS 个槽锁才起（端口 / ROS 域号用第一个），
+# 同卡最多再放 SLOTS - HEAVY_SLOTS 个仿真。HEAVY_TASK_RE= 关掉
+HEAVY_TASK_RE=${HEAVY_TASK_RE-dfm|cloth}
+HEAVY_SLOTS=${HEAVY_SLOTS:-4}
+[ "$HEAVY_SLOTS" -gt "$SLOTS" ] && HEAVY_SLOTS=$SLOTS
+
 run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
   local task=$1 spec=$2 gf=$3 sc=$4 dl=$5 rs=${6:-}
+  local need=1
+  [ -n "$HEAVY_TASK_RE" ] && echo "$task" | grep -qE "$HEAVY_TASK_RE" && need=$HEAVY_SLOTS
   while true; do
     for g in $GPUS; do
       used=$(nvidia-smi -i "$g" --query-gpu=memory.used --format=csv,noheader,nounits | tr -d ' ')
       [ "${used:-99999}" -lt "$MAX_USED_MB" ] || continue
+      local extra=()      # 重任务多拿的槽锁（本回合结束才放）
       for k in $(seq 0 $((SLOTS - 1))); do
         exec {fd}>"$LOCKD/gpu${g}_slot${k}.lock"
         if flock -n $fd; then
+          if [ "$need" -gt 1 ]; then
+            local k2 fd2
+            for k2 in $(seq $((k + 1)) $((SLOTS - 1))); do
+              [ $(( ${#extra[@]} + 1 )) -ge "$need" ] && break
+              exec {fd2}>"$LOCKD/gpu${g}_slot${k2}.lock"
+              if flock -n $fd2; then extra+=($fd2); else exec {fd2}>&-; fi
+            done
+            if [ $(( ${#extra[@]} + 1 )) -lt "$need" ]; then      # 这张卡空槽不够：全放掉，换下一张卡
+              for fd2 in "${extra[@]}"; do exec {fd2}>&-; done
+              extra=()
+              exec {fd}>&-
+              break
+            fi
+            echo "[batch] $task 是重任务，占 GPU $g 的 $need 个槽"
+          fi
           local port=$((18700 + 10 * g + k))
           echo "[batch] $task → GPU $g 槽 $k 端口 $port $(date +%T)"
           if [ "$RUNNER" = host ]; then   # 宿主机模式：镜像环境由 HOSTENV 包一层，路径用真实路径
@@ -187,6 +213,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
           fi
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           exec {fd}>&-
+          for fd2 in "${extra[@]}"; do exec {fd2}>&-; done
           return
         fi
         exec {fd}>&-
