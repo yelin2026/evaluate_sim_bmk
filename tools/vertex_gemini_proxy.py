@@ -48,6 +48,9 @@ ap.add_argument("--hedge-after", type=float, default=120,
                 help="首发请求这么久还没回就补发一份同样的请求，谁先成功用谁（0 = 不补发）。11-26/27 的 1964 次成功调用"
                      "有 7.5%% 超过 120 s；130 次失败（Vertex 断开连接 / 读超时）都在等了 13–600 s 之后才报错")
 ap.add_argument("--max-attempts", type=int, default=3, help="一次请求最多发几路（首发 + 补发 + 出错重发）")
+ap.add_argument("--no-hedge-efforts", default="high",
+                help="这些推理档（逗号分隔，thinkingLevel 小写）不补发。12-07 n27：high 档 962 次请求补发了 524 次，"
+                     "补发那路先回只有 24 次（4.6%%），等于白白多一倍请求；low 档补发 20 次赢 10 次，照常补发。空串 = 都补发")
 a = ap.parse_args()
 if a.port in (8999, 18998, 18999):
     raise SystemExit(f"端口 {a.port} 不能用")
@@ -105,7 +108,10 @@ def _attempt(url, body, deadline):
     return 502, b'{"error": {"code": 502, "message": "unreachable"}}'
 
 
-def forward(url, body):
+NO_HEDGE = {e.strip().lower() for e in a.no_hedge_efforts.split(",") if e.strip()}
+
+
+def forward(url, body, hedge_after=None):
     """首发一路；--hedge-after 秒没回再补发一路同样的请求；某一路网络出错 / 5xx / 429 且离截止还早就再发一路。
     谁先成功用谁，剩下的在后台自己结束（截止时间相同，不会拖过 --timeout）。返回 (状态码, 响应体, 日志字段)。"""
     q = queue.Queue()
@@ -129,13 +135,14 @@ def forward(url, body):
         if now >= deadline:
             return last[0], last[1], meta()
         wait = deadline - now
-        can_hedge = a.hedge_after > 0 and not st["hedged"] and st["launched"] < a.max_attempts
+        ha = a.hedge_after if hedge_after is None else hedge_after
+        can_hedge = ha > 0 and not st["hedged"] and st["launched"] < a.max_attempts
         if can_hedge:
-            wait = min(wait, start + a.hedge_after - now)
+            wait = min(wait, start + ha - now)
         try:
             k, code, raw = q.get(timeout=max(0.05, wait))
         except queue.Empty:
-            if can_hedge and time.time() >= start + a.hedge_after:
+            if can_hedge and time.time() >= start + ha:
                 st["hedged"] = True
                 launch()
             continue
@@ -177,7 +184,7 @@ class H(BaseHTTPRequestHandler):
         effort = ((req.get("generationConfig") or {}).get("thinkingConfig") or {}).get("thinkingLevel")
         url = f"https://{HOST}/v1/projects/{PROJECT}/locations/{a.location}/publishers/google/models/{urllib.parse.quote(model)}:{op}"
         t = time.time()
-        code, raw, meta = forward(url, body)
+        code, raw, meta = forward(url, body, hedge_after=0 if (effort or "").lower() in NO_HEDGE else None)
         dt = round(time.time() - t, 1)
         usage = {}
         if code == 200:

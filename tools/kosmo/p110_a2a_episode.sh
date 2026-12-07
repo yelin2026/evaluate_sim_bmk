@@ -199,6 +199,21 @@ export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_
 export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
 # 宿主机模式：共享 CPFS 贴图转换缓存并发偶发卡死（见 bmk/adapters/geniesim_launch._kit_args），缺省绕开 OVTex；BMK_KIT_ARGS= 恢复原行为
 [ -n "${RUNS_DIR:-}" ] && export BMK_KIT_ARGS=${BMK_KIT_ARGS-"--/UJITSO/textures=false"}
+# 本机 Kit 缓存（12-07 测速）：宿主机模式下 Kit 的两份启动缓存都在 CPFS 上、三台开发机所有回合共用 ——
+#   驱动着色器缓存（/isaac-sim/kit/cache/nv_shadercache，上限 4000 MB，三台机器的条目互相挤掉，日志“95 percent of the
+#   driver's shadercache size limit”，n27 那轮 mm-dev8 渲染初始化 + 首帧平均约 110 s，mm-dev4 低并发时约 6 s）；
+#   UJITSO 派生数据缓存（DerivedDataCache，含 PhysX 碰撞网格 cook 结果）。
+# BMK_LOCAL_KIT_CACHE=<本机目录> 把两者放到本机盘（宿主机模式缺省 /tmp/bmk_kitcache_<uid>；=0 恢复原来的 CPFS 共享缓存）。
+# 每台机器第一次起会冷编一遍，之后命中本机缓存
+LKC=${BMK_LOCAL_KIT_CACHE-}
+[ -z "$LKC" ] && [ -n "${RUNS_DIR:-}" ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
+[ "$LKC" = 0 ] && LKC=
+if [ -n "$LKC" ]; then
+  mkdir -p "$LKC/DerivedDataCache" "$LKC/nv_shadercache"
+  # Kit 自己设驱动缓存路径（__GL_SHADER_DISK_CACHE_PATH 会被它覆盖），要用 /rtx/shaderDb/driverShaderCachePath 指过去
+  export BMK_KIT_ARGS="${BMK_KIT_ARGS:-} --/UJITSO/datastore/localCachePath=$LKC/DerivedDataCache --/rtx/shaderDb/driverShaderCachePath=$LKC/nv_shadercache --/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000} --/persistent/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000}"
+  echo "$LKC" > "$W/local_kit_cache"
+fi
 # 性能剖析：BMK_SAMPLE_PROFILE=1 时仿真主线程调用栈采样写到回合目录 sample_profile.json（bmk/adapters/sample_profiler.py）
 [ "${BMK_SAMPLE_PROFILE:-}" = 1 ] && export BMK_SAMPLE_PROFILE="$W/sample_profile.json"
 RENDER_ARGS=()
@@ -207,6 +222,8 @@ if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   export BMK_VIDEO_RENDER_EVERY=${BMK_VIDEO_RENDER_EVERY-3}
   # 不渲染的步 Isaac 只 simulate 不 fetch，PhysX 后台算时关节目标写入 / 状态读取被忽略；同步 fetch（geniesim_launch._sync_physics_step）
   export BMK_SYNC_PHYSICS_STEP=${BMK_SYNC_PHYSICS_STEP-1}
+  # 控制步之间用物理闸门代替暂停 / 恢复 timeline（12-07 测速，见 geniesim_launch._sim_paced）：省掉每步恢复物理时多渲染的一帧
+  export BMK_PACE_GATE=${BMK_PACE_GATE-1}
 fi
 # timeout 只发 SIGTERM：仿真卡在启动（如贴图加载无限重试）时不理 SIGTERM，回合永远不结束、一直占显存（12-02 两个回合挂了一天多）。
 # -k 60：SIGTERM 后 60 s 还没退就 SIGKILL（rc 137 = 没判定结果，批处理按基础设施失败重排）

@@ -25,6 +25,8 @@ import runpy
 import sys
 
 TARGET = "geniesim_benchmark.benchmark.task_benchmark"
+# 控制步之间的物理闸门（BMK_PACE_GATE=1，见 _sim_paced）：on 时主循环不推进物理（要渲染就只渲染）
+_PACE_GATE = {"on": False}
 BMK_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -180,8 +182,18 @@ def _sync_physics_step():
     orig_step = World.step
     warned = []
 
+    import time as _time
+
     def step(self, *a, **k):
         render = k.get("render", a[0] if a else True)
+        if _PACE_GATE["on"] and self.is_playing():
+            # 控制步之间（BMK_PACE_GATE）：物理停在上一步走到的时刻，等下一个控制步；有渲染请求（观测 / 录像）就只渲染
+            # （World.render 关着 playSimulations，不会推进物理），没有就让出 1 ms，主循环不空转
+            if render:
+                self.render()
+            else:
+                _time.sleep(0.001)
+            return None
         if render or warned:
             return orig_step(self, *a, **k)
         if not self.is_playing():
@@ -425,6 +437,14 @@ def _sim_paced(hz, wall_cap=5.0):
 
     dt = 1.0 / hz
     orig = pi_env.PiEnv.step
+    # BMK_PACE_GATE=1（12-07 测速）：控制步之间不再暂停 / 恢复 timeline，改成主循环里的物理闸门（_PACE_GATE）。
+    # 原做法每个控制步开头恢复物理都要“拿着渲染直到 timeline 在播放”（_resume），也就是每个控制步至少多渲染一帧三路相机；
+    # 剖析（n27 回放）里主线程 84% 时间在带渲染的 world.step。闸门不碰 timeline：步内物理照常走（含等落稳），
+    # 走到本步目标时刻后关上，物理停在那一刻，直到下一个控制步打开 —— 仿真时间和物理步数跟原来一样，
+    # 只是不再为恢复物理额外渲染。要配合 BMK_SYNC_PHYSICS_STEP（不渲染的步由我们的 World.step 包装执行）
+    gate_mode = os.environ.get("BMK_PACE_GATE") == "1" and os.environ.get("BMK_SYNC_PHYSICS_STEP") not in (None, "", "0")
+    if gate_mode:
+        print("[bmk] 控制步之间用物理闸门代替暂停 / 恢复 timeline（BMK_PACE_GATE=1）", flush=True)
     warned = []
     warned_play = []
     video_every = int(os.environ.get("BMK_VIDEO_RENDER_EVERY") or 0)
@@ -467,7 +487,9 @@ def _sim_paced(hz, wall_cap=5.0):
                 api.release_render()
 
     def _paced_step(self, api, world, action, _orig):
-        if getattr(self, "_bmk_pace_paused", False):
+        if gate_mode:
+            _PACE_GATE["on"] = False
+        elif getattr(self, "_bmk_pace_paused", False):
             self._bmk_pace_paused = False
             _resume(api, world)
         t0 = float(world.current_time)
@@ -488,7 +510,10 @@ def _sim_paced(hz, wall_cap=5.0):
                 break
             time.sleep(0.002)
         done = bool(out[1]) if isinstance(out, tuple) and len(out) > 1 else False
-        if not done and not api.physics_paused:
+        if gate_mode:
+            if not done:
+                _PACE_GATE["on"] = True
+        elif not done and not api.physics_paused:
             api.pause_physics()
             self._bmk_pace_paused = True
         return out
