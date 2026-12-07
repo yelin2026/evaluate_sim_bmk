@@ -66,6 +66,9 @@ def _patch(mod):
 
     mod.TaskBenchmark.evaluate_episode = evaluate_episode
     print(f"[bmk] 已挂载评测钩子到 {TARGET}", flush=True)
+    if os.environ.get("BMK_CLOTH"):         # 毛巾（FEM 布料）BMK：判定信号 + 夹布视图 / 设备补丁（bmk/adapters/bmkgen_cloth.py）
+        from bmk.adapters import bmkgen_cloth
+        bmkgen_cloth.install()
     _workaround_trash_pickup()
     if os.environ.get("BMK_STEPOUT_SCALE"):
         _scale_limits(float(os.environ["BMK_STEPOUT_SCALE"]))
@@ -557,6 +560,40 @@ def _pin_gpu(gpu: int):
     cls.__init__ = __init__
 
 
+def _cloth_world_device(gpu: int):
+    """布料任务（app.enable_deformable）里 genie app.py 写死 World(device="cuda:0")：Isaac 钉到 GPU k 时关节张量在 cuda:k，
+    第一次写关节就报 'Expected all tensors to be on the same device, cuda:k and cuda:0'（12-07 n27 DFM 15 个回合全挂）。
+    World 改成 cuda:k；cuda World 下 Isaac 关节接口返回 GPU 张量，genie 按 numpy 写的代码 np.asarray 它会报
+    "can't convert cuda tensor to numpy"，所以 torch.Tensor.__array__ 改成先拷到内存。和 create_bmk bmkgen/sim_launch.py 同一套修法。"""
+    import isaacsim
+    cls = isaacsim.SimulationApp
+    init0 = cls.__init__
+
+    def __init__(self, *a, **k):
+        init0(self, *a, **k)
+        from isaacsim.core.api import World
+        w0 = World.__init__
+
+        def w_init(wself, *wa, **wk):
+            if str(wk.get("device") or "").startswith("cuda"):
+                wk["device"] = f"cuda:{gpu}"
+                print(f"[bmk] 布料任务 World device -> cuda:{gpu}", flush=True)
+                import torch
+                T = torch.Tensor
+                if not getattr(T, "_bmk_cpu_array", False):
+                    arr0 = T.__array__
+
+                    def __array__(t, *aa, **kk):
+                        return arr0(t.detach().cpu() if t.device.type != "cpu" else t, *aa, **kk)
+                    T.__array__ = __array__
+                    T._bmk_cpu_array = True
+            w0(wself, *wa, **wk)
+
+        World.__init__ = w_init
+
+    cls.__init__ = __init__
+
+
 def _kit_args(extra):
     """BMK_KIT_ARGS：追加给 SimulationApp extra_args 的 Kit 设置（空格分隔）。12-03：宿主机模式下所有 Isaac 共用 CPFS 上的
     贴图转换缓存（/workspace/.kit/cache/DerivedDataCache），并发启动时偶发某张贴图 OVTex 永远加载失败、指数退避无限重试，
@@ -586,6 +623,8 @@ def main():
         sample_profiler.start(os.environ["BMK_SAMPLE_PROFILE"], float(os.environ.get("BMK_SAMPLE_INTERVAL_S") or 0.01))
     if os.environ.get("BMK_GPU"):
         _pin_gpu(int(os.environ["BMK_GPU"]))
+    if os.environ.get("BMK_CLOTH"):
+        _cloth_world_device(int(os.environ.get("BMK_GPU") or 0))
     if os.environ.get("BMK_KIT_ARGS", "").split():
         _kit_args(os.environ["BMK_KIT_ARGS"].split())
     runpy.run_path(args[0], run_name="__main__")

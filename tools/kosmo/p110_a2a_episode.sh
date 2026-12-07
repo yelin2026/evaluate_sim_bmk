@@ -186,6 +186,12 @@ LEFT=$(( DEADLINE - $(date +%s) ))
 cd "${WORKSPACE:-/workspace}"
 export GENIESIM_PY_CMD="$CODE/tools/bmk_python"
 if [ -n "$RESTORE" ]; then export BMK_RESTORE="$RESTORE"; fi
+# 清单条目的 hook_env（批脚本写成 <任务>.env.json，和绑定文件放一起）：如毛巾 BMK 的 BMK_CLOTH（布料判定信号 + 运行时补丁）
+ENV_FILE="${BIND_FILE%.bind.json}.env.json"
+if [ -f "$ENV_FILE" ]; then
+  while IFS= read -r -d "" kv; do export "$kv"; echo "[episode] hook_env ${kv%%=*}"; done < <(python3 -c \
+    'import json,sys;[sys.stdout.write(k+"="+(v if isinstance(v,str) else json.dumps(v))+"\0") for k,v in json.load(open(sys.argv[1])).items()]' "$ENV_FILE")
+fi
 [ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
 export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_FILE")" BMK_SOFT_IK="$W/ik_events.jsonl" BMK_CARD_END=1 \
   BMK_RENDER_PROFILE=${BMK_RENDER_PROFILE-rt2} BMK_SIM_PACED_HZ=${BMK_SIM_PACED_HZ-30} BMK_CONTROL_HZ=${BMK_CONTROL_HZ:-${BMK_SIM_PACED_HZ-30}} \
