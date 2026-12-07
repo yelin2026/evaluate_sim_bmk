@@ -365,7 +365,8 @@ if clips:
     for g in sorted({c.get("bmk", "") for c in clips}):
         w(f"<div class='cg'><h3>{E(g)}</h3><div class='clips'>")
         for c in [c for c in clips if c.get("bmk", "") == g]:
-            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='metadata'></video>"
+            # preload=none：页面经慢链路（隧道）打开时 46 段视频不抢带宽，点播放才下载（12-07）
+            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='none'></video>"
               f"<figcaption>{E(c['caption'])}</figcaption><button type='button' class='zoom'>放大查看</button></figure>")
         w("</div></div>")
     w("</div>")
