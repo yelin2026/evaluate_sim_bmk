@@ -357,6 +357,18 @@ if FLOATING:                 # spawn at rest: residual velocities (seen 19.7 rad
     robot.set_linear_velocity(np.zeros(3))
     robot.set_angular_velocity(np.zeros(3))
 
+# REACH_POLICY=1 (bundled unitree_g1_loco tools/g1/policies/reach_v2.onnx) or =<onnx>: SONIC walks a base_goal until
+# REACH_NEAR m / REACH_YAW_NEAR_DEG from it, then the legs switch to the trained point-reaching policy
+# (tools/g1/reach_policy.py; Isaac Lab task G1-Reach-Point, unitree_g1_loco rl/g1_reach) that closes the rest; done
+# within REACH_TOL / REACH_YAW_DEG for REACH_HOLD_S (or after REACH_MAX_S), then SONIC restarts from the measured pose
+# (loco.started = False -> a fresh idle plan). Off by default.
+REACH_POLICY = os.environ.get("REACH_POLICY", "")
+REACH_NEAR = float(os.environ.get("REACH_NEAR", 0.35))
+REACH_YAW_NEAR = math.radians(float(os.environ.get("REACH_YAW_NEAR_DEG", 30.0)))
+REACH_TOL, REACH_YAW = float(os.environ.get("REACH_TOL", 0.02)), math.radians(float(os.environ.get("REACH_YAW_DEG", 2.0)))
+REACH_HOLD_S, REACH_MAX_S = 0.5, float(os.environ.get("REACH_MAX_S", 8.0))
+REACH = {"on": False, "pol": None, "rel": (0.0, 0.0, 0.0), "ok_t": 0.0, "t": 0.0, "goal": None}
+
 sim_time = 0.0
 n_physics = 0
 
@@ -369,6 +381,13 @@ def loco_tick():
     if SONIC:
         if LOCO_OFF or n_physics < LOCO_WARMUP_S * args.physics_hz:
             robot.apply_action(ArticulationAction(joint_positions=loco.hold(target)))
+            return
+        if REACH["on"]:          # REACH_POLICY: legs from the point-reaching policy, upper body at the client target
+            out = np.array(target, dtype=float).copy()
+            leg, i_leg = REACH["pol"].step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
+                                           robot.get_joint_positions(), robot.get_joint_velocities(), REACH["rel"])
+            out[i_leg] = leg
+            robot.apply_action(ArticulationAction(joint_positions=out))
             return
         out = loco.tick(quat, robot.get_angular_velocity(), robot.get_joint_positions(), robot.get_joint_velocities(),
                         ctrl["base_vel"], target)
@@ -644,6 +663,50 @@ def target_goal_step(dt):
         log(f"base_goal: target mode done in {TGT['t']:.1f} s, err ({ex:+.3f}, {ey:+.3f}, {math.degrees(eyaw):+.1f} deg)"
             + ("" if TGT["ok_t"] >= TARGET_HOLD_S else " (time limit)"))
     return True
+
+
+def reach_goal_step(dt):
+    """REACH_POLICY: hand the last part of a base_goal to the point-reaching policy. Returns True when it handled this
+    control step (base_vel 0 for SONIC), False to let GOAL.step run."""
+    from tools.g1.base_goal import rel
+    if GOAL is None or GOAL is not BGOAL or GOAL.goal is None or not GOAL.active:
+        if REACH["on"]:
+            reach_off("goal gone")
+        return False
+    if REACH["goal"] is not GOAL.goal:
+        if REACH["on"]:
+            reach_off("new goal")
+        REACH.update(ok_t=0.0, t=0.0, goal=GOAL.goal)
+    ex, ey, eyaw = rel(base_pose2d(), GOAL.goal)
+    d = math.hypot(ex, ey)
+    if not REACH["on"]:
+        if GOAL.done or d > REACH_NEAR or abs(eyaw) > REACH_YAW_NEAR:
+            return False
+        if REACH["pol"] is None:
+            from tools.g1.reach_policy import ReachPolicy
+            REACH["pol"] = ReachPolicy(None if REACH_POLICY == "1" else REACH_POLICY, names)
+        REACH["pol"].reset()
+        REACH.update(on=True, ok_t=0.0, t=0.0)
+        log(f"base_goal: reach policy at {d:.3f} m / {math.degrees(eyaw):.1f} deg from the goal")
+    REACH["t"] += dt
+    REACH["rel"] = (ex, ey, eyaw)
+    GOAL.err, GOAL.cmd[:] = [ex, ey, eyaw], 0.0
+    REACH["ok_t"] = REACH["ok_t"] + dt if d <= REACH_TOL and abs(eyaw) <= REACH_YAW else 0.0
+    if REACH["ok_t"] >= REACH_HOLD_S or REACH["t"] >= REACH_MAX_S:
+        GOAL.done, GOAL.mode = True, "hold"
+        log(f"base_goal: reach policy done in {REACH['t']:.1f} s, err ({ex:+.3f}, {ey:+.3f}, {math.degrees(eyaw):+.1f} deg)"
+            + ("" if REACH["ok_t"] >= REACH_HOLD_S else " (time limit)"))
+        reach_off(None)
+    return True
+
+
+def reach_off(why):
+    if why:
+        log(f"base_goal: reach policy off ({why})")
+    REACH["on"] = False
+    loco.started = False     # SONIC replans from the measured pose
+
+
 # Comparison config C (fixed base + whole-body IK, README_sonic.md "三种运控对比"): EE_WHOLE=1 solves the "ee" palm
 # targets with the waist in the IK (tools/g1/arm_ik.py ik_whole); KIN_BASE=1 on the fixed base moves the robot by
 # base_vel kinematically (teleport each control row, not physical walking).
@@ -1248,7 +1311,11 @@ try:
                 nav_mod.grid_png(gd, str(d / f"map_{td:g}.png"), marks)
             if SONIC and SONIC_TARGET and explicit_bv:
                 loco.wbc.target_rel = None          # an explicit base_vel overrides the goal (and its target)
-            if SONIC and SONIC_TARGET and not explicit_bv and target_goal_step(1.0 / args.control_hz):
+            if SONIC and REACH_POLICY and explicit_bv and REACH["on"]:
+                reach_off("explicit base_vel")
+            if SONIC and REACH_POLICY and not explicit_bv and reach_goal_step(1.0 / args.control_hz):
+                bvel = np.zeros(3)
+            elif SONIC and SONIC_TARGET and not explicit_bv and target_goal_step(1.0 / args.control_hz):
                 bvel = np.zeros(3)
             elif FLOATING and GOAL is not None and GOAL.active and not explicit_bv:
                 bvel = GOAL.step(base_pose2d(), 1.0 / args.control_hz)
