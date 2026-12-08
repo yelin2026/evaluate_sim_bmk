@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
+import compare_page  # noqa: E402  组内对比子页面
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
@@ -145,6 +146,7 @@ def pill(e):
 def head(sid):
     """章节标题统一来自 report_spec.SECTIONS（模版只在那里定义）。"""
     _, num, lv, lvname, title, _need = SECTION[sid]
+    CUR[0] = PAGE_OF.get(sid, "index")      # 每层、出错视频、逐回合记录各自一个子页面，其余章节在总览页
     tag = f"<span class='lv' style='--l:var(--l-{lv})'>{lvname}</span>" if lv else ""
     return f"<section id='{sid}'><h2><span class='sec-n'>{num}</span>{tag}{title}</h2>"
 
@@ -153,15 +155,26 @@ _cerr = check_conclusions(META.get("conclusions", []))
 if _cerr:
     sys.exit("conclusions.json 不符合 report_spec 的写法：\n  " + "\n  ".join(_cerr))
 
-o = []
-w = o.append
+# 页面：总览（index.html：封面、总览、时间、安全与版本）+ 子页面（一页太长，12-07 拆开）
+SUBPAGES = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
+            ("capability", "capability.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
+            ("appendix", "episodes.html")]
+if (D / "peers.json").exists():
+    SUBPAGES.insert(0, ("compare", "compare.html"))
+PAGE_OF = dict(SUBPAGES)
+PAGE_OF.update({k: "index" for k in ("cover", "overview", "time", "safety")})
+PAGES = {"index": []}
+PAGES.update({f: [] for _, f in SUBPAGES})
+CUR = ["index"]
+
+
+def w(x):
+    PAGES[CUR[0]].append(x)
+
+
 DUT = META.get("dut_short", "被测方")
 from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
-w(f'<title>{E(DUT)} 五层测评</title><meta name="claude:viewport-fit-sides" content="cover">')
-w('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">')
-w(f"<style>{CSS}{diag_report.EXTRA_CSS}</style><div class='wrap'>")
-w(f"<div class='eyebrow'>{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告</div>")
 w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
 w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
@@ -182,15 +195,100 @@ if _lt:
     w(f"<div><span class='k'>官方总分 · 长程任务</span><div class='big'>{pct(official_long)}</div><span class='note'>{E(_grp(_lt))}；95% 区间 {pct(lo3)}–{pct(hi3)}</span></div>")
 else:
     w("<div><span class='k'>官方总分 · 长程任务</span><div class='big' style='font-size:20px'>本轮未测</div><span class='note'>本轮没有长程任务回合</span></div>")
-w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>本轮只测了这一个被测方，没有排名</span></div>")
-w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p></section>")
+# 组内排名：数据目录里有 peers.json 时，和同组其他评测（各自数据目录的 headline.json）按官方总分 · 基础任务排
+PEERS = json.load(open(D / "peers.json")) if (D / "peers.json").exists() else None
+HEADLINE = {"label": (PEERS or {}).get("self") or DUT, "dut": DUT, "official_basic": official_basic,
+            "basic_ci": list(official_basic_ci), "official_long": official_long,
+            "n_valid": len(VALID), "n_success": sum(1 for e in VALID if e["success"]),
+            "progress": (sum(e["progress"] or 0 for e in VALID) / len(VALID)) if VALID else None,
+            "tasks": {k: [task_rows[k]["k"], task_rows[k]["n"]] for k in TESTED}}
+# 五层各项指标（组内对比报告逐项排名用；口径与本报告各节相同）
+_failed = [e for e in VALID if not e["success"]]
+_cp_n = sum(c["n"] for v in sub.values() for c in v); _cp_k = sum(c["achieved"] for v in sub.values() for c in v)
+_in_n = sum(r[1] for r in inst_rows); _in_k = sum(r[2] * r[1] for r in inst_rows if r[2] is not None)
+_dec = sum(e["agent2act"].get("inference_ok") or 0 for e in VALID)
+HEADLINE["layers"] = {
+    "task": {"official_basic": official_basic, "basic_ci": list(official_basic_ci), "official_long": official_long,
+             "strict_sr": HEADLINE["n_success"] / len(VALID) if VALID else None,
+             "strict_ci": list(wilson(HEADLINE["n_success"], len(VALID))),
+             "sr_judged": ALL_D / (ALL_D + ALL_F) if ALL_D + ALL_F else None, "sr_judged_ci": list(wilson(ALL_D, ALL_D + ALL_F)),
+             "done": ALL_D, "failed": ALL_F, "unfinished": ALL_U,
+             "safe_score": (sum(task_rows[k]["safe"] * task_rows[k]["n"] for k in TESTED) / len(VALID)) if VALID else None,
+             "per_task": {k: {"k": task_rows[k]["k"], "n": task_rows[k]["n"], "progress": task_rows[k]["progress"],
+                              "name": TASK_ZH.get(k, k)} for k in TESTED}},
+    "subtask": {"progress": HEADLINE["progress"], "checkpoint_rate": _cp_k / _cp_n if _cp_n else None, "checkpoint_ci": list(wilson(_cp_k, _cp_n)), "checkpoints": _cp_n},
+    "instruction": {"rate": _in_k / _in_n if _in_n else None, "rate_ci": list(wilson(round(_in_k), _in_n)), "n": _in_n,
+                    "by_cat": {r[0]: {"n": r[1], "rate": r[2]} for r in inst_rows}},
+    "capability": {k: {"name": v.get("name_zh", k), "score": v.get("score"), "ci": v.get("ci95"), "episodes": v.get("episodes"),
+                       "grade": v.get("grade")} for k, v in (cap.get("capabilities") or {}).items()},
+    "diagnosis": {"n_failed": len(_failed),
+                  # 责任模块（有判定的回合才计；generative-sim-bmk 的卡多数没有模块判定，对比页就退回首个失败环节）
+                  "module": dict(Counter(diag_report.MOD_ZH.get(m, m) for m in ((e.get("diag") or {}).get("module") for e in _failed) if m).most_common()),
+                  # 首个失败环节：按 STAGE 现象名，没有的按单步动作大类（与 Instruction 层同一套），都没有记“其他”
+                  "first_stage": dict(Counter(STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他"
+                                              for ff in (first_failed(e) for e in _failed)).most_common()),
+                  "false_claim": sum(1 for e in VALID if e.get("end_reason") == "false_claim")},
+    "time": {"wall_s_per_ep": wall_total / len(VALID) if VALID else None, "sim_s_per_ep": (sum(e["sim_s"] for e in VALID) / len(VALID)) if VALID else None,
+             "inference_share": inf_total / wall_total if wall_total else None,
+             "decisions_per_ep": _dec / len(VALID) if VALID else None, "s_per_decision": inf_total / _dec if _dec else None,
+             "efforts": bridge.get("efforts")},
+    "safety": {"events": sum(1 for e in VALID if e.get("safety_event")),
+               "violations": sum(len(e.get("violations") or []) for e in VALID)},
+}
+(D / "headline.json").write_text(json.dumps(HEADLINE, ensure_ascii=False))
+RANK = None
+if PEERS:
+    rows, missing = [], []
+    for m in PEERS.get("members", []):
+        md = Path(m["dir"])
+        if md.resolve() == D.resolve():
+            rows.append(dict(HEADLINE, label=m.get("label") or HEADLINE["label"], me=True)); continue
+        hf = md / "headline.json"
+        if hf.exists():
+            rows.append(dict(json.load(open(hf)), label=m.get("label") or md.name, me=False))
+        else:
+            missing.append(m.get("label") or md.name)
+    rows = [r for r in rows if r.get("official_basic") is not None]
+    rows.sort(key=lambda r: (-r["official_basic"], -(r.get("progress") or 0)))
+    if len(rows) > 1:
+        me_i = next(i for i, r in enumerate(rows) if r["me"])
+        same_tasks = len({json.dumps(sorted(r["tasks"]), ensure_ascii=False) for r in rows}) == 1
+        RANK = {"rows": rows, "me": me_i, "missing": missing, "same_tasks": same_tasks, "group": PEERS.get("group", "同组")}
+if RANK:
+    _me = RANK["rows"][RANK["me"]]
+    _others = [r for r in RANK["rows"] if not r["me"]]
+    # 区间不重叠才算分出高下；重叠就写“差异在误差内”
+    _sep = all(r["basic_ci"][1] < _me["basic_ci"][0] or r["basic_ci"][0] > _me["basic_ci"][1] for r in _others)
+    _list = "；".join(f"{i + 1}. {E(r['label'])} {pct(r['official_basic'])}" + ("（本报告）" if r["me"] else "")
+                      for i, r in enumerate(RANK["rows"]))
+    w(f"<div><span class='k'>组内排名 · {E(RANK['group'])}</span><div class='big'>{RANK['me'] + 1} / {len(RANK['rows'])}</div>"
+      f"<span class='note'>按官方总分 · 基础任务：{_list}。"
+      + ("95% 区间不重叠，排名可信。" if _sep else "95% 区间重叠，差异在误差内，排名只作参考。")
+      + ("" if RANK["same_tasks"] else "各方测的任务集不同，只能粗比。")
+      + (f"缺 {E('、'.join(RANK['missing']))} 的结果（还没生成）。" if RANK["missing"] else "")
+      + "<br><a href='compare.html'>组内对比：五层各项指标逐项排名 →</a>"
+      + "</span></div>")
+else:
+    w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>"
+      + ("同组其他评测的结果还没生成，没有排名" if PEERS else "本轮只测了这一个被测方，没有排名（同组对比：数据目录放 peers.json）")
+      + "</span></div>")
+w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p>")
+
+w("</section>")
+if PEERS:
+    w(head("compare"))
+    if RANK:
+        w(compare_page.render(RANK["rows"], RANK["missing"], RANK["same_tasks"], RANK["group"]))
+    else:
+        w("<p class='note'>同组其他评测的结果还没生成（它们的数据目录里还没有 headline.json）；那几份报告生成后，再生成一次本报告。</p>")
+    w("</section>")
 
 # 02 总览
 sub_mean = [e["progress"] or 0 for e in VALID]
 inst_any = [r for r in inst_rows if r[2] is not None]
 w(head("overview") + "<div class='five'>")
 for lvl, color, name, val, metric, concl in META.get("five", []):
-    w(f"<a href='#{lvl}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
+    w(f"<a href='{PAGE_OF.get(lvl, '#' + lvl)}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
 w("</div></section>")
 
 # 03 Task
@@ -355,7 +453,8 @@ if clips:
     for g in sorted({c.get("bmk", "") for c in clips}):
         w(f"<div class='cg'><h3>{E(g)}</h3><div class='clips'>")
         for c in [c for c in clips if c.get("bmk", "") == g]:
-            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='metadata'></video>"
+            # preload=none：页面经慢链路（隧道）打开时 46 段视频不抢带宽，点播放才下载（12-07）
+            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='none'></video>"
               f"<figcaption>{E(c['caption'])}</figcaption><button type='button' class='zoom'>放大查看</button></figure>")
         w("</div></div>")
     w("</div>")
@@ -401,8 +500,51 @@ for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
       f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(CP_ZH.get(e.get('first_failed_step') or '', e.get('first_failed_step') or '—'))}</td>"
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")
-w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section></div>")
-w(generator_note("gen_report.py"))
+w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
+
+NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;border-bottom:1px solid var(--line)}
+.pnav a{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}
+.pnav a::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--l,var(--muted))}
+.pnav a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}.pnav a[aria-current]::before{background:#fff}
+.pnav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:28px;font-size:14px}.pager a{color:var(--accent)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}"""
+NAV = [("index", "index.html", "总览", None)] + [
+    (sid, f, (SECTION[sid][3] or SECTION[sid][4]) if sid not in ("videos", "appendix") else SECTION[sid][4], SECTION[sid][2])
+    for sid, f in SUBPAGES]
+EYEBROW = f"{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告"
+
+
+def frame(page):
+    i = [n[1] for n in NAV].index("index.html" if page == "index" else page)
+    sid, f, name, lv = NAV[i]
+    nav = "<nav class='pnav' aria-label='报告页面'>" + "".join(
+        f"<a href='{f2}'" + (f" style='--l:var(--l-{lv2})'" if lv2 else "") + (" aria-current='page'" if f2 == f else "") + f">{E(n2)}</a>"
+        for _, f2, n2, lv2 in NAV) + "</nav>"
+    title = f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}")
+    top = [f'<title>{title}</title><meta name="claude:viewport-fit-sides" content="cover">',
+           '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">',
+           f"<style>{CSS}{diag_report.EXTRA_CSS}{NAV_CSS}</style><div class='wrap'>",
+           f"<div class='eyebrow'>{EYEBROW}</div>"]
+    if page == "index":
+        body = PAGES["index"][:3] + [nav] + PAGES["index"][3:]     # 大标题、副标题、链路报告链接之后放导航
+    else:
+        top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / {E(name)}</p>")
+        body = [nav] + PAGES[page]
+    prev_, next_ = NAV[i - 1] if i > 0 else None, NAV[i + 1] if i + 1 < len(NAV) else None
+    pager = ("<div class='pager'>" + (f"<a href='{prev_[1]}'>← {E(prev_[2])}</a>" if prev_ else "<span></span>")
+             + (f"<a href='{next_[1]}'>{E(next_[2])} →</a>" if next_ else "<span></span>") + "</div>")
+    return "\n".join(top + body + [pager, "</div>", generator_note("gen_report.py")])
+
+
 OUTF.parent.mkdir(parents=True, exist_ok=True)
-OUTF.write_text("\n".join(o), encoding="utf-8")
-print("wrote", OUTF)
+for page in PAGES:
+    f = OUTF if page == "index" else OUTF.parent / page
+    # 每页都是独立的 HTML 文件（本地直接打开、经 http.server / 隧道看、或作为发布页面），都自带 doctype / 字符集 / 视口；
+    # 总览页以前不带，经不声明字符集的服务器打开时中文乱码（12-07）。发布时外层骨架里再出现的 doctype 会被浏览器忽略
+    pre = ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+           "<style>body{margin:0}</style>")
+    f.write_text(pre + frame(page), encoding="utf-8")
+# 单文件版（standalone.py）按这个顺序把子页面合成一个文件
+(OUTF.parent / "pages.json").write_text(json.dumps([["index", OUTF.name, "总览"]] + [[sid, f, n] for sid, f, n, _ in NAV[1:]], ensure_ascii=False))
+print("wrote", OUTF, "+", len(SUBPAGES), "个子页面")

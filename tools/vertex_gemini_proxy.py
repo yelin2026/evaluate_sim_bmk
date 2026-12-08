@@ -40,6 +40,7 @@ ap.add_argument("--adc", default="~/.config/gcloud/application_default_credentia
 ap.add_argument("--token-file", default="", help="短期 access_token 文件（每次请求重读）；给了就不用 ADC")
 ap.add_argument("--project", default="", help="配 --token-file 用：Vertex 项目（ADC 里的 quota_project_id）")
 ap.add_argument("--location", default="global")
+ap.add_argument("--api-key-file", default="", help="API 密钥文件（绑定服务账号的授权密钥，每次请求重读）；默认 <令牌文件所在目录>/api_key，存在就优先用")
 ap.add_argument("--log", default="")
 ap.add_argument("--timeout", type=float, default=280,
                 help="整个请求的截止（秒，含补发）。要短于 Agent2Act planner.timeout_s（300）：原来 600 s 时 Agent2Act "
@@ -70,7 +71,16 @@ def log(**kw):
             f.write(json.dumps({**kw, "wall": round(time.time(), 2)}, ensure_ascii=False) + "\n")
 
 
+API_KEY_FILE = Path(a.api_key_file).expanduser() if a.api_key_file else (TOKEN_FILE.parent / "api_key" if TOKEN_FILE else None)
+
+
 def access_token():
+    # 有 API 密钥文件（绑定服务账号的授权密钥）就优先用它：不过期，不受账号“定期重新登录”策略影响（12-07）。
+    # 令牌文件照旧留给还在用老代码的代理，两种并存。
+    if API_KEY_FILE and API_KEY_FILE.exists():
+        k = API_KEY_FILE.read_text().strip()
+        if k:
+            return "key:" + k
     if TOKEN_FILE:
         return TOKEN_FILE.read_text().strip()
     with LOCK:
@@ -90,9 +100,10 @@ def _attempt(url, body, deadline):
     """发一路请求，返回 (状态码, 响应体)。网络错误包成 502。"""
     for auth_try in range(2):
         try:
-            rq = urllib.request.Request(url, data=body, method="POST", headers={
-                "content-type": "application/json", "authorization": f"Bearer {access_token()}",
-                "x-goog-user-project": PROJECT})
+            tok = access_token()
+            # API 密钥（绑定服务账号的授权密钥，AQ.… / AIza…，12-07）走 x-goog-api-key；否则是 OAuth 访问令牌
+            hdr = {"x-goog-api-key": tok[4:]} if tok.startswith("key:") else {"authorization": f"Bearer {tok}", "x-goog-user-project": PROJECT}
+            rq = urllib.request.Request(url, data=body, method="POST", headers={"content-type": "application/json", **hdr})
             return 200, urllib.request.urlopen(rq, timeout=max(5.0, deadline - time.time())).read()
         except urllib.error.HTTPError as e:
             if e.code == 401 and auth_try == 0:

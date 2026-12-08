@@ -102,6 +102,8 @@ for m in man:
         print(f"[batch] 跳过 {m['task']}：{gcfg} 不存在，先 bash tools/bmk.sh install-bmk <评测包>", file=sys.stderr)
         continue
     json.dump(m["bindings"], open(f"{outb}/{m['task']}.bind.json", "w"), ensure_ascii=False)
+    if m.get("hook_env"):     # 生成器给判定钩子的额外环境变量（毛巾 BMK_CLOTH 等），回合脚本照着 export（12-07）
+        json.dump(m["hook_env"], open(f"{outb}/{m['task']}.env.json", "w"), ensure_ascii=False)
     kt = m.get("kosmo_task")      # 只有 kosmo 任务有；生成的 BMK 在条目里直接给 gripper_force / stepout_scale
     gf = m.get("gripper_force") or (15 if kt == "move_thermos_to_table" else 4)    # 保温壶：28 N 时捏把手会转动掉落（见 kosmo 报告）
     # genie_sim 每段检查器的 StepOut 加起来（保温壶 100 s、装饮料 210 s）短于 K02 / K03 的 t_max（180 / 300 s），

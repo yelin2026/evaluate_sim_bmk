@@ -362,7 +362,7 @@ if FLOATING:                 # spawn at rest: residual velocities (seen 19.7 rad
     robot.set_linear_velocity(np.zeros(3))
     robot.set_angular_velocity(np.zeros(3))
 
-# REACH_POLICY=1 (bundled unitree_g1_loco tools/g1/policies/reach_v2.onnx) or =<onnx>: SONIC walks a base_goal until
+# REACH_POLICY=1 (bundled unitree_g1_loco tools/g1/policies/reach_v3.onnx) or =<onnx>: SONIC walks a base_goal until
 # REACH_NEAR m / REACH_YAW_NEAR_DEG from it, then the legs switch to the trained point-reaching policy
 # (tools/g1/reach_policy.py; Isaac Lab task G1-Reach-Point, unitree_g1_loco rl/g1_reach) that closes the rest; done
 # within REACH_TOL / REACH_YAW_DEG for REACH_HOLD_S (or after REACH_MAX_S) the goal is done. The policy then keeps
@@ -371,11 +371,23 @@ if FLOATING:                 # spawn at rest: residual velocities (seen 19.7 rad
 # (loco.started = False -> a fresh idle plan). The waist keeps SONIC's last waist output while the policy has the legs
 # (a client that holds the measured pose otherwise ratchets the waist: 0.5 rad -> base_goal blocked). Off by default.
 REACH_POLICY = os.environ.get("REACH_POLICY", "")
-REACH_NEAR = float(os.environ.get("REACH_NEAR", 0.35))
-REACH_YAW_NEAR = math.radians(float(os.environ.get("REACH_YAW_NEAR_DEG", 30.0)))
+REACH_NEAR = float(os.environ.get("REACH_NEAR", 0.15))
+REACH_YAW_NEAR = math.radians(float(os.environ.get("REACH_YAW_NEAR_DEG", 20.0)))
 REACH_TOL, REACH_YAW = float(os.environ.get("REACH_TOL", 0.02)), math.radians(float(os.environ.get("REACH_YAW_DEG", 2.0)))
 REACH_HOLD_S, REACH_MAX_S = 0.5, float(os.environ.get("REACH_MAX_S", 8.0))
 REACH_KEEP = os.environ.get("REACH_KEEP", "1") == "1"
+# DWBC=1 (SONIC mode): legs + waist from NVIDIA GR00T Decoupled WBC (tools/g1/dwbc.py; velocity command = base_vel,
+# torso rpy command = the client's waist roll / pitch / yaw targets), arms from the client target as with SONIC's
+# direct arms. DWBC_ARM_GAINS=dwbc also sets the arms to DWBC's simulation gains (default: keep SONIC's arm gains).
+DW = None
+DW_ARM = {"prev": None}
+if SONIC and os.environ.get("DWBC", "0") == "1":
+    from tools.g1.dwbc import DecoupledWBC
+    DW = DecoupledWBC(names)
+    DW.configure_gains(robot, arms=os.environ.get("DWBC_ARM_GAINS", "sonic") == "dwbc")
+    log(f"DWBC: legs + waist from GR00T Decoupled WBC ({os.environ.get('DWBC_DIR', 'default dir')}), "
+        f"arm gains {os.environ.get('DWBC_ARM_GAINS', 'sonic')}")
+REACH_WAIST = os.environ.get("REACH_WAIST", "client")   # client: waist follows the (guarded) client target; sonic: SONIC's last output
 REACH = {"on": False, "pol": None, "rel": (0.0, 0.0, 0.0), "ok_t": 0.0, "t": 0.0, "goal": None, "done": False,
          "waist": None, "sonic_out": None}
 
@@ -392,12 +404,31 @@ def loco_tick():
         if LOCO_OFF or n_physics < LOCO_WARMUP_S * args.physics_hz:
             robot.apply_action(ArticulationAction(joint_positions=loco.hold(target)))
             return
+        if DW is not None:       # DWBC=1: legs + waist from Decoupled WBC, arms at the client target
+            out = np.array(target, dtype=float).copy()
+            # arm slew limit as in SonicLoco.tick (a one-row arm jump threw the robot; K03 'tuck' fell without it)
+            ia = loco.arm_full
+            q_now = robot.get_joint_positions()
+            if DW_ARM["prev"] is None:
+                DW_ARM["prev"] = np.asarray(q_now, dtype=float)[ia].copy()
+            stp = sonic_mod.ARM_SLEW * sonic_mod.CONTROL_DT
+            DW_ARM["prev"] = DW_ARM["prev"] + np.clip(out[ia] - DW_ARM["prev"], -stp, stp)
+            out[ia] = DW_ARM["prev"]
+            iw = [idx[n] for n in ("waist_roll_joint", "waist_pitch_joint", "waist_yaw_joint")]
+            lw, i_lw = DW.step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
+                               robot.get_joint_positions(), robot.get_joint_velocities(), ctrl["base_vel"],
+                               rpy_cmd=[float(target[i]) for i in iw])
+            out[i_lw] = lw
+            robot.apply_action(ArticulationAction(joint_positions=out))
+            return
         if REACH["on"]:          # REACH_POLICY: legs from the point-reaching policy, arms at the client target
             out = np.array(target, dtype=float).copy()
-            if REACH["waist"] is not None:
+            if REACH_WAIST == "sonic" and REACH["waist"] is not None:
                 out[REACH["waist"][0]] = REACH["waist"][1]
+            wc = [float(target[idx[n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
             leg, i_leg = REACH["pol"].step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
-                                           robot.get_joint_positions(), robot.get_joint_velocities(), REACH["rel"])
+                                           robot.get_joint_positions(), robot.get_joint_velocities(), REACH["rel"],
+                                           waist_cmd=wc)
             out[i_leg] = leg
             robot.apply_action(ArticulationAction(joint_positions=out))
             return
@@ -720,6 +751,58 @@ def reach_goal_step(dt):
         if not REACH_KEEP:
             reach_off(None)
     return True
+
+
+REACH_DEBUG = os.environ.get("REACH_DEBUG", "0") == "1"
+RDBG = {"t": 0.0, "off_t": None, "next": 0.0, "feet": None, "goal": None}
+
+
+def reach_debug(dt):
+    """REACH_DEBUG=1: every 0.25 s while the reach policy has the legs and for 3 s after it hands back, log pelvis and
+    feet midpoint (ankle roll links) in the goal frame and the tilt: does the policy reach the goal by stepping or by
+    leaning the pelvis over planted feet?"""
+    from tools.g1.base_goal import rel
+    RDBG["t"] += dt
+    if REACH["on"]:
+        RDBG["off_t"], RDBG["goal"] = None, GOAL.goal
+    elif RDBG["goal"] is not None and RDBG["off_t"] is None:
+        RDBG["off_t"] = RDBG["t"]
+    if RDBG["goal"] is None or RDBG["t"] < RDBG["next"]:
+        return
+    if RDBG["off_t"] is not None and RDBG["t"] - RDBG["off_t"] > 3.0:
+        RDBG["goal"] = None
+        return
+    RDBG["next"] = RDBG["t"] + 0.25
+    av = robot._articulation_view
+    try:
+        if RDBG["feet"] is None:
+            bn = list(av.body_names)
+            RDBG["feet"] = [bn.index("left_ankle_roll_link"), bn.index("right_ankle_roll_link")]
+        tf = av._physics_view.get_link_transforms()
+        tf = tf.numpy() if hasattr(tf, "numpy") else np.asarray(tf)
+        tf = np.asarray(tf).reshape(-1, len(av.body_names), 7)[0]
+        fm = 0.5 * (tf[RDBG["feet"][0], :2] + tf[RDBG["feet"][1], :2])
+        fw = float(np.linalg.norm(tf[RDBG["feet"][0], :2] - tf[RDBG["feet"][1], :2]))
+    except Exception as e:                          # noqa: BLE001
+        log(f"[reach_dbg] feet unavailable: {e}")
+        RDBG["feet"], fm, fw = [], None, float("nan")
+    px, py, pyaw = base_pose2d()
+    g = RDBG["goal"]
+    pe = rel(g, (px, py, pyaw))
+    fe = rel(g, (float(fm[0]), float(fm[1]), pyaw)) if fm is not None else (float("nan"),) * 3
+    _, q = robot.get_world_pose()
+    w, x, y, z = (float(v) for v in q)
+    tilt = math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (x * x + y * y)))))
+    st = "reach" if REACH["on"] else f"sonic+{RDBG['t'] - RDBG['off_t']:.2f}"
+    log(f"[reach_dbg] {st} pelvis ({pe[0]:+.3f}, {pe[1]:+.3f}, {math.degrees(pe[2]):+.1f}) feet_mid ({fe[0]:+.3f}, "
+        f"{fe[1]:+.3f}) feet_w {fw:.3f} pelvis-feet ({pe[0] - fe[0]:+.3f}, {pe[1] - fe[1]:+.3f}) tilt {tilt:.1f}")
+
+
+def reach_hold_zero(fields):
+    """REACH_POLICY: the client sent only zero base_vel rows while the reach policy holds a goal."""
+    if not (REACH_POLICY and REACH["on"]) or "base_vel" not in fields:
+        return False
+    return float(np.abs(np.asarray(fields["base_vel"], dtype=float)).max()) < 1e-3
 
 
 def reach_off(why):
@@ -1228,9 +1311,11 @@ try:
                     GOAL.set(base_pose2d(), act["base_goal"])
                     log(f"base_goal {np.round(np.asarray(act['base_goal'], dtype=float).reshape(-1, 3)[-1], 3).tolist()} "
                         f"from {np.round(GOAL.anchor, 3).tolist()} -> goal {np.round(GOAL.goal, 3).tolist()}")
-                elif "base_vel" in fields:
+                elif "base_vel" in fields and not reach_hold_zero(fields):
                     GOAL.cancel()                   # an explicit velocity overrides the goal
-            explicit_bv = "base_vel" in fields
+            # a zero base_vel ("stand still", K03 sends it every row while grasping) keeps the reach policy holding;
+            # before, it handed back to SONIC, which stepped the pelvis 5-8 cm and the client aborted the grasp
+            explicit_bv = "base_vel" in fields and not reach_hold_zero(fields)
             ee = ee_targets(act, target) if act.get("ee") else {}
             n_rows = max([len(v) for v in fields.values()] + [len(v) for v in ee.values()], default=0)
             if n_rows:
@@ -1344,6 +1429,8 @@ try:
                 if GOAL.blocked:
                     log(f"{'nav_goal ' + GOAL.state if GOAL is NAVG else 'base_goal blocked (no progress)'}, stopped; "
                         f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
+            if REACH_DEBUG and REACH_POLICY:
+                reach_debug(1.0 / args.control_hz)
             target = finger_rate_guard(target)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target = bend_guard(target, np.asarray(bvel, dtype=float))

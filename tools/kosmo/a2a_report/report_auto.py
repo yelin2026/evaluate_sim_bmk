@@ -310,7 +310,9 @@ def conclusions(valid, invalid, summary, code_dir=None):
         pts.append(clip("按任务：" + "，".join(f"{short(t)} {tk[t]}/{tm[t]}" for t in top_t[:4]) + (f" 等 {len(tm)} 个" if len(tm) > 4 else "")))
         far = sorted(valid, key=lambda e: -progress(e))[:2]
         if far and progress(far[0]) > 0:
-            pts.append(f"做得最远：{join_names(far)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in far)}）")
+            far_txt = lambda fs: f"做得最远：{join_names(fs)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in fs)}）"
+            # 九类 BMK 的中文任务名长，两条常写不下 70 字：只写最远的一条，还超就截断
+            pts.append(clip(far_txt(far) if len(far_txt(far)) <= 70 else far_txt(far[:1])))
         out.append({"title": f"{c}做得最好", "points": pts})
     # 3. 没成功的回合卡在哪（含未完成：卡在被停时做到的位置）
     fails = [e for e in valid if not e["success"]]

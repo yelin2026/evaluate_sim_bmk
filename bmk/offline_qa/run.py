@@ -5,6 +5,8 @@
   gemini   Vertex Gemini 4 Argon，经本机 Vertex 代理（GEMINI_ENDPOINT，缺省 http://127.0.0.1:19800/v1beta/models/gemini-4-argon:generateContent）
   opus     Opus 5.5，经内联本机桥（CLAUDE_ENDPOINT，缺省 http://127.0.0.1:18995/v1/messages，tools/claude_messages_bridge.py --images inline）
   或 --endpoint 直接给 URL + --api gemini|anthropic
+--effort low|medium|high：Gemini 推理强度（generationConfig.thinkingConfig.thinkingLevel，与 A 轨 Agent2Act 配置的
+reasoning_effort 同一映射；不给 = 模型缺省）。输出目录名带上它（gemini-high_…），同一题库可以并排比两档。
 输出 <out>/<模型>_<题库版本>_<时间>/answers.jsonl（每题：原始回复、解析出的答案、耗时），之后 python3 -m bmk.offline_qa.score。
 同一套问法对所有模型相同。
 """
@@ -33,11 +35,14 @@ def prompt(item):
     return f"{item['question']}\n{fmt}"
 
 
-def call_gemini(endpoint, img_b64, text, timeout):
+def call_gemini(endpoint, img_b64, text, timeout, effort=None):
     body = {"systemInstruction": {"parts": [{"text": SYSTEM}]},
             "contents": [{"role": "user", "parts": [{"inline_data": {"mime_type": "image/png", "data": img_b64}},
                                                     {"text": text}]}],
             "generationConfig": {"temperature": 0.0, "maxOutputTokens": 4096}}
+    if effort:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": effort.upper()}
+        body["generationConfig"]["maxOutputTokens"] = 16384        # 推理 token 也算在输出里，high 档 4096 会截断
     req = urllib.request.Request(endpoint, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         d = json.loads(r.read())
@@ -85,6 +90,7 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=280)
+    ap.add_argument("--effort", choices=["low", "medium", "high"], help="Gemini 推理强度（thinkingLevel）")
     a = ap.parse_args(argv)
     api = a.api or ("anthropic" if a.model == "opus" else "gemini")
     ep = a.endpoint or (os.environ.get("CLAUDE_ENDPOINT", "http://127.0.0.1:18995/v1/messages") if api == "anthropic" else
@@ -96,9 +102,10 @@ def main(argv=None):
     items = [it for it in items if a.split == "all" or it["split"] == a.split]
     if a.limit:
         items = items[:a.limit]
-    out = Path(a.out) / f"{a.model}_{meta['version']}_{a.split}_{time.strftime('%Y%m%d_%H%M%S')}"
+    tag = f"{a.model}-{a.effort}" if a.effort else a.model
+    out = Path(a.out) / f"{tag}_{meta['version']}_{a.split}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "run.json").write_text(json.dumps({"model": a.model, "api": api, "endpoint": ep, "bank": str(bank),
+    (out / "run.json").write_text(json.dumps({"model": a.model, "effort": a.effort, "api": api, "endpoint": ep, "bank": str(bank),
                                               "bank_version": meta["version"], "split": a.split, "n": len(items)}, indent=1))
 
     def one(it):
@@ -108,7 +115,7 @@ def main(argv=None):
         raw, err = None, None
         for attempt in range(3):
             try:
-                raw = call_anthropic(ep, img, text, a.timeout) if api == "anthropic" else call_gemini(ep, img, text, a.timeout)
+                raw = call_anthropic(ep, img, text, a.timeout) if api == "anthropic" else call_gemini(ep, img, text, a.timeout, a.effort)
                 break
             except Exception as e:                       # 网络 / 代理抖动：重试
                 err = f"{type(e).__name__}: {e}"

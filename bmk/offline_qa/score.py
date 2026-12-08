@@ -2,7 +2,8 @@
 
   python3 -m bmk.offline_qa.score <题库目录> <作答目录> [--json out.json] [--md out.md]
 判分规则（和题库里的 gt 一起定，见 bmk/offline_qa/generate.py）：
-  pixel 题：point_handle 点到把手竖杆投影线段的距离 ≤ tol_px；point_grasp 点到橘子投影圆心 ≤ radius_px
+  pixel 题：point_handle 点到把手竖杆投影线段的距离 ≤ tol_px；point_grasp 点到橘子投影圆心 ≤ radius_px；
+           point_object 点落在物体投影框（缩到 80%）内，误差记到框中心的距离
   选择题：和标准答案一致（大小写不敏感）；没解析出答案算错
 """
 import json
@@ -42,6 +43,10 @@ def judge(item, ans):
     if item["type"] == "point_grasp":
         e = math.hypot(ans[0] - g["center"][0], ans[1] - g["center"][1])
         return e <= g["radius_px"], e
+    if item["type"] == "point_object":
+        x0, y0, x1, y1 = g["box"]
+        e = math.hypot(ans[0] - g["center"][0], ans[1] - g["center"][1])
+        return x0 <= ans[0] <= x1 and y0 <= ans[1] <= y1, e
     return str(ans).lower() == str(g["answer"]).lower(), None
 
 

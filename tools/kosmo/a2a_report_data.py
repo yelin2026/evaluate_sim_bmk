@@ -349,6 +349,18 @@ for task, plist in sorted(parts.items()):
             "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
             "planner": planner_actual(ep, planner_of(run)),
         }
+        # 本回合自己的规划调用（各段回合目录的 llm_usage.jsonl）：按推理强度计数。机器共用的 bridge_calls.jsonl 按时间窗取，
+        # 同时跑的几批（如 high / low 两档并行）会混在一起，推理强度以这里为准（12-07）
+        _eff = Counter()
+        for _d, _ in seg_dirs:
+            _u = _d / "llm_usage.jsonl"
+            if _u.exists():
+                for _l in open(_u):
+                    try:
+                        _eff[json.loads(_l).get("effort") or "—"] += 1
+                    except Exception:
+                        pass
+        row["llm_efforts"] = dict(_eff)
         try:     # 溯因要用整段原始状态（物体位姿、夹爪接触、底盘速度、门角度）和决策记录
             row["diag"] = episode_diag(seg_dirs, merged, row, m["bindings"])
         except Exception as ex:
@@ -467,6 +479,18 @@ else:
                        "models": sorted({b.get("model") for b in bridge if b.get("model")}),
                      "calls_by_model": dict(Counter(b.get("model") for b in bridge if b.get("model")).most_common()),
                        "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
+# 推理强度以各回合自己的为准（桥日志按时间窗取，会混进同时跑的其他批次，12-07 high / low 并行时两边混成各一半）：
+# 回合实际请求里的推理强度 × 回合的规划次数；llm_usage.jsonl 只记了一部分调用（n27 high 3,847 次决策只记了 885 条），只作次选
+_own = Counter()
+for r in valid:
+    _ef = (r.get("planner") or {}).get("effort")
+    if _ef:
+        _own[_ef] += (r.get("agent2act") or {}).get("inference_ok") or 0
+    else:
+        _own.update(r.get("llm_efforts") or {})
+if _own:
+    summary["bridge"]["efforts"] = dict(_own.most_common())
+    summary["bridge"]["efforts_source"] = "per-episode planner effort × decisions"
 # 运行信息（报告封面、链路报告用）：时间范围、各批次、批跑配置、代码版本、看门狗事件
 cfgs = {}
 for run in RUNS:

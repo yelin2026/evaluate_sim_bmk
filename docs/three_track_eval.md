@@ -150,6 +150,14 @@ bash tools/skills/install_curobo.sh [安装目录，缺省 $SIM/opt/curobo_py312
 - `python3 -m bmk.offline_qa.run --bank <题库> --model gemini|opus`：每题一张图 + 问题，要求只回 JSON。Gemini 走本机 19800 Vertex 代理，Opus 走 18995 内联桥。
 - `python3 -m bmk.offline_qa.score <题库> <作答目录> --md out.md`：每题型准确率 + Wilson 95% 区间，指点题另报平均像素误差。
 - 还没做：站位选择、计数（依赖 K03 和俯视渲染，v2）。
+- 2026-12-07 九类 27 个 BMK（generative-sim-bmk 评测包，`configs/bmkgen/*`）：除通用题型（`generic.py`：point_object / holding_object / object_lifted / object_upright）外，按回合自己的判定卡出题（`checkpoints.py`），不为每个任务手写：
+  - `checkpoint_state`：“此刻 <检查点描述> 成立吗”。描述由检查点谓词自动生成（holding、lifted、displaced、tilted、on_polygon、near_polygon、near_point、in_local_box、centered、joint_ge/le、fluid_ge/le、coverage_le 毛巾信号、robot_near、facing、robot_in_polygons），题干前附任务指令。真值 = 离线重放判定卡（`make_judge` + states.jsonl，与在线判定同一套谓词）。
+  - `joint_bin`：同一关节在卡里有 ≥ 2 个阈值就出分档题（开冰箱 / 微波炉 20·45·60°，抽屉 5·10·15 cm，拧瓶盖 30·180°，拧螺丝 90·720°，开罐 20·150°）。
+  - `nav_distance_bin`：导航卡（robot_near / facing / robot_in_polygons）问机器人离目标物 < 1 / 1–2 / 2–4 / > 4 m（边界 ±0.15 m 不出）。
+  - 边界不出题：带数值阈值的谓词各算收紧版 / 放宽版（门 ±10%（至少 3°）、抽屉 ±1 cm、抬起 ±1.5 cm、局部盒 ±1 cm、液体比例 ×1.5 / ×0.5、毛巾比例 ×0.7 / ×1.3 …，`not` 里互换），收紧版成立才 yes、放宽版不成立才 no；另要求前后 0.6 s 内标签不变（夹持、接触这类没数值的靠这一条）。作答类（answered）、引用别的检查点（step_ok）、看历史（ever）、单帧看不出的（robot_still）不出题。
+  - 只问看得见的：涉及的物体在 visible 列表里、中心投影在画面内、不被叠加层挡住。顶部指令字幕条高度按指令文字用 genie_sim 录像同一算法算（`generic.overlay_top_px`，三行指令约 97 像素，原来写死 75 只够两行），右下角 “Episode” 标签也排除。毛巾是布料、不在 visible 列表里，coverage / fluid 类检查点只要求物体和容器投影在画面里。
+  - 12-07 抽查修的两个标签错：object_upright 原来按“相对开局姿态”判，开局就躺着的可乐（导航 BMK）被标成“立着”→ 只问开局包围盒明显竖长（高 ≥ 1.3 × 水平最长边）的物体；物体在字幕条后面也出题 → 加遮挡判断。
+  - 录像仍是带字幕的评测视频（genie_sim `local_recorder` 一律叠字幕和 Episode 标签，没有原始头部画面）。
 
 ## 4. 汇总
 

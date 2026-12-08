@@ -1,15 +1,17 @@
 """把五层测评报告（或链路报告）打包成一个独立的 HTML 文件：页面引用的视频（clips/*.mp4）和图片按 data URI 内嵌，
 发给打不开 claude.ai 链接的同事，双击就能在浏览器里看。
   python3 standalone.py <报告目录里的 index.html> <输出 .html>
+五层报告拆成了总览 + 子页面（同目录 pages.json 列出顺序）：单文件里每个子页面是一段，按地址里的 #页面名 只显示一段，
+页内导航的 task.html 等链接改成 #task。没有 pages.json（链路报告）就按单页处理。
 字体走 Google Fonts，离线时退回系统字体，不影响内容。"""
 import base64
+import json
 import mimetypes
 import re
 import sys
 from pathlib import Path
 
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
-html = src.read_text(encoding="utf-8")
 base = src.parent
 missing, n = [], 0
 
@@ -27,6 +29,30 @@ def inline(m):
     n += 1
     return f"{attr}={q}data:{mt};base64,{base64.b64encode(f.read_bytes()).decode()}{q}"
 
+
+pj = base / "pages.json"
+if pj.exists():
+    pages = json.loads(pj.read_text(encoding="utf-8"))          # [[页面名, 文件, 显示名], ...]，第一个是总览
+    to_hash = {f: ("#" + sid) for sid, f, _ in pages}
+    head, parts = "", []
+    for i, (sid, f, _) in enumerate(pages):
+        h = (base / f).read_text(encoding="utf-8")
+        m = re.search(r"<div class='wrap'>", h)
+        if i == 0:
+            head = h[:m.start()]                                  # title、字体、样式（各页相同），只留总览页的
+        body = h[m.start():]
+        for f2, hs in to_hash.items():
+            body = body.replace(f"href='{f2}'", f"href='{hs}'")
+        parts.append(f"<div class='pg' id='pg-{sid}' data-pg='{sid}'" + ("" if i == 0 else " hidden") + f">{body}</div>")
+    first = pages[0][0]
+    router = ("<script>(()=>{const ids=" + json.dumps([p[0] for p in pages]) + ";const show=()=>{const h=location.hash.slice(1);"
+              f"const id=ids.includes(h)?h:'{first}';document.querySelectorAll('.pg').forEach(d=>d.hidden=d.dataset.pg!==id);"
+              "window.scrollTo(0,0);"
+              "document.querySelectorAll('.pg[hidden] video').forEach(v=>v.pause());};"
+              "addEventListener('hashchange',show);show();})();</script>")
+    html = head + "".join(parts) + router
+else:
+    html = src.read_text(encoding="utf-8")
 
 html = re.sub(r"\b(src|poster)=(['\"])([^'\"]+)\2", inline, html)
 # 相对链接（如指向链路报告的 ../pipeline/index.html）在单文件里打不开，去掉链接只留文字
