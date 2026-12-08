@@ -596,13 +596,50 @@ for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
       f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")
 w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
 
+# Diagnosis 再分一级（12-08 用户：诊断页太长）：主页 = 读图总图 + 7.9 诊断结论；7.1–7.8 每节一个子页面
+import re as _re  # noqa: E402
+DSUB = []                     # [(文件, 小节号, 标题)]，按小节顺序
+_dh = "".join(PAGES["diagnosis.html"])
+_cuts = [(m.start(), int(m.group(1))) for m in _re.finditer(r"<h3>7\.(\d)", _dh)]
+if _cuts:
+    _blocks = {}
+    for i_, (c_, n_) in enumerate(_cuts):
+        end_ = _cuts[i_ + 1][0] if i_ + 1 < len(_cuts) else len(_dh)
+        _blocks.setdefault(n_, []).append(_dh[c_:end_])
+    _prefix = _dh[:_cuts[0][0]]
+    for n_ in sorted(_blocks):
+        if n_ == 9:
+            continue
+        t_ = _re.sub(r"<[^>]+>", "", _blocks[n_][0].split("<span class='hmean'>")[0]).strip()
+        DSUB.append((f"diagnosis-7-{n_}.html", n_, t_))
+    _main_t = _re.sub(r"<[^>]+>", "", (_blocks.get(9) or [""])[0].split("<span class='hmean'>")[0]).strip() or "7.9 诊断结论"
+
+    _CUR = " aria-current='page'"
+
+    def _dnav(cur):
+        return ("<nav class='dnav' aria-label='诊断小节'>"
+                + f"<a href='diagnosis.html'{_CUR if cur == 'diagnosis.html' else ''}>7 总览与诊断结论</a>"
+                + "".join(f"<a href='{f_}'{_CUR if cur == f_ else ''}>{E(t_)}</a>" for f_, _, t_ in DSUB) + "</nav>")
+    # 读图总图表格里的小节名改成链接
+    _prefix = _re.sub(r"<td>(7\.(\d)[^<]*)</td>", lambda m: (f"<td><a href='diagnosis-7-{m.group(2)}.html'>{m.group(1)}</a></td>"
+                                                              if any(n == int(m.group(2)) for _, n, _ in DSUB) else m.group(0)), _prefix)
+    PAGES["diagnosis.html"] = [_prefix, _dnav("diagnosis.html")] + (_blocks.get(9) or ["</section>"])
+    for f_, n_, t_ in DSUB:
+        body_ = "".join(_blocks[n_])
+        if n_ == 8:
+            body_ = robust_report.STYLE + body_
+        PAGES[f_] = [_dnav(f_), f"<section id='diag-7-{n_}'>", body_, "</section>"]
+DSUB_FILES = [f_ for f_, _, _ in DSUB]
+
 NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;border-bottom:1px solid var(--line)}
 .pnav a{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}
 .pnav a::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--l,var(--muted))}
 .pnav a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}.pnav a[aria-current]::before{background:#fff}
 .pnav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:28px;font-size:14px}.pager a{color:var(--accent)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}"""
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.dnav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.dnav a{font-size:12.5px;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;background:var(--surface)}
+.dnav a[aria-current]{background:var(--l-dia);border-color:var(--l-dia);color:#fff}"""
 NAV = [("index", "index.html", "总览", None)] + [
     (sid, f, (SECTION[sid][3] or SECTION[sid][4]) if sid not in ("videos", "appendix") else SECTION[sid][4], SECTION[sid][2])
     for sid, f in SUBPAGES]
@@ -610,12 +647,13 @@ EYEBROW = f"{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · �
 
 
 def frame(page):
-    i = [n[1] for n in NAV].index("index.html" if page == "index" else page)
+    dsub = page in DSUB_FILES
+    i = [n[1] for n in NAV].index("index.html" if page == "index" else ("diagnosis.html" if dsub else page))
     sid, f, name, lv = NAV[i]
     nav = "<nav class='pnav' aria-label='报告页面'>" + "".join(
         f"<a href='{f2}'" + (f" style='--l:var(--l-{lv2})'" if lv2 else "") + (" aria-current='page'" if f2 == f else "") + f">{E(n2)}</a>"
         for _, f2, n2, lv2 in NAV) + "</nav>"
-    title = f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}")
+    title = f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}") + (f" · {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else "")
     top = [f'<title>{title}</title><meta name="claude:viewport-fit-sides" content="cover">',
            '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">',
            f"<style>{CSS}{diag_report.EXTRA_CSS}{NAV_CSS}</style><div class='wrap'>",
@@ -623,9 +661,15 @@ def frame(page):
     if page == "index":
         body = PAGES["index"][:3] + [nav] + PAGES["index"][3:]     # 大标题、副标题、链路报告链接之后放导航
     else:
-        top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / {E(name)}</p>")
+        top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / "
+                   + (f"<a href='diagnosis.html'>{E(name)}</a> / {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else E(name)) + "</p>")
         body = [nav] + PAGES[page]
     prev_, next_ = NAV[i - 1] if i > 0 else None, NAV[i + 1] if i + 1 < len(NAV) else None
+    if dsub or (page == "diagnosis.html" and DSUB):   # 诊断小节之间翻页：诊断主页 → 7.1 → … → 7.8 → 下一层
+        seq = [("diagnosis", "diagnosis.html", "7 总览与诊断结论", None)] + [("diagnosis", a, c, None) for a, _, c in DSUB]
+        j = [x[1] for x in seq].index(page)
+        prev_ = seq[j - 1] if j > 0 else prev_
+        next_ = seq[j + 1] if j + 1 < len(seq) else next_
     pager = ("<div class='pager'>" + (f"<a href='{prev_[1]}'>← {E(prev_[2])}</a>" if prev_ else "<span></span>")
              + (f"<a href='{next_[1]}'>{E(next_[2])} →</a>" if next_ else "<span></span>") + "</div>")
     return "\n".join(top + body + [pager, "</div>", generator_note("gen_report.py")])
@@ -640,5 +684,10 @@ for page in PAGES:
            "<style>body{margin:0}</style>")
     f.write_text(pre + frame(page), encoding="utf-8")
 # 单文件版（standalone.py）按这个顺序把子页面合成一个文件
-(OUTF.parent / "pages.json").write_text(json.dumps([["index", OUTF.name, "总览"]] + [[sid, f, n] for sid, f, n, _ in NAV[1:]], ensure_ascii=False))
-print("wrote", OUTF, "+", len(SUBPAGES), "个子页面")
+_pj = [["index", OUTF.name, "总览"]]
+for sid, f, n, _ in NAV[1:]:
+    _pj.append([sid, f, n])
+    if f == "diagnosis.html":
+        _pj += [[a.replace(".html", ""), a, c] for a, _, c in DSUB]
+(OUTF.parent / "pages.json").write_text(json.dumps(_pj, ensure_ascii=False))
+print("wrote", OUTF, "+", len(SUBPAGES), "个子页面" + (f"（Diagnosis 另有 {len(DSUB)} 个小节页）" if DSUB else ""))
