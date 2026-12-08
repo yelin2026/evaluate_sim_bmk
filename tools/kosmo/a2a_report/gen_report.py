@@ -415,7 +415,14 @@ if ISO:
       "误差累积 = 隔离成功率 − 链式条件成功率：明显为正说明前面步骤把状态带偏了。</p>")
     _sk = ISO.get("skipped") or {}
     if _sk:
-        w("<div class='na-box'>没跑隔离的任务：" + "；".join(f"{E(TASK_ZH.get(k, k))}（{E(str(v))}）" for k, v in sorted(_sk.items())) + "</div>")
+        _by = {}
+        for k, v in sorted(_sk.items()):
+            _why = str(v)
+            _why = ("液体 / 布料的状态存不进存档，没法从中途恢复" if "液体" in _why or "布料" in _why else
+                    "只有一个检查点，隔离和链式相同" if "只有一个检查点" in _why else _why)
+            _by.setdefault(_why, []).append(TASK_ZH.get(k, k))
+        w("<p class='note'>这些任务不跑隔离：</p><div class='tbl'><table><thead><tr><th>原因</th><th>任务</th></tr></thead><tbody>"
+          + "".join(f"<tr><td>{E(r_)}</td><td>{E('、'.join(ts_))}</td></tr>" for r_, ts_ in _by.items()) + "</tbody></table></div>")
 else:
     w("<div class='na-box'>这批只有链式结果：它是在“链式跑完自动接隔离批”之前跑的（12-08 起 A 轨批次跑完自动接着跑隔离，ISOLATION=0 关掉；老批次可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑）。"
       "下表是链式：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
@@ -449,6 +456,17 @@ for cat, n, rate in inst_rows:
 w("</tbody></table></div>")
 w("<div class='na-box'>稳定成功率与瞬时成功率的拆分、按语言变体（直接指名 → 有歧义应追问）的分级曲线本轮未测：每个任务只下发了一种指令，也没有单独评原子操作卡。</div></section>")
 
+def _src_tasks(ts):
+    """能力的来源任务：3 个以内直接列；多了按任务类别汇总（“抓取 3、放置 3 … 共 13 个任务”），名单收在可展开处。"""
+    names = [TASK_ZH.get(t, t) for t in ts]
+    if len(ts) <= 3:
+        return E("、".join(names))
+    from collections import Counter as _C
+    cc = _C(TASK_CAT.get(t, "其他") for t in ts)
+    return (E("、".join(f"{c} {n}" for c, n in cc.most_common())) + f"，共 {len(ts)} 个任务"
+            + "<details><summary style='cursor:pointer'>任务名单</summary>" + E("、".join(names)) + "</details>")
+
+
 # 06 Capability
 w(head("capability"))     # 雷达图单独占一行、按内容宽度放大，能力表放在图下面（并排时图太小看不清）
 svg = (D / "capability.svg").read_text() if (D / "capability.svg").exists() else ""
@@ -463,7 +481,7 @@ for cid, c in (caps.items() if isinstance(caps, dict) else []):
     ci = c.get("ci95")
     ci_s = f"<br><span class='note'>区间 {ci[0]:.2f}–{ci[1]:.2f}</span>" if ci else ""
     w(f"<tr><td><code>{E(cid)}</code> {E(c.get('name_zh', ''))}</td><td class='num'>{sc:.2f}{ci_s}</td><td>{E(str(g))}</td>"
-      f"<td class='note'>{E('、'.join(TASK_ZH.get(t, t) for t in (c.get('tasks_used', []) or [])))} · {c.get('episodes', 0)} 回合</td></tr>")
+      f"<td class='note'>{_src_tasks(c.get('tasks_used') or [])} · {c.get('episodes', 0)} 回合</td></tr>")
 w("</tbody></table></div><p class='note'>评级 A ≥ 0.90，B 0.75–0.90，C 0.50–0.75，D &lt; 0.50；基线集成功率低于 30% 的能力只报分数、不评级。“较上一版”一列本轮没有上一版，略去。</p>")
 if nodata:
     w(f"<div class='na-box'>本轮 {len(TASKS)} 个任务的判定卡都没有标注下列能力，这些能力没有数据：{E('、'.join(nodata))}。</div>")
@@ -488,21 +506,7 @@ w(f"<tr><td>Task（链式）</td><td class='num'>{len(VALID)}</td><td class='num
   f"<td class='num'>{'—' if gpu_h is None else f'{gpu_h:.1f}'}</td><td class='num'>{(wall_total/len(VALID)/3600 if VALID else 0):.1f} h</td></tr>")
 w("</tbody></table></div>")
 share = inf_total / wall_total if wall_total else None
-w(f"<p>墙钟里模型推理（{E(DUT)} 规划）占 <b>{pct(share)}</b>：共 {T.get('inference_calls', 0)} 次规划请求，累计 {inf_total/3600:.1f} h，平均每次 {(inf_total / max(1, T.get('inference_calls', 1))):.0f} s。"
-  + (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。规划调用共 {bridge.get('calls', 0)} 次（"
-     + "、".join(f"{k} {v} 次" for k, v in (bridge.get('calls_by_model') or {}).items()) + f"），出错 {bridge.get('errors', 0)} 次；"
-     "Opus 经本机桥（claude -p），Gemini 经本机 Vertex 代理。</p>"
-     if len(bridge.get("calls_by_model") or {}) > 1 else "")
-  + ("" if len(bridge.get("calls_by_model") or {}) > 1 else
-  (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。"
-   + (f"本机 Vertex 代理日志里对得上本批时段和推理强度的 Gemini 调用 {bridge.get('calls', 0)} 次（{', '.join(bridge.get('models') or [])}；"
-      "部分回合在别的机器上跑，那边的代理日志不在这里，所以比上面的规划请求数少，只作参考），"
-      if bridge.get("machine_log") else
-      f"本机 Vertex 代理共 {bridge.get('calls', 0)} 次 Gemini 调用（{', '.join(bridge.get('models') or [])}），")
-   + f"出错 {bridge.get('errors', 0)} 次，"
-   f"输入 {bridge.get('in_tokens_total', 0):,} token、输出 {bridge.get('out_tokens_total', 0):,} token、思考 {bridge.get('thought_tokens_total', 0):,} token。</p>"
-   if bridge.get("backend") == "vertex" else
-   f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机桥共 {bridge.get('calls', 0)} 次 claude -p 调用，出错 {bridge.get('errors', 0)} 次，折合 API 价 ${bridge.get('cost_usd_total', 0)}。</p>")))
+w(f"<p>墙钟里模型推理（{E(DUT)} 规划）占 <b>{pct(share)}</b>：共 {T.get('inference_calls', 0)} 次规划请求，累计 {inf_total/3600:.1f} h，平均每次 {(inf_total / max(1, T.get('inference_calls', 1))):.0f} s。</p>")
 w("<h3>任务用时：与时限对比（只统计成功回合）</h3>")
 succ = [e for e in VALID if e["success"]]
 if succ:
