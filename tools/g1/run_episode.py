@@ -37,6 +37,14 @@ Floating base also: action "base_goal" [dx, dy, dyaw] relative to the pelvis pos
 POSE_DELTA semantics; closed loop until reached, then held; an explicit base_vel cancels it), obs goal_active,
 goal_done, goal_err (goal - pose, current pelvis frame), odom (pose relative to the last goal's anchor or the start),
 tilt_deg, fall_risk (tools/g1/base_goal.py).
+ARM_CONTACT_STOP=1 (default off; action "arm_contact_stop": true | false | side | [sides] switches it per episode): an
+arm link (shoulder .. hand / fingers) touching furniture (a static or kinematic collider, or a rigid body heavier than
+ARM_CONTACT_KG, default 2 kg; the light objects being grasped do not count) freezes that arm's 7 joints at the measured
+pose, ignoring the client's rows for them, until the action "arm_release": true | side | [sides]; the side re-arms after
+ARM_CONTACT_CLEAR_S (0.2 s) without contact. ARM_LAG_STOP=<rad> (default off) also freezes an arm whose joint lags its
+target by more than that for 0.08 s. obs "arm_blocked": {side: null | {"t", "with", "how"}}; result.json
+runner.arm_stops. Why: a hand pushing on a shelf / table drove the SONIC pelvis 15-19 cm (squatting or standing);
+frozen on contact it stays at 1-2 cm (tools/g1/squat_reach_bench.py, 12-08).
 With --policy none the robot holds its initial pose (the "robot does nothing" failure case).
 
 Hook configuration is the usual BMK_* environment (BMK_SPEC, BMK_BINDINGS, BMK_SELFTEST, BMK_OUT, ...);
@@ -292,6 +300,72 @@ if os.environ.get("NAV_CONTACTS") == "1":
             if ln not in rec["links"] and len(rec["links"]) < 6:
                 rec["links"].append(ln)
     _ENV_SUB = _gpsi().subscribe_contact_report_events(_on_env_contacts)
+# ARM_CONTACT_STOP: arm / hand links touching furniture freeze that arm (see the module doc)
+ARM_STOP = {"on": {s: os.environ.get("ARM_CONTACT_STOP") == "1" for s in ("left", "right")},
+            "kg": float(os.environ.get("ARM_CONTACT_KG", 2.0)), "clear_s": float(os.environ.get("ARM_CONTACT_CLEAR_S", 0.2)),
+            "lag": float(os.environ.get("ARM_LAG_STOP", 0) or 0), "lag_s": 0.08,
+            "last": {"left": -1.0, "right": -1.0}, "with": {"left": None, "right": None},
+            "blocked": {"left": None, "right": None}, "q": {"left": None, "right": None},
+            "armed": {"left": True, "right": True}, "lag_t": {"left": 0.0, "right": 0.0}, "events": [], "heavy": {}}
+ARM_LINK_KEYS = ("shoulder", "elbow", "wrist", "hand", "rubber")
+ARM_JOINTS_ALL = [f"{s}_{j}_joint" for s in ("left", "right") for j in ("shoulder_pitch", "shoulder_roll",
+                  "shoulder_yaw", "elbow", "wrist_roll", "wrist_pitch", "wrist_yaw")]
+
+
+def _arm_side(link):
+    n = link.split("/")[-1]
+    for s in ("left", "right"):
+        if n.startswith(s + "_") and any(k in n for k in ARM_LINK_KEYS):
+            return s
+    return None
+
+
+def _furniture(path):
+    """static / kinematic collider, or a rigid body heavier than ARM_STOP["kg"] (cached per body)"""
+    if path in ARM_STOP["heavy"]:
+        return ARM_STOP["heavy"][path]
+    from pxr import UsdGeom
+    prim, body = stage.GetPrimAtPath(path), None
+    while prim and prim.IsValid() and not prim.IsPseudoRoot():
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            body = prim
+            break
+        prim = prim.GetParent()
+    heavy = True
+    if body is not None and not bool(UsdPhysics.RigidBodyAPI(body).GetKinematicEnabledAttr().Get()):
+        mass = 0.0
+        for p_ in Usd.PrimRange(body):
+            if p_.HasAPI(UsdPhysics.MassAPI):
+                m_ = UsdPhysics.MassAPI(p_).GetMassAttr().Get()
+                mass += float(m_ or 0.0)
+        if mass <= 0.0:          # no authored mass: bounding-box volume x 1000 kg/m3 (a bottle ~1 kg, a cart >> 2 kg)
+            bb = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_]).ComputeWorldBound(body).ComputeAlignedRange()
+            sz = bb.GetSize()
+            mass = 1000.0 * float(sz[0] * sz[1] * sz[2]) if not bb.IsEmpty() else 0.0
+        heavy = mass > ARM_STOP["kg"]
+    ARM_STOP["heavy"][path] = heavy
+    return heavy
+
+
+if True:                     # always subscribed: the client can switch it on mid-episode ("arm_contact_stop")
+    from omni.physx import get_physx_simulation_interface as _gpsi2
+    from pxr import PhysicsSchemaTools as _PST2
+
+    def _on_arm_contacts(headers, data):
+        if not any(ARM_STOP["on"].values()):
+            return
+        for h in headers:
+            a, b = str(_PST2.intToSdfPath(h.actor0)), str(_PST2.intToSdfPath(h.actor1))
+            ra, rb = a.startswith(ROBOT_ROOT), b.startswith(ROBOT_ROOT)
+            if ra == rb:
+                continue
+            link, other = (a, b) if ra else (b, a)
+            side = _arm_side(link)
+            if side is None or not _furniture(other):
+                continue
+            ARM_STOP["last"][side] = sim_time
+            ARM_STOP["with"][side] = (other.split("/")[-1], link.split("/")[-1])
+    _ARM_SUB = _gpsi2().subscribe_contact_report_events(_on_arm_contacts)
 robot.initialize()
 names = list(robot.dof_names)
 idx = {n: i for i, n in enumerate(names)}
@@ -829,6 +903,64 @@ FINGER_V_OVER = 0.1
 FINGER_EMPTY, FINGER_OVER = {}, {}
 
 
+def arm_stop_guard(target):
+    """ARM_CONTACT_STOP / ARM_LAG_STOP: freeze an arm at its measured joints on furniture contact (module doc)"""
+    qm = None
+    for side in ("left", "right"):
+        st = ARM_STOP
+        jn = [n for n in ARM_JOINTS_ALL if n.startswith(side + "_")]
+        if st["blocked"][side] is None and st["on"][side]:
+            touching = sim_time - st["last"][side] <= 1.5 / args.control_hz
+            if not st["armed"][side]:
+                if sim_time - st["last"][side] >= st["clear_s"]:
+                    st["armed"][side] = True
+                continue
+            how = "contact" if touching else None
+            if how is None and st["lag"] > 0:
+                if qm is None:
+                    qm = robot.get_joint_positions()
+                lag = max(abs(float(target[idx[n]]) - float(qm[idx[n]])) for n in jn)
+                st["lag_t"][side] = st["lag_t"][side] + 1.0 / args.control_hz if lag > st["lag"] else 0.0
+                how = f"lag {lag:.3f} rad" if st["lag_t"][side] >= st["lag_s"] else None
+            if how is not None:
+                if qm is None:
+                    qm = robot.get_joint_positions()
+                st["q"][side] = {n: float(qm[idx[n]]) for n in jn}
+                w = st["with"][side] if how == "contact" else None
+                st["blocked"][side] = {"t": round(sim_time, 2), "with": w[0] if w else None,
+                                       "link": w[1] if w else None, "how": how}
+                st["events"].append(dict(side=side, **st["blocked"][side]))
+                if SONIC and getattr(loco, "arm_prev", None) is not None:   # restart the upper-body slew there
+                    for k, i in enumerate(loco.upper_full):
+                        if names[i] in st["q"][side]:
+                            loco.arm_prev[k] = st["q"][side][names[i]]
+                log(f"arm stop: {side} arm frozen at t={sim_time:.2f} ({how}{' with ' + w[0] + ' / ' + w[1] if w else ''})")
+        if st["blocked"][side] is not None:
+            for n, v in st["q"][side].items():
+                target[idx[n]] = v
+    return target
+
+
+def arm_stop_action(act):
+    for key, on in (("arm_contact_stop", None), ("arm_release", None)):
+        v = act.get(key)
+        if v is None:
+            continue
+        sides = ["left", "right"] if v is True or v is False or v == "both" else ([v] if isinstance(v, str) else list(v))
+        for s_ in sides:
+            if s_ not in ("left", "right"):
+                continue
+            if key == "arm_contact_stop":
+                ARM_STOP["on"][s_] = v is not False
+                if v is False:
+                    ARM_STOP["blocked"][s_] = None
+            elif ARM_STOP["blocked"][s_] is not None:
+                log(f"arm stop: {s_} arm released at t={sim_time:.2f}")
+                ARM_STOP["blocked"][s_], ARM_STOP["armed"][s_], ARM_STOP["lag_t"][s_] = None, False, 0.0
+        if key == "arm_contact_stop":
+            log(f"arm stop: on {ARM_STOP['on']}")
+
+
 def finger_rate_guard(target):
     """Move finger targets toward the commanded value (FINGER_DES) at <= FINGER_V."""
     t = target.copy()
@@ -1116,6 +1248,9 @@ def observe(step, frames):
         obs["ee_pose"] = {s: T_to_pose7(armkin().fk(s, qd)) for s in ("left", "right")}
         if EE_IK:
             obs["ee_ik"] = dict(EE_IK)
+        if any(ARM_STOP["on"].values()) or ARM_STOP["events"]:
+            obs["arm_blocked"] = {s: (dict(ARM_STOP["blocked"][s]) if ARM_STOP["blocked"][s] else None)
+                                  for s in ("left", "right")}
     except Exception as e:   # noqa: BLE001  (a robot USD without the joint frames: no ee fields)
         obs["ee_pose_error"] = f"{type(e).__name__}: {e}"
     if POLICY_CAMS:
@@ -1183,6 +1318,7 @@ try:
             act = msgpack.unpackb(client.recv(), raw=False)
             if act.get("done"):
                 done, end_reason = True, "policy_done"
+            arm_stop_action(act)
             jn = act.get("joint_names") or names
             fields = {k: act[k] for k in ("q", "gripper", "base_vel") if act.get(k) is not None and len(act[k])}
             if "base_vel" in fields:
@@ -1344,6 +1480,8 @@ try:
                 if GOAL.blocked:
                     log(f"{'nav_goal ' + GOAL.state if GOAL is NAVG else 'base_goal blocked (no progress)'}, stopped; "
                         f"goal_err {[round(float(v), 3) for v in GOAL.err]}")
+            target = arm_stop_guard(target) if (any(ARM_STOP["on"].values()) or any(ARM_STOP["blocked"].values())) \
+                else target
             target = finger_rate_guard(target)
             if SONIC:                # SONIC applies every body joint at its own tick (same physics step)
                 target = bend_guard(target, np.asarray(bvel, dtype=float))
@@ -1409,7 +1547,8 @@ finally:
                      "loco_ctrl": args.loco_ctrl if FLOATING else None,
                      "foot_material_prims": FOOT_PRIMS if FLOATING else None,
                      "physics_settings": SIM_SETTINGS or "scene", "manifest": manifest_report,
-                     "env_contacts": ENV_CONTACTS if os.environ.get("NAV_CONTACTS") == "1" else None}
+                     "env_contacts": ENV_CONTACTS if os.environ.get("NAV_CONTACTS") == "1" else None,
+                     "arm_stops": ARM_STOP["events"] if (any(ARM_STOP["on"].values()) or ARM_STOP["events"]) else None}
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     if video_dir:
         (video_dir / "frames.json").write_text(json.dumps({"t": frame_log, "fps": args.video_fps}), encoding="utf-8")
