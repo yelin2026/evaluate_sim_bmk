@@ -167,12 +167,46 @@ class GtProvider:
             # 两指朝向不给：对球形橘子在几个朝向里挑逆解走得通的（atoms._reach_rotations，同参考解 orange_ik.YAWS）
             return {"arm": "right", "point": {"base": o.round(4).tolist()}, "approach": "top",
                     "insert_m": -float(pl.get("pad", -0.024))}
+        if name == "reach" and not t and self.entry.get("source") == "generative-sim-bmk":
+            return self._bmkgen_reach()
         if name == "navigate_to":
             return {"goal": self.stance_goal()}
         raise KeyError(f"no ground truth for {name} in task {t or '(none)'}")
 
+    PICK_KEYS = ("obj", "d1", "tool")
+
+    def _bmkgen_reach(self) -> dict:
+        """generative-sim-bmk 任务的通用真值 reach（12-08，诊断跟进批次 SKILL_GT=reach.point,reach.approach）：
+        手里没东西 = 抓：要搬的物体（绑定 obj / d1 / tool）中心，从上方接近；
+        手里有东西 = 放：容器（绑定 container）中心上方 8 cm，或目标台面点（geo.goal_xy + goal_top_z）上方 8 cm，从上方。
+        铰接（门 / 抽屉把手）没有几何真值，不替换（KeyError → 该参数照用模型给的）。"""
+        b = self.entry.get("bindings") or {}
+        obj = next((b[k] for k in self.PICK_KEYS if isinstance(b.get(k), str)), None)
+        if not obj:
+            raise KeyError("no pickable object binding")
+        tg = self.targets() or {}
+        objs = tg.get("objects") or {}
+        arm = self.entry.get("arm") or "right"
+        if self.holding():
+            cont = b.get("container")
+            if isinstance(cont, str) and cont in objs:
+                p = np.array(objs[cont], float) + np.array([0.0, 0.0, 0.08])
+            else:
+                geo = b.get("geo") or {}
+                if not geo.get("goal_xy") or geo.get("goal_top_z") is None:
+                    raise KeyError("no place target")
+                p = self.world_to_base([geo["goal_xy"][0], geo["goal_xy"][1], float(geo["goal_top_z"]) + 0.08])
+            return {"arm": arm, "point": {"base": np.asarray(p, float).round(4).tolist()}, "approach": "top"}
+        if obj not in objs:
+            raise KeyError(f"{obj} not in targets")
+        return {"arm": arm, "point": {"base": np.array(objs[obj], float).round(4).tolist()}, "approach": "top"}
+
     def stance_goal(self):
         m, t = self.entry, self.task
+        if not t and isinstance(m.get("stance"), list):
+            # generative-sim-bmk：诊断跟进清单里的站位（tools/kosmo/diag_followup.py：geo.goal_stance 或链式成功回合的实测站位）
+            st = m["stance"]
+            return {"world": [float(st[0]), float(st[1]), float(st[2])]}
         if t == "open_microwave":
             st = m["stance"]
         elif t == "move_orange_to_table":

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# 链式批跑完后的诊断跟进（12-08 用户：隔离模式、真值替换、难度扫描以后默认就跑）。p110_a2a_batch.sh 在链式整批结束时
+# 自动在后台调（DIAG_FOLLOWUP=0 关；缺省只对 A 轨的模型批次开）；也可以手动补跑一批已经跑完的链式：
+#   BMK_SITE=<机器> bash tools/kosmo/diag_followup.sh launch <链式 run_id>
+# 做的事：
+#   1. diag_followup.py plan：从链式回合的存档定隔离起点、定参考站位，写跟进清单和隔离回合清单（<链式输出>/followup/）
+#   2. 起跟进批次（都用 tools/bmk.sh run，被测方 / A2A 配置 / 轨道 / 每回合墙钟上限和链式相同，不再出各自的报告）：
+#        iso         子任务隔离（ISOLATION=0 关）
+#        gt_nav      D2：A 轨 navigate_to.goal 换参考站位（报告里的 O2）      ┐
+#        gt_reach    D2：A 轨 reach 的点和接近方向换真值（报告里的 O3）       │ DIAG=0 全关；DIAG_GROUPS 改组
+#        sweep:0 / sweep:0.5   D3：开局在参考站位和原始开局之间插值           ┘
+#      每任务缺省 2 个布局（DIAG_LAYOUTS）× 1 回合；隔离每个检查点 2 回合（ISO_REPS）
+#   3. 等所有跟进批次跑完（之前清单叫 followups.running.json），重出链式的报告：bmk.sh report 读 <链式输出>/followup/followups.json，
+#      汇出 isolation.json（Subtask 页）和 diag_d2d3.json（Diagnosis 7.7 节）
+# FOLLOWUP_HOURS（缺省 12）：跟进批次的截止时间 = 现在 + 这么多小时。
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+. "$HERE/site.sh"
+cmd=${1:-}; RID=${2:-}
+[ "$cmd" = launch ] && [ -n "$RID" ] || { sed -n 2,16p "$0"; exit 2; }
+OUTB=$SIM_ROOT/out/$RID
+F=$OUTB/followup
+CFG=$OUTB/run_config.json
+[ -f "$CFG" ] || { echo "[followup] 没有 $CFG"; exit 2; }
+mkdir -p "$F"
+log() { echo "[followup] $* $(date '+%m-%d %T')" | tee -a "$F/followup.log"; }
+read -r MAN A2A TRACK_C EPW < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['manifest'],c['a2a_config'],c.get('track') or '-',c.get('ep_wall_max_min') or '-')" "$CFG")
+[ "$TRACK_C" = - ] && TRACK_C=
+[ "$EPW" = - ] && EPW=
+NOISO=(); [ "${ISOLATION:-1}" = 0 ] && NOISO=(--no-isolation)
+NODIAG=(); [ "${DIAG:-1}" = 0 ] && NODIAG=(--no-diag)
+# 规划在镜像 python 里跑（要 yaml）；链式快照的代码目录里有装好的评测包判定卡
+if ! site_py "$HERE/diag_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F" \
+     --groups "${DIAG_GROUPS:-gt_nav gt_reach sweep:0 sweep:0.5}" --layouts "${DIAG_LAYOUTS:-2}" --iso-reps "${ISO_REPS:-2}" \
+     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
+  log "规划失败（见 $F/followup.log）"; exit 1
+fi
+log "规划：$(tail -1 "$F/followup.log")"
+DL=${FOLLOWUP_DEADLINE:-$(date -d "+${FOLLOWUP_HOURS:-12} hours" '+%Y-%m-%d %H:%M')}
+short=${RID:0:40}
+ISO=(); DG=()
+start() {   # <标签> <过滤> [环境变量...]：起一个跟进批次，打印 run id
+  local tag=$1 flt=$2; shift 2
+  env "$@" RUN_PREFIX="fu_${tag}_${short}" AUTO_REPORT=0 DIAG_FOLLOWUP=0 TRACK="$TRACK_C" POLICY=a2a A2A_CONFIG="$A2A" \
+    MANIFEST=configs/followup/manifest.json RUN_ADD_DIR="$F/add" ${EPW:+EP_WALL_MAX_MIN=$EPW} \
+    bash "$REPO/tools/bmk.sh" run "$DL" "$flt" | tail -1
+}
+if [ -s "$F/iso/episodes.txt" ]; then
+  r=$(start iso . EPISODES_FILE="$F/iso/episodes.txt" EPISODES_SIDE_FILES=1)
+  ISO+=("$r"); log "隔离批次 $r（$(wc -l < "$F/iso/episodes.txt") 个回合）"
+fi
+while IFS=$'\t' read -r g flt envs; do
+  [ -n "$flt" ] || continue
+  # shellcheck disable=SC2086
+  r=$(start "$(echo "$g" | tr ':.' '__')" "$flt" $envs)
+  DG+=("$r"); log "D2/D3 组 $g 批次 $r"
+done < <("$HOST_PY" -c "
+import json,sys
+for g,v in json.load(open(sys.argv[1]))['groups'].items():
+    print(g, v['filter'] or '', ' '.join(f'{k}={x}' for k,x in v['env'].items()), sep='\t')" "$F/plan.json")
+"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" <<'PY'
+import json, sys
+f, a2a, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
+i = rest.index("--")
+json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/manifest.json", "planner": a2a,
+           "isolation": rest[:i], "diag": rest[i + 1:]}, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
+PY
+ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}")
+[ ${#ALL[@]} = 0 ] && { log "没有要跑的跟进批次"; exit 0; }
+# 等所有跟进批次结束（batch.log 最后有“全部结束”；别的机器 join 时以队列里没有待跑 / 在跑的回合为准）
+for r in "${ALL[@]}"; do
+  while :; do
+    q=$SIM_ROOT/out/$r/queue
+    if grep -qs "\[batch\] 全部结束" "$SIM_ROOT/out/$r/batch.log" && ! compgen -G "$q/pending/*" >/dev/null && ! compgen -G "$q/running/*" >/dev/null; then break; fi
+    sleep 120
+  done
+  log "跟进批次 $r 结束"
+done
+# 全部跑完才改名：bmk.sh report 只认 followups.json，跟进还在跑时出的报告不会混进半截结果
+mv "$F/followups.running.json" "$F/followups.json"
+if [ "${FOLLOWUP_REPORT:-1}" = 1 ]; then
+  log "重出链式报告（带隔离 + D2/D3）"
+  if MANIFEST="$MAN" bash "$REPO/tools/bmk.sh" report "$RID" "$RID" ${AUTO_REPORT_ARGS:-} > "$F/report.log" 2>&1; then
+    log "报告已更新：$SIM_ROOT/report/$RID/report/five_layer/index.html"
+  else
+    log "重出报告失败，见 $F/report.log"
+  fi
+fi
