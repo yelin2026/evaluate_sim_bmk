@@ -173,7 +173,7 @@ if _cerr:
 
 # 页面：总览（index.html：封面、总览、时间、安全与版本）+ 子页面（一页太长，12-07 拆开）
 SUBPAGES = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
-            ("capability", "capability.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
+            ("capability", "capability.html"), ("ctrack", "ctrack.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
             ("appendix", "episodes.html")]
 if (D / "peers.json").exists():
     SUBPAGES.insert(0, ("compare", "compare.html"))
@@ -203,7 +203,9 @@ REFS = scene_view.create_refs(META)
 _sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, REFS)
 
 # 一屏看懂：页面最上方（12-08 用户：第一屏就能看到结论）
-w(insights.summary_html(VALID, TASK_ZH, TASK_CAT, inst_rows, cap, _MS, official_basic, official_basic_ci, DUT))
+import ctrack_report  # noqa: E402
+w(insights.summary_html(VALID, TASK_ZH, TASK_CAT, inst_rows, cap, _MS, official_basic, official_basic_ci, DUT,
+                        ctrack=ctrack_report.summary(ctrack_report.load(D))))
 
 # 01 封面
 w(head("cover") + "<div class='cover'>")
@@ -485,6 +487,12 @@ for cid, c in (caps.items() if isinstance(caps, dict) else []):
 w("</tbody></table></div><p class='note'>评级 A ≥ 0.90，B 0.75–0.90，C 0.50–0.75，D &lt; 0.50；基线集成功率低于 30% 的能力只报分数、不评级。“较上一版”一列本轮没有上一版，略去。</p>")
 if nodata:
     w(f"<div class='na-box'>本轮 {len(TASKS)} 个任务的判定卡都没有标注下列能力，这些能力没有数据：{E('、'.join(nodata))}。</div>")
+w("</section>")
+
+# C 轨（离线推理题）：只看图答题，和 A 轨对照（12-08 用户：C 轨结果并进这份报告）
+import ctrack_report  # noqa: E402
+w(head("ctrack"))
+w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID))
 w("</section>")
 
 # 07 Diagnosis

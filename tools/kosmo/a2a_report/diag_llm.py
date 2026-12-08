@@ -131,6 +131,16 @@ def build_facts(D: Path) -> dict:
         f["难例集"] = {v.get("zh", k): _p(v) for k, v in (R.get("corner") or {}).items() if (v.get("pooled") or {}).get("n")}
     else:
         f["扰动集 / 难例集"] = "本轮没跑"
+    # C 轨（只看图答题）
+    try:
+        import ctrack_report as _CR
+        cs = _CR.summary(_CR.load(D))
+        if cs:
+            f["C 轨（只看图答题，不动手）"] = {"答对": f"{cs['correct']}/{cs['n']}", "按题型": cs["by_type"]}
+            if cs.get("point_out_of_image"):
+                f["C 轨（只看图答题，不动手）"]["指点题落在图外"] = f"{cs['point_out_of_image']}/{cs['point_n']}（按 0–1000 换算后答对 {cs['point_rescaled']}）"
+    except Exception:
+        pass
     # 同组对比
     pj = D / "peers.json"
     if pj.exists():

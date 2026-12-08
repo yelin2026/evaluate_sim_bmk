@@ -95,7 +95,7 @@ def trust_html(all_eps, valid, refs, mdd_task, mdd_all):
 
 
 # ---------- 一屏摘要 ----------
-def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic, ci, dut, page_task="task.html"):
+def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic, ci, dut, page_task="task.html", ctrack=None):
     n = len(valid); k = sum(e["success"] for e in valid)
     by_t = defaultdict(list); by_c = defaultdict(list)
     for e in valid:
@@ -114,6 +114,10 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
     caps = sorted([(cid, c) for cid, c in ((cap or {}).get("capabilities") or {}).items() if c.get("score") is not None], key=lambda x: -x[1]["score"])
     if caps and caps[0][1]["score"] >= 0.3:
         strong.append(f"能力分最高：{caps[0][1].get('name_zh', caps[0][0])} {caps[0][1]['score']:.2f}")
+    if ctrack and ctrack.get("n"):
+        strong.append(f"只看图答题（C 轨）答对 {ctrack['correct']}/{ctrack['n']}（{_pct(ctrack['accuracy'])}）：多数情况看得懂场景，失败多出在动手环节"
+                      if (ctrack.get("accuracy") or 0) >= 0.75 else
+                      f"只看图答题（C 轨）答对 {ctrack['correct']}/{ctrack['n']}（{_pct(ctrack['accuracy'])}）")
     zero_c = [c for c, r, _ in crow if r == 0]
     fails = [e for e in valid if not e["success"]]
     mods = Counter((e.get("diag") or {}).get("module") for e in fails if (e.get("diag") or {}).get("module"))
@@ -125,6 +129,8 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
     fc = sum(1 for e in fails if e.get("end_reason") == "false_claim")
     if fc:
         weak.append(f"谎报完成 {fc} 个回合：模型说做完了，实际没做成")
+    if ctrack and ctrack.get("point_out_of_image") and ctrack.get("point_n") and ctrack["point_out_of_image"] / ctrack["point_n"] > 0.2:
+        weak.append(f"指点题 {ctrack['point_out_of_image']}/{ctrack['point_n']} 个点落在图外：坐标按 0–1000 归一化答的，不是像素（接口格式不稳）")
     unf = sum(1 for e in valid if (e.get("end_class") or "").startswith("unfinished"))
     if unf:
         weak.append(f"没做完就被截断 {unf} 个回合（{_pct(unf / n)}）：太慢")

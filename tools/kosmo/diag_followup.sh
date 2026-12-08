@@ -80,6 +80,32 @@ done < <("$HOST_PY" -c "
 import json,sys
 for g,v in json.load(open(sys.argv[1]))['groups'].items():
     print(g, v['filter'] or '', ' '.join(f'{k}={x}' for k,x in v['env'].items()), sep='\t')" "$F/plan.json")
+# C 轨（离线推理题，12-08 起默认跑，CTRACK=0 关）：用本批链式回合的头部录像出题，用同一个规划模型和推理强度作答。
+# 只调模型、不占 GPU，和跟进批次并行；结果目录记进 followups.json，bmk.sh report 汇成 ctrack.json（报告的 C 轨子页面）
+CT_PID=""
+if [ "${CTRACK:-1}" != 0 ] && [ "$TRACK_C" = A ]; then
+  read -r CT_API CT_EP CT_EFF < <("$HOST_PY" -c "
+import json,sys
+p=json.load(open(sys.argv[1]))['planner']
+ep=p.get('endpoint') or ''
+api='gemini' if ':generateContent' in ep or p.get('kind')=='gemini' else ('anthropic' if '/v1/messages' in ep else '-')
+print(api, ep or '-', p.get('reasoning_effort') or '-')" "$REPO/configs/agent2act/$A2A")
+  if [ "$CT_API" = - ]; then
+    log "C 轨：规划器接口认不出（只接 Gemini / Claude 桥），不跑"
+  else
+    mkdir -p "$F/ctrack"
+    (
+      cd "$REPO" || exit 1
+      site_py -m bmk.offline_qa.generate --runs "$OUTB" --out "$F/ctrack/bank" --version "$RID" > "$F/ctrack/generate.log" 2>&1 || exit 1
+      eff=(); [ "$CT_EFF" != - ] && eff=(--effort "$CT_EFF")
+      site_py -m bmk.offline_qa.run --bank "$F/ctrack/bank" --api "$CT_API" --endpoint "$CT_EP" "${eff[@]}" \
+        --workers "${CTRACK_WORKERS:-4}" --out "$F/ctrack/runs" > "$F/ctrack/run.log" 2>&1 || exit 1
+      tail -1 "$F/ctrack/run.log" > "$F/ctrack/run_dir.txt"
+    ) &
+    CT_PID=$!
+    log "C 轨：出题、作答在后台跑（$CT_API，推理强度 $CT_EFF，日志 $F/ctrack/）"
+  fi
+fi
 "$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" <<'PY'
 import json, os, sys
 f, a2a, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -91,7 +117,7 @@ json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/mani
            "robust_plan": rp if os.path.exists(rp) else ""}, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
 ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}")
-[ ${#ALL[@]} = 0 ] && { log "没有要跑的跟进批次"; exit 0; }
+[ ${#ALL[@]} = 0 ] && [ -z "$CT_PID" ] && { log "没有要跑的跟进批次"; exit 0; }
 # 等所有跟进批次结束（batch.log 最后有“全部结束”；别的机器 join 时以队列里没有待跑 / 在跑的回合为准）
 for r in "${ALL[@]}"; do
   while :; do
@@ -101,6 +127,20 @@ for r in "${ALL[@]}"; do
   done
   log "跟进批次 $r 结束"
 done
+if [ -n "$CT_PID" ]; then
+  if wait "$CT_PID" && [ -s "$F/ctrack/run_dir.txt" ]; then
+    "$HOST_PY" - "$F" <<'PY'
+import json, sys
+f = sys.argv[1]
+j = json.load(open(f + "/followups.running.json"))
+j["ctrack"] = {"bank": f + "/ctrack/bank", "run": open(f + "/ctrack/run_dir.txt").read().strip()}
+json.dump(j, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
+PY
+    log "C 轨作答完成：$(cat "$F/ctrack/run_dir.txt")"
+  else
+    log "C 轨没跑成（见 $F/ctrack/*.log），报告里 C 轨页写“本轮没有 C 轨结果”"
+  fi
+fi
 # 全部跑完才改名：bmk.sh report 只认 followups.json，跟进还在跑时出的报告不会混进半截结果
 mv "$F/followups.running.json" "$F/followups.json"
 if [ "${FOLLOWUP_REPORT:-1}" = 1 ]; then
