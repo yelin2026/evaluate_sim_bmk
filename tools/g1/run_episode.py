@@ -395,6 +395,19 @@ sim_time = 0.0
 n_physics = 0
 
 
+def arm_slew(out):
+    """Arm targets rate-limited to sonic.ARM_SLEW (as SonicLoco.tick) for the non-SONIC leg controllers (DWBC, reach
+    policy). The state restarts from the measured arm q after a gap (another controller had the arms)."""
+    ia = loco.arm_full
+    if DW_ARM["prev"] is None or n_physics - DW_ARM.get("n", -10 ** 9) > 2 * loco_every:
+        DW_ARM["prev"] = np.asarray(robot.get_joint_positions(), dtype=float)[ia].copy()
+    DW_ARM["n"] = n_physics
+    stp = sonic_mod.ARM_SLEW * sonic_mod.CONTROL_DT
+    DW_ARM["prev"] = DW_ARM["prev"] + np.clip(out[ia] - DW_ARM["prev"], -stp, stp)
+    out[ia] = DW_ARM["prev"]
+    return out
+
+
 def loco_tick():
     """One walking-policy step: legs / waist from the policy, arms from the current control target.
     SONIC: all 29 body joints from the controller (arms / waist track the control target), fingers from the target."""
@@ -405,15 +418,7 @@ def loco_tick():
             robot.apply_action(ArticulationAction(joint_positions=loco.hold(target)))
             return
         if DW is not None:       # DWBC=1: legs + waist from Decoupled WBC, arms at the client target
-            out = np.array(target, dtype=float).copy()
-            # arm slew limit as in SonicLoco.tick (a one-row arm jump threw the robot; K03 'tuck' fell without it)
-            ia = loco.arm_full
-            q_now = robot.get_joint_positions()
-            if DW_ARM["prev"] is None:
-                DW_ARM["prev"] = np.asarray(q_now, dtype=float)[ia].copy()
-            stp = sonic_mod.ARM_SLEW * sonic_mod.CONTROL_DT
-            DW_ARM["prev"] = DW_ARM["prev"] + np.clip(out[ia] - DW_ARM["prev"], -stp, stp)
-            out[ia] = DW_ARM["prev"]
+            out = arm_slew(np.array(target, dtype=float).copy())
             iw = [idx[n] for n in ("waist_roll_joint", "waist_pitch_joint", "waist_yaw_joint")]
             lw, i_lw = DW.step(np.asarray(quat, dtype=float), np.asarray(robot.get_angular_velocity(), dtype=float),
                                robot.get_joint_positions(), robot.get_joint_velocities(), ctrl["base_vel"],
@@ -422,7 +427,8 @@ def loco_tick():
             robot.apply_action(ArticulationAction(joint_positions=out))
             return
         if REACH["on"]:          # REACH_POLICY: legs from the point-reaching policy, arms at the client target
-            out = np.array(target, dtype=float).copy()
+            # arm slew as SONIC: K03 'tuck' row jumps 1.1 rad; without it the replay sub-test fell every time (12-08)
+            out = arm_slew(np.array(target, dtype=float).copy())
             if REACH_WAIST == "sonic" and REACH["waist"] is not None:
                 out[REACH["waist"][0]] = REACH["waist"][1]
             wc = [float(target[idx[n]]) for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
@@ -755,6 +761,32 @@ def reach_goal_step(dt):
 
 REACH_DEBUG = os.environ.get("REACH_DEBUG", "0") == "1"
 RDBG = {"t": 0.0, "off_t": None, "next": 0.0, "feet": None, "goal": None}
+
+
+UPPER_REC = os.environ.get("UPPER_REC", "")     # path.npz: record the control-rate body targets (K03 replay)
+_REC = {"t": [], "tgt": [], "q": [], "pos": [], "quat": [], "bv": [], "reach": []}
+
+
+def upper_rec(target, bvel):
+    """UPPER_REC: one row per control step - joint targets / positions, pelvis pose, base_vel, reach-policy flag.
+    Saved every 200 rows and at exit (names in 'names')."""
+    if not UPPER_REC:
+        return
+    p, q = robot.get_world_pose()
+    _REC["t"].append(sim_time)
+    _REC["tgt"].append(np.asarray(target, dtype=np.float32).copy())
+    _REC["q"].append(np.asarray(robot.get_joint_positions(), dtype=np.float32).copy())
+    _REC["pos"].append(np.asarray(p, dtype=np.float32))
+    _REC["quat"].append(np.asarray(q, dtype=np.float32))
+    _REC["bv"].append(np.asarray(bvel, dtype=np.float32))
+    _REC["reach"].append(bool(REACH_POLICY and REACH["on"]))
+    if len(_REC["t"]) % 200 == 0:
+        upper_rec_save()
+
+
+def upper_rec_save():
+    if UPPER_REC and _REC["t"]:
+        np.savez(UPPER_REC, names=np.array(names), **{k: np.asarray(v) for k, v in _REC.items()})
 
 
 def reach_debug(dt):
@@ -1437,6 +1469,7 @@ try:
                 target, bvel = waist_guard(target, np.asarray(bvel, dtype=float))
                 bvel = posture_guard(bvel)
                 ctrl["target"], ctrl["base_vel"] = target, bvel
+                upper_rec(target, bvel)
             elif FLOATING:           # legs / waist stay with the walking policy
                 target[loco.i_leg] = ctrl["target"][loco.i_leg]
                 target[loco.i_waist] = ctrl["target"][loco.i_waist]
@@ -1483,6 +1516,7 @@ except Exception as e:  # keep the verdict even if the policy link dies
     end_reason = f"error: {type(e).__name__}: {e}"
     log(end_reason)
 finally:
+    upper_rec_save()
     if os.environ.get("G1_GEOM"):
         geom_report("end")
     hook.end_callback(env, None, reason=None if not end_reason.startswith("error") else end_reason)

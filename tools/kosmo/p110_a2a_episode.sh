@@ -205,8 +205,30 @@ export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_
 export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
 # 宿主机模式：共享 CPFS 贴图转换缓存并发偶发卡死（见 bmk/adapters/geniesim_launch._kit_args），缺省绕开 OVTex；BMK_KIT_ARGS= 恢复原行为
 [ -n "${RUNS_DIR:-}" ] && export BMK_KIT_ARGS=${BMK_KIT_ARGS-"--/UJITSO/textures=false"}
+# 本机 Kit 缓存（12-07 测速）：宿主机模式下 Kit 的两份启动缓存都在 CPFS 上、三台开发机所有回合共用 ——
+#   驱动着色器缓存（/isaac-sim/kit/cache/nv_shadercache，上限 4000 MB，三台机器的条目互相挤掉，日志“95 percent of the
+#   driver's shadercache size limit”，n27 那轮 mm-dev8 渲染初始化 + 首帧平均约 110 s，mm-dev4 低并发时约 6 s）；
+#   UJITSO 派生数据缓存（DerivedDataCache，含 PhysX 碰撞网格 cook 结果）。
+# BMK_LOCAL_KIT_CACHE=<本机目录> 把两者放到本机盘（缺省不开 = 原来的 CPFS 共享缓存；=1 用 /tmp/bmk_kitcache_<uid>）。
+# 每台机器每个场景第一次起会冷编一遍（12-07 实测冷启动 228 s / 热 120 s）。mm-dev4b 单独起时 CPFS 缓存本来就热，本机缓存
+# 没有差别（120 s 对 119 s）；只对 mm-dev8 那种三台机器互相挤缓存的情况有用，还没在 mm-dev8 上验证，所以不缺省打开
+LKC=${BMK_LOCAL_KIT_CACHE:-}
+[ "$LKC" = 1 ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
+[ "$LKC" = 0 ] && LKC=
+if [ -n "$LKC" ]; then
+  mkdir -p "$LKC/DerivedDataCache" "$LKC/nv_shadercache"
+  # Kit 自己设驱动缓存路径（__GL_SHADER_DISK_CACHE_PATH 会被它覆盖），要用 /rtx/shaderDb/driverShaderCachePath 指过去
+  export BMK_KIT_ARGS="${BMK_KIT_ARGS:-} --/UJITSO/datastore/localCachePath=$LKC/DerivedDataCache --/rtx/shaderDb/driverShaderCachePath=$LKC/nv_shadercache --/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000} --/persistent/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000}"
+  echo "$LKC" > "$W/local_kit_cache"
+fi
 # 性能剖析：BMK_SAMPLE_PROFILE=1 时仿真主线程调用栈采样写到回合目录 sample_profile.json（bmk/adapters/sample_profiler.py）
 [ "${BMK_SAMPLE_PROFILE:-}" = 1 ] && export BMK_SAMPLE_PROFILE="$W/sample_profile.json"
+# 控制按设计的 30 Hz 仿真时间走（12-07 用户定）：Genie Sim 每个物理 tick 只执行一个物理线程调用，每控制步“写关节 → 设底盘目标
+# → 读观测”各等一个 tick，实际每步 0.055–0.068 仿真秒（约 15–18 Hz）。BMK_RPC_BATCH=1 把它们合到同一个 tick
+# （bmk/adapters/geniesim_launch._rpc_batch），每步回到约 1/30 s，回合墙钟约 -18%。机器人在仿真里动得更快，任务难度变了：
+# 真模型对比（mm-dev8，30+30 回合）成功 4 → 5/30、平均进度 0.52 → 0.41、出现 1 次摔倒，和 12-07 之前的成绩不可直接比较。
+# BMK_RPC_BATCH=0 恢复原来的行为（和旧成绩对比时用）
+export BMK_RPC_BATCH=${BMK_RPC_BATCH-1}
 RENDER_ARGS=()
 if [ "${BMK_ON_DEMAND_RENDER:-1}" = 1 ]; then
   RENDER_ARGS=(--app.on_demand_render=true)
