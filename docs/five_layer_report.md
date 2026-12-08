@@ -175,3 +175,11 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 - 早于 2026-11-25 的批次没有 run_config.json 和 CODE_VERSION，链路报告时间线只有看门狗事件。
 
 - Diagnosis 7.8 诊断结论（12-08）：make_reports.sh 先跑 `tools/kosmo/a2a_report/diag_llm.py <数据目录>`，把本页溯因数据整理成事实摘要交给 Gemini 4 Argon（Vertex，凭据 ~/.config/vertex/api_key + token.project），要求犀利、按“证据 → 根因 → 下次改”写；文中每个数字必须在事实里出现过，不合格把问题回给模型重写（最多 3 次）。结果 `<数据目录>/diag_conclusion.json`，数据没变就沿用；DIAG_LLM=0 关掉，DIAG_LLM_MODEL 换模型。7.2–7.7 标题后用“——「…」”写这一节的意义。
+
+## 12-08 面向训模型读者的补充（都在评测代码里，出报告时自动生成）
+
+- 总览最上方“一屏看懂”（insights.summary_html）：一句话水平、强项、短板、各类别成功率；之后是“没成功的回合归谁”（模型自己做错 / 太慢 / 受执行器接口影响 / 基础设施 / 判定存疑，按这个优先级逐回合判，见 insights.owner_of）和“这份成绩可信吗”（有效回合、在线与离线判定一致、参考解可行、截断比例、接口拒绝、样本能分辨的差距）。
+- 08 时间一节开头“效率与可部署性”：每次规划耗时、每回合规划次数、墙钟 / 仿真倍数、成功回合仿真用时、每次调用 token。
+- Task 页：按任务类别（判定卡编码 NAV-1… 的第一段，没有编码的按卡 id 前缀）、按场景（回合的 scene_bg，SCENE_ZH 译名）、类别 × 场景；每组成功率带 Wilson 区间、最常卡在、主要责任模块、参考解验收（创建报告 bmk_report.json 的 ref）。之后“统计口径”：主指标定义、各级区间宽度、两版对比能分辨的最小差距、分辨 20 / 10 个点要多少回合（scene_view.py）。
+- 总览最后“术语与指标口径”（scene_view.GLOSSARY）。
+- report_auto.category 改用 scene_view.task_cat：原来只认“NAV.”写法，九类 BMK 的“NAV-1”全落到“基础”。
