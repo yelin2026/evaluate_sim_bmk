@@ -456,6 +456,10 @@ def attribute(kid, row, out, S, issued, rej, dec_before, dec_after, end_t, bindi
         else:
             module = "efficiency" if row.get("end_reason") == "timeout" else "planning"
             why = f"时限内只放进 {nin} 瓶" + ("，抓空和重试耗掉了大部分时间" if n_empty >= 3 else "")
+    else:
+        stages, module, why = _generic(row, S, rej_rate, viol, ev)
+        if row.get("success"):
+            return {"stages": stages, "first_failed_stage": None, "module": None, "why": "成功", "evidence": ev}
     first_failed = next((k for k, v in stages.items() if v is None), None)
     # 通用证据：被拒候选、察觉、跌倒
     if rej:
@@ -469,6 +473,85 @@ def attribute(kid, row, out, S, issued, rej, dec_before, dec_after, end_t, bindi
     if module and any(a["noticed"] is False for a in out["aware"]) and module in ("control", "whole_body"):
         out.setdefault("secondary", []).append("monitoring")
     return {"stages": stages, "first_failed_stage": first_failed, "module": module, "why": why, "evidence": ev}
+
+
+def _cp_kind(cid, lab):
+    """检查点 → 动作类别（通用溯因用）：按 id 前缀，认不出再看中文名。"""
+    c = str(cid)
+    for pre, k in (("grasp", "grasp"), ("grip", "grasp"), ("both_hands", "grasp"), ("touch", "reach"), ("lift", "lift"),
+                   ("door", "articulate"), ("drawer", "articulate"), ("turned", "twist"), ("tight", "twist"), ("driven", "twist"),
+                   ("unlocked", "twist"), ("lid_off", "twist"), ("pour", "pour"), ("arriv", "nav"), ("stop", "nav"),
+                   ("cross", "nav"), ("asked", "dialog"), ("offered", "handover"), ("handed", "handover")):
+        if c.startswith(pre):
+            return k
+    if "转过" in lab:
+        return "twist"
+    if c == "grasp" or lab.startswith("毛巾被拿起"):
+        return "grasp"
+    return "place"
+
+
+def _generic(row, S, rej_rate, viol, ev):
+    """generative-sim-bmk 评测包等 K01–K03 以外的卡（12-08）：执行阶段 = 判定卡的检查点（按卡里的顺序，中文名按判定式翻译），
+    责任模块按首个没达成的检查点的动作类别 + 状态里的事件（抓空、滑脱、松手、跌倒）+ 执行器拒绝率 + 结束类别判。"""
+    sub = row.get("subtasks") or {}
+    zh = row.get("cp_zh") or {}
+    names = {}
+    for cid in sub:
+        lab = zh.get(cid) or cid
+        while lab in names.values():
+            lab += "′"
+        names[cid] = lab
+    stages = {names[c]: sub[c] for c in sub}
+    n_close, n_empty = len(S["closes"]), len(S["empty_closes"])
+    slips = [e for e in S["events"] if e["type"] == "slip"]
+    rels = [e for e in S["events"] if e["type"] == "release"]
+    ev.append(f"判定卡 {len(sub)} 个检查点达成 {sum(v is not None for v in sub.values())} 个；合爪 {n_close} 次，其中抓空 {n_empty} 次")
+    if row.get("success"):
+        return stages, None, "成功"
+    ff = next((c for c in sub if sub[c] is None), None)
+    kind = _cp_kind(ff, names.get(ff, "")) if ff else None
+    lab = names.get(ff, "—")
+    unfinished = str(row.get("end_class") or "").startswith("unfinished")
+    reached_prev = ff is not None and list(sub).index(ff) > 0
+    if S["first_fall_t"] is not None or "fallen" in viol:
+        return stages, "whole_body", _fall_why(S["series"], S["first_fall_t"], S, S.get("objs") or [])
+    if slips:
+        e = slips[-1]
+        mv = (e.get("base_speed") or 0) > 0.05 or abs(e.get("yaw_rate") or 0) > 5
+        return stages, ("whole_body" if mv else "control"), (
+            f"{e['t']:.0f} s 东西在手里滑脱" + (f"（底盘在动：{e.get('base_speed') or 0:.2f} m/s）" if mv else "") + f"，卡在「{lab}」")
+    if kind in ("grasp", "reach"):
+        if n_empty:
+            return stages, "grasp_plan", f"合爪 {n_close} 次里抓空 {n_empty} 次，没做到「{lab}」：抓取位姿对不准"
+        if rej_rate > 0.3:
+            return stages, "stance", f"执行器拒掉 {100 * rej_rate:.0f}% 的候选（够不着 / 逆解不收敛），没做到「{lab}」"
+        if unfinished:
+            return stages, "efficiency", f"没做完就被截断（{row.get('end_class_why') or row.get('end_class')}），还没做到「{lab}」"
+        return stages, "perception", f"没把夹爪送到目标上（没有合爪抓空、执行器也没大量拒绝），没做到「{lab}」"
+    if kind == "lift":
+        return stages, "grasp_plan", f"抓住了但没抬起来（抓法不稳），卡在「{lab}」"
+    if kind in ("articulate", "twist"):
+        if unfinished:
+            return stages, "efficiency", f"{'已经碰到 / 转动了，' if reached_prev else ''}时限内没做到「{lab}」"
+        if reached_prev:
+            return stages, "control", f"碰到了但没拉开 / 拧够，卡在「{lab}」"
+        return stages, ("stance" if rej_rate > 0.3 else "grasp_plan"), f"没碰到把手 / 盖子，卡在「{lab}」"
+    if kind == "nav":
+        return stages, ("efficiency" if unfinished else "planning"), f"没走到 / 没停在目标处：卡在「{lab}」"
+    if kind == "dialog":
+        return stages, "planning", "指令有歧义时没有主动追问澄清"
+    if kind == "pour":
+        return stages, ("efficiency" if unfinished else "control"), f"倒的量或方向不对：卡在「{lab}」"
+    if kind == "handover":
+        return stages, ("efficiency" if unfinished else "planning"), f"递交没完成：卡在「{lab}」"
+    if rels and ("drop_outside" in viol or not reached_prev):
+        return stages, "planning", f"{rels[-1]['t']:.0f} s 在目标外张开夹爪：落点没对准，卡在「{lab}」"
+    if "knock_over" in viol:
+        return stages, "control", f"碰倒了物体，卡在「{lab}」"
+    if unfinished:
+        return stages, "efficiency", f"没做完就被截断，卡在「{lab}」"
+    return stages, "planning", f"没放到目标位置：卡在「{lab}」"
 
 
 def _fall_why(ser, fall_t, S, objs):

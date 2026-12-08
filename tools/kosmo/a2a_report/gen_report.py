@@ -14,7 +14,7 @@ from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
 import compare_page  # noqa: E402  组内对比子页面
-from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
+from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed, fail_label,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
 D = Path(sys.argv[1]); OUTF = Path(sys.argv[2])
@@ -51,6 +51,19 @@ def bar(v, lo=None, hi=None, color="var(--l)", outline=False):
     v = 0 if v is None else v
     ci = "" if lo is None else f'<span class="ci" style="left:{100*lo:.1f}%;width:{100*(hi-lo):.1f}%"></span>'
     return f'<span class="tr"><span class="fl{" o" if outline else ""}" style="width:{100*v:.1f}%;--c:{color}"></span>{ci}</span>'
+
+
+CPZ = {}                     # 任务 → {检查点 id: 中文名}（a2a_report_data.py 按判定卡的判定式翻译，见 cp_names.py）
+for e in EP:
+    if e.get("cp_zh"):
+        CPZ.setdefault(e.get("spec"), {}).update(e["cp_zh"])
+
+
+def cpn(spec, cid):
+    """检查点中文名：本任务判定卡翻译的优先，K01–K03 用 report_auto.CP_ZH。"""
+    if not cid:
+        return "—"
+    return (CPZ.get(spec) or {}).get(cid) or CP_ZH.get(cid, cid)
 
 
 for e in VALID:
@@ -125,8 +138,11 @@ attr = Counter(); attr_unf = Counter()
 for e in VALID:
     if not e["success"]:
         ff = first_failed(e)
-        attr[STAGE.get(ff, ff or "未知")] += 1
-        attr_unf[STAGE.get(ff, ff or "未知")] += is_unfinished(e)
+        # 有判定卡翻译名的（generative-sim-bmk）写“任务：检查点”，K01–K03 沿用现象名（STAGE）
+        lab = (f"{TASK_ZH.get(e['spec'], e['spec'])}：{cpn(e['spec'], ff)}" if CPZ.get(e["spec"]) and ff
+               else STAGE.get(ff, cpn(e["spec"], ff) if ff else "未知"))
+        attr[lab] += 1
+        attr_unf[lab] += is_unfinished(e)
 nfail = sum(attr.values())
 ALL_D, ALL_F, ALL_U = class_counts(VALID)
 
@@ -225,8 +241,8 @@ HEADLINE["layers"] = {
                   # 责任模块（有判定的回合才计；generative-sim-bmk 的卡多数没有模块判定，对比页就退回首个失败环节）
                   "module": dict(Counter(diag_report.MOD_ZH.get(m, m) for m in ((e.get("diag") or {}).get("module") for e in _failed) if m).most_common()),
                   # 首个失败环节：按 STAGE 现象名，没有的按单步动作大类（与 Instruction 层同一套），都没有记“其他”
-                  "first_stage": dict(Counter(STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他"
-                                              for ff in (first_failed(e) for e in _failed)).most_common()),
+                  "first_stage": dict(Counter(fail_label(e) if e.get("cp_zh") else (STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他")
+                                              for e, ff in ((e, first_failed(e)) for e in _failed)).most_common()),
                   "false_claim": sum(1 for e in VALID if e.get("end_reason") == "false_claim")},
     "time": {"wall_s_per_ep": wall_total / len(VALID) if VALID else None, "sim_s_per_ep": (sum(e["sim_s"] for e in VALID) / len(VALID)) if VALID else None,
              "inference_share": inf_total / wall_total if wall_total else None,
@@ -289,7 +305,13 @@ inst_any = [r for r in inst_rows if r[2] is not None]
 w(head("overview") + "<div class='five'>")
 for lvl, color, name, val, metric, concl in META.get("five", []):
     w(f"<a href='{PAGE_OF.get(lvl, '#' + lvl)}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
-w("</div></section>")
+w("</div>")
+if META.get("conclusions"):
+    w("<div class='callout concl big-concl'><h3>本次测评结论</h3><ol>" + "".join(
+        f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
+        for c in META.get("conclusions", [])) + "</ol><p class='note'>以上是整份测评（五层）的结论，由评测代码按本轮数据自动写出；"
+      "各条的明细见对应子页面。</p></div>")
+w("</section>")
 
 # 03 Task
 w(head("task"))
@@ -359,15 +381,39 @@ w("</section>")
 
 # 04 Subtask
 w(head("subtask"))
-w("<div class='na-box'>隔离模式（从干净的起始快照单独测每个子任务）本轮未测：需要先有成功回合的存档，本轮只跑了链式。下表是链式结果：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
-w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>达成</th><th>达成率</th><th>链式条件成功率</th></tr></thead><tbody>")
+ISO = json.load(open(D / "isolation.json")) if (D / "isolation.json").exists() else None   # 隔离批（bmk.sh run 链式后自动接）
+_iso = {}
+for k, rep_ in ((ISO or {}).get("tasks") or {}).items():
+    for key, v in (rep_.get("steps") or {}).items():
+        cid, dec = (key.split("|") + ["?"])[:2]
+        if dec != "scripted":
+            _iso[(k, cid)] = v
+if ISO:
+    w("<p>两种模式：<b>链式</b> = 整个任务从头跑，统计每个检查点在“前一个检查点达成”的回合里的达成率；"
+      "<b>隔离</b> = 从该检查点的起始快照（本批链式回合存档里、前一个检查点刚达成时的状态，加小扰动）单独开跑，只判这一步。"
+      "误差累积 = 隔离成功率 − 链式条件成功率：明显为正说明前面步骤把状态带偏了。</p>")
+    _sk = ISO.get("skipped") or {}
+    if _sk:
+        w("<div class='na-box'>没跑隔离的任务：" + "；".join(f"{E(TASK_ZH.get(k, k))}（{E(str(v))}）" for k, v in sorted(_sk.items())) + "</div>")
+else:
+    w("<div class='na-box'>这批只有链式结果：它是在“链式跑完自动接隔离批”之前跑的（12-08 起 tools/bmk.sh run 默认接着跑隔离，ISOLATION=0 关掉）。"
+      "下表是链式：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
+w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
+  + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
 for k in TASKS:
     for r in sub.get(k, []):
         if r["checkpoint"] in ("cart_held", "cart_at_counter"):
             continue
-        w(f"<tr><td>{k}</td><td>{E(CP_ZH.get(r['checkpoint'], r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
-          f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td></tr>")
-w("</tbody></table></div><p class='note'>误差累积（隔离成功率 − 链式条件成功率）要隔离结果才能算，本轮不报。</p></section>")
+        iv = _iso.get((k, r["checkpoint"]))
+        isoc = ""
+        if ISO:
+            isoc = ((f"<td class='num'>{iv['success']}/{iv['n']} = {pct(iv['sr'])}（{pct(iv['ci95'][0])}–{pct(iv['ci95'][1])}）</td>"
+                     + (f"<td class='num'>{100 * iv['error_accumulation']:+.0f} 点（{100 * iv['error_accumulation_ci95'][0]:+.0f}…{100 * iv['error_accumulation_ci95'][1]:+.0f}）</td>"
+                        if iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
+                    if iv else "<td class='note'>未跑</td><td class='note'>—</td>")
+        w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
+          f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td>{isoc}</tr>")
+w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>") + "</section>")
 
 # 05 Instruction
 w(head("instruction"))
@@ -404,9 +450,7 @@ D2D3 = json.load(open(D / "diag_d2d3.json")) if (D / "diag_d2d3.json").exists() 
 w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3))
 w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
-w("<div class='callout concl'><b>本次结论</b><ol>" + "".join(
-    f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
-    for c in META.get("conclusions", [])) + "</ol></div></section>")
+w("<p class='note'>整份测评的结论在<a href='index.html'>总览页</a>“本次测评结论”。</p></section>")
 
 # 08 时间
 w(head("time"))
@@ -431,13 +475,21 @@ succ = [e for e in VALID if e["success"]]
 if succ:
     # 时限按控制步计（判定卡 clock = control_steps，30 Hz）；推理期间物理暂停、执行时实测控制频率低于 30 Hz，
     # 仿真秒会比“控制步 ÷ 30”长，不能拿仿真秒和时限比（11-27 前的版本写成了 607 s 对 300 s）
-    w("<div class='tbl'><table><thead><tr><th>回合</th><th>用掉的控制步 / 时限</th><th>折合时限内用时</th><th>仿真时钟</th></tr></thead><tbody>")
+    w("<div class='tbl'><table><thead><tr><th>BMK</th><th>布局</th><th>用掉的控制步 / 时限</th><th>折合用时 / 时限</th><th>仿真时钟</th></tr></thead><tbody>")
+    _sb = defaultdict(list)
     for e in succ:
-        lim = int(META.get("t_max", {}).get(e["spec"]) or 0)
-        su, tm, hz = e.get("steps_used"), e.get("t_max_steps"), e.get("control_hz") or 30
-        used = f"{su} / {tm}（{100 * su / tm:.0f}%）" if su and tm else "—"
-        w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='num'>{used}</td><td class='num'>{(su / hz if su else 0):.1f} s / {lim} s</td>"
-          f"<td class='num'>{e['sim_s']:.1f} s</td></tr>")
+        _sb[e["spec"]].append(e)
+    for k in [x for x in TASKS if x in _sb]:
+        es = sorted(_sb[k], key=lambda e: _lay_key(e["layout"]))
+        for i, e in enumerate(es):
+            su, tm, hz = e.get("steps_used"), e.get("t_max_steps"), e.get("control_hz") or 30
+            lim = tm / hz if tm else (META.get("t_max", {}).get(e["spec"]) or None)
+            used = f"{su} / {tm}（{100 * su / tm:.0f}%）" if su and tm else "—"
+            first = (f"<td rowspan='{len(es)}'>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}<br><span class='note'>{len(es)} 个成功回合</span></td>"
+                     if i == 0 else "")
+            w(f"<tr>{first}<td>{E(e['layout'])}</td><td class='num'>{used}</td>"
+              f"<td class='num'>{(su / hz if su else 0):.1f} s / {('—' if lim is None else f'{float(lim):.0f} s')}</td>"
+              f"<td class='num'>{e['sim_s']:.1f} s</td></tr>")
     w("</tbody></table></div><p class='note'>时限按控制步计（30 Hz）。仿真时钟更长，因为每次规划时物理暂停、执行时实测控制频率低于 30 Hz。</p>")
 else:
     w("<div class='na-box'>本轮没有成功回合，任务用时对比无数据。遥操作人类基线本轮也没有。</div>")
@@ -487,7 +539,10 @@ w(f"<tr><td>违规事件</td><td>{E(', '.join(f'{k} ×{v}' for k, v in viol.item
 w("<tr><td>错物率、扰动恢复率、人工介入率、能耗</td><td class='note'>本轮未测</td></tr>")
 w("</tbody></table></div></div><div><div class='tbl'><table><thead><tr><th>版本与复现</th><th>内容</th></tr></thead><tbody>")
 for kk, vv in META.get("versions", {}).items():
-    w(f"<tr><td>{E(kk)}</td><td>{E(str(vv))}</td></tr>")
+    link = ""
+    if kk == "评测集" and META.get("bmk_create_report"):
+        link = f"<br><a href='{E(META['bmk_create_report'])}'>创建这批 BMK 时的报告（场景、布局、参考解验收视频）→</a>"
+    w(f"<tr><td>{E(kk)}</td><td>{E(str(vv))}{link}</td></tr>")
 inval = [e for e in EP if not e.get("valid")]
 w(f"<tr><td>无效回合</td><td>{len(inval)} 个" + (": " + E("; ".join(f"{e['task']}（{e.get('invalid_reason')}）" for e in inval)) if inval else "") + "</td></tr>")
 w("</tbody></table></div></div></div></section>")
@@ -497,7 +552,7 @@ w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>规�
 for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
     why = e.get("end_class_why")
     w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='note'>{E(planner_tag(e) or '—')}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
-      f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(CP_ZH.get(e.get('first_failed_step') or '', e.get('first_failed_step') or '—'))}</td>"
+      f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(cpn(e['spec'], e.get('first_failed_step')))}</td>"
       f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
       f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")
 w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")

@@ -93,6 +93,7 @@ h5{margin:14px 0 6px;font-size:14px}
 .mbar .tr{height:14px}.method{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .method>div{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px;align-content:start}
 .method .n{font-family:var(--f-head);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.defs{margin:6px 0;padding-left:1.2em;display:grid;gap:2px}
 """
 
 
@@ -100,8 +101,14 @@ def _pct(x):
     return "—" if x is None else f"{100 * x:.0f}%"
 
 
+def _tn(k, task_zh):
+    """任务显示名：有中文名（判定卡 name_zh）就只写中文名，不再把长英文 id 一起列出（12-08）。"""
+    z = task_zh.get(k, "")
+    return z if z and z != k else k
+
+
 def _lab(e, task_zh):
-    return f"{e['spec']} {task_zh.get(e['spec'], '')} {e['layout']}"
+    return f"{_tn(e['spec'], task_zh)} {e['layout']}"
 
 
 def _intervals(series, key):
@@ -218,16 +225,14 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     tot_close = sum(len(D[e["task"]].get("closes") or []) for e in ok_diag)
     tot_loss = sum(len([v for v in D[e["task"]].get("events") or [] if v["type"] in ("slip", "release")]) for e in ok_diag)
 
-    # 7.1 方法
-    w("<h3>7.1 溯因方法与本轮核对的数据量</h3>")
-    w("<p>每个没成功的回合按三层往下追：<b>现象</b>（判定卡记的结束原因、违规）→ <b>执行阶段</b>（D1：第一个没走到的阶段）→ "
-      "<b>责任模块</b>（感知、站位、抓取规划、控制、全身协调、任务规划、决策效率；没察觉失败另记“执行监控”）。"
-      "每个结论都带证据，证据只取回合里已经存下的记录，不另跑仿真。</p>")
+    # 7.1 本轮核对的数据量（方法说明 12-08 起不写，用户：只看数据）
+    w("<h3>7.1 本轮核对的数据量</h3>")
     w("<div class='method'>"
       f"<div><span class='k'>仿真状态（20 Hz）逐帧扫描</span><span class='n'>{tot_frames:,}</span><span class='note'>帧：夹爪开合与接触、物体位姿、底盘速度 / 转速、跌倒标志、撞台面冲量、门角度</span></div>"
       f"<div><span class='k'>规划决策逐条对齐到仿真时间</span><span class='n'>{tot_dec:,}</span><span class='note'>次：每次的指令、理由、模型自述证据，按控制步对齐到状态</span></div>"
       f"<div><span class='k'>执行器拒掉的候选</span><span class='n'>{tot_rej:,}</span><span class='note'>次：逆解不收敛、超限位等，用来判“站位”</span></div>"
-      f"<div><span class='k'>合爪 / 丢失事件逐一核对</span><span class='n'>{tot_close:,} / {tot_loss:,}</span><span class='note'>次合爪（抓到没有）、次丢失（滑脱还是主动松手，模型察觉没有）</span></div>"
+      f"<div><span class='k'>合爪事件逐次核对</span><span class='n'>{tot_close:,}</span><span class='note'>次：夹爪每合上一次，看 1 s 内是否接触到目标（抓到 / 抓空）</span></div>"
+      f"<div><span class='k'>丢失事件逐次核对</span><span class='n'>{tot_loss:,}</span><span class='note'>次：手里的东西掉了（滑脱或主动张开夹爪），之后模型察觉没有</span></div>"
       "</div>")
     w("<div class='tbl'><table><thead><tr><th>责任模块</th><th>判给它的条件（规则在 diag_data.py）</th></tr></thead><tbody>"
       + "".join(f"<tr><td><span class='mtag' style='--mc:{MOD_COLOR[k]}'>{MOD_ZH[k]}</span></td><td>{E(v)}</td></tr>" for k, v in MOD_DEF.items())
@@ -240,27 +245,33 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     nf = len(fails)
     w("<div class='mbars'>")
     for m, n in mods.most_common():
-        who = "、".join(f"{e['spec']} {e['layout']}" for e in fails if D[e["task"]].get("module") == m)
+        who = "、".join(_lab(e, task_zh) for e in fails if D[e["task"]].get("module") == m)
         w(f"<div class='mbar'><span><span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]}</span></span>{bar(n / nf if nf else 0, color=MOD_COLOR[m])}"
-          f"<span class='num note'>{n}/{nf}</span></div><div class='note' style='margin:-4px 0 2px 8.3em'>{E(who)}</div>")
+          f"<span class='num note'>{n} 个</span></div><div class='note' style='margin:-4px 0 2px 8.3em'>{E(who)}</div>")
     w("</div>")
+    if not mods:
+        w("<div class='na-box'>本轮没成功的回合都没能判出责任模块（溯因数据缺失）。</div>")
+    elif sum(mods.values()) < nf:
+        w(f"<p class='note'>{nf} 个没成功的回合里 {nf - sum(mods.values())} 个没判出责任模块（溯因数据缺失）。</p>")
     if sec:
         w(f"<p class='note'>另有 {sum(sec.values())} 个回合同时记了次要责任“执行监控”：东西滑脱后，模型接下来的决策没有提到，按原计划继续。</p>")
     specs = sorted({e["spec"] for e in fails})
     ms = [m for m, _ in mods.most_common()]
-    w("<div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>{MOD_ZH[m]}</th>" for m in ms) + "<th>没成功</th></tr></thead><tbody>")
+    w("<p class='note'>下表按任务拆开：每格是判给该模块的没成功回合数（个），最后一列是该任务没成功的回合总数；“·”= 0。</p>")
+    w("<div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>{MOD_ZH[m]}</th>" for m in ms) + "<th>没成功回合（合计）</th></tr></thead><tbody>")
     for k in specs:
         fk = [e for e in fails if e["spec"] == k]
-        w(f"<tr><td>{k} {E(task_zh.get(k, ''))}</td>" + "".join(
+        w(f"<tr><td>{E(_tn(k, task_zh))}</td>" + "".join(
             f"<td class='num'>{sum(1 for e in fk if D[e['task']].get('module') == m) or '·'}</td>" for m in ms) + f"<td class='num'>{len(fk)}</td></tr>")
     w("</tbody></table></div>")
-    w("<details><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>归因</th><th>回合</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
+    w("<details><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>首个没达成的检查点</th><th>回合数</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
     for a, n in attr.most_common():
         w(f"<tr><td>{E(a)}</td><td class='num'>{n}</td><td class='num'>{n - attr_unf[a]} / {attr_unf[a]}</td><td>{bar(n / n_unsucc if n_unsucc else 0, color='var(--l-dia)')}<span class='note'>{_pct(n / n_unsucc if n_unsucc else None)}</span></td></tr>")
     w("</tbody></table></div></details>")
 
     # 7.3 执行阶段漏斗
-    w("<h3>7.3 执行阶段漏斗（D1）</h3><p class='note'>每个任务拆成执行阶段，统计全部回合里走到每个阶段的个数；“首个失败”是没成功的回合第一个没走到的阶段。</p>")
+    w("<h3>7.3 执行阶段漏斗（D1）</h3><p class='note'>每个任务按判定卡的检查点拆成执行阶段（中文名按检查点的判定条件写）。"
+      "“走到”= 全部回合里达成该阶段的回合数 / 回合总数；“首个失败”= 没成功的回合里，第一个没达成的就是这个阶段的回合数。</p>")
     by = defaultdict(list)
     for e in ok_diag:
         by[e["spec"]].append(e)
@@ -268,7 +279,9 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     for k in sorted(by):
         es = by[k]
         names = list((D[es[0]["task"]].get("stages") or {}).keys())
-        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{k} {E(task_zh.get(k, ''))}</th><th>走到</th><th>首个失败</th></tr></thead><tbody>")
+        if not names:
+            continue
+        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{E(_tn(k, task_zh))}</th><th>走到（回合）</th><th>首个失败（回合）</th></tr></thead><tbody>")
         for nm in names:
             got = sum(1 for e in es if (D[e["task"]].get("stages") or {}).get(nm) is not None)
             ff = sum(1 for e in es if not e["success"] and D[e["task"]].get("first_failed_stage") == nm)
@@ -322,7 +335,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         T.update({"dec": a.get("decisions", 0), "rej": a.get("rejected", 0), "close": len(d.get("closes") or []),
                   "empty": len(d.get("empty_closes") or []), "mis": a.get("misjudged_empty", 0), "slip": len(slips), "noticed": noticed,
                   "base": a.get("base_decisions", 0)})
-        w(f"<tr><td>{e['spec']} {e['layout']}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
+        w(f"<tr><td>{E(_lab(e, task_zh))}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
           f"<td class='num'>{a.get('rejected', 0)}</td><td class='num'>{len(d.get('closes') or [])} / {len(d.get('empty_closes') or [])}</td>"
           f"<td class='num'>{a.get('misjudged_empty', 0) or '·'}</td><td class='num'>{len(slips)} / {noticed}</td>"
           f"<td class='num'>{(d.get('carry_dist_m') or 0):.1f} m</td><td class='num'>{a.get('base_decisions', 0)}</td>"
@@ -333,8 +346,11 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
           + (f"<li>{T['mis']} 次其实已经抓住，模型却判断“合空了”并张开夹爪：手里有没有东西的判断不可靠（感知）。</li>" if T["mis"] else "")
           + (f"<li>东西滑脱 {T['slip']} 次，之后两次决策里提到的只有 {T['noticed']} 次（{_pct(T['noticed'] / T['slip'])}）：执行监控弱。</li>" if T["slip"] else "")
           + f"<li>执行器拒掉 {T['rej']} 次候选，占全部规划的 {_pct(T['rej'] / max(1, T['rej'] + T['dec']))}；底盘决策 {T['base']} 次，占 {_pct(T['base'] / max(1, T['dec']))}。</li></ul>")
-    w("<p class='note'>合爪 / 抓空按状态算：夹爪合上 1 s 内没接触到目标物体记抓空（开微波炉不计）。滑脱 = 夹爪合着却丢了接触，0.5 s 内又接上的不算；"
-      "察觉 = 滑脱后两次决策的理由或模型自述证据里提到掉了 / 滑了 / 没拿住。误判抓空 = 张开夹爪那次决策的理由写着“合空了”，而当时状态显示物体在手里。</p>")
+    w("<ul class='note defs'>"
+      "<li>抓空：夹爪合上后 1 s 内没接触到目标物体（开门、开抽屉类任务不计）。</li>"
+      "<li>滑脱：夹爪合着却丢了和物体的接触；0.5 s 内又接上的不算。</li>"
+      "<li>察觉：滑脱后的两次决策里，理由或模型自述证据提到东西掉了 / 滑了 / 没拿住。</li>"
+      "<li>误判抓空：模型下令张开夹爪时，理由写着“合空了”，而当时的状态显示物体就在手里。</li></ul>")
 
     # 7.6 专题
     k01 = [(e, D[e["task"]]) for e in sorted(ok_diag, key=lambda e: e["layout"]) if e["spec"] == "K01"]
@@ -371,7 +387,8 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     if d2d3:
         w(d2d3_html(d2d3))
     else:
-        w("<div class='na-box'>本轮未测：真值替换和难度扫描都要额外跑回合（tools/kosmo/p110_diag_bench.sh）。下表是按本轮溯因结果定的补跑方案：每个开关针对哪些失败、能回答什么。</div>")
+        w("<div class='na-box'>本轮没有 D2 / D3 的回合：这批是在“链式跑完自动接诊断批”之前跑的（12-08 起 tools/bmk.sh run 链式跑完默认接着跑隔离、真值替换和难度扫描，"
+          "DIAG=0 关掉）。下表是按本轮溯因结果，每个开关针对哪些失败、能回答什么。</div>")
     plan = [
         ("O1 真值目标", "每次决策把目标物体 / 目标点在当前底盘坐标系下的真值坐标接到指令后", f"感知类失败：误判抓空 {perc_n} 次", "成功率涨多少 = 找目标 / 看清相对位置的缺口"),
         ("O2 真值站位", "开局底盘直接放到参考操作位，并告诉模型已在站位", f"站位类失败：{'、'.join(stance_eps) or '无'}", "挡门、够不着是不是主因"),

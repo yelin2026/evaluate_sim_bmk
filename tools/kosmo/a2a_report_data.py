@@ -21,6 +21,7 @@ from bmk.state import state_from_dict         # noqa: E402
 from bmk import scoring, capability           # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent / "a2a_report"))
 from diag_data import episode_diag            # noqa: E402  Diagnosis 层逐回合溯因（阶段、责任模块、证据）
+import cp_names                                # noqa: E402  检查点中文名（按判定卡的判定式翻译）
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 RUNS = [Path(p) for p in sys.argv[2:]]
@@ -349,6 +350,12 @@ for task, plist in sorted(parts.items()):
             "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
             "planner": planner_actual(ep, planner_of(run)),
         }
+        # 检查点中文名（12-08：generative-sim-bmk 的卡只有英文 id，报告里 done / in_1 / turned 看不懂）
+        if spec_d is not None:
+            try:
+                row["cp_zh"] = cp_names.labels(spec_d, m["bindings"], contract)
+            except Exception:
+                row["cp_zh"] = {}
         # 本回合自己的规划调用（各段回合目录的 llm_usage.jsonl）：按推理强度计数。机器共用的 bridge_calls.jsonl 按时间窗取，
         # 同时跑的几批（如 high / low 两档并行）会混在一起，推理强度以这里为准（12-07）
         _eff = Counter()
@@ -506,7 +513,16 @@ def code_version():
     if cv.exists():
         return cv.read_text().strip()
     vs = []
+    # 合并后的数据目录（如 n27_final_*：各回合是指向原批次回合目录的链接）没有自己的快照：按回合链接找回原批次
+    srcs = []
     for run in RUNS:
+        srcs.append(run)
+        for ep in run.iterdir() if run.is_dir() else []:
+            if ep.is_symlink():
+                r = ep.resolve().parent
+                if r not in srcs:
+                    srcs.append(r)
+    for run in srcs:
         f = run.parent.parent / "runs" / run.name / "code" / "CODE_VERSION"
         if f.exists() and f.read_text().strip() not in vs:
             vs.append(f.read_text().strip())
