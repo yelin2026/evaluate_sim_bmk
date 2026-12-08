@@ -39,6 +39,8 @@ for p in pages:
 
 
 def fix(html: str) -> str:
+    # 视频一律点了才下载（打开页面不拉视频，也不拉元数据）
+    html = re.sub(r"preload=(['\"])(?:metadata|auto)\1", "preload='none'", html)
     html = html.replace("../pipeline/index.html", "pipeline.html")
     if a.create_report_url:
         html = html.replace("bmk_report/index.html", a.create_report_url)
