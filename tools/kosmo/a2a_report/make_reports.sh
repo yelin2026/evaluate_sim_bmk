@@ -10,6 +10,8 @@ PY=${PY:-python3}
 # meta_static.py 按 BMK_REPORT_DATA 换成按数据算的说明（meta_dynamic.py）；直接调本脚本时没设，补上（12-08：漏了会退回 kosmo 茶水间的固定说明）
 export BMK_REPORT_DATA="${BMK_REPORT_DATA:-$D}"
 "$PY" "$HERE/build_meta.py" "$D" >/dev/null
+# Diagnosis 7.8 诊断结论：大模型按本页数据写（数据没变就沿用上次的；失败不拦报告，页面写明原因）
+"$PY" "$HERE/diag_llm.py" "$D" || echo "[make_reports] 诊断结论没写成（diag_llm.py），报告照出"
 "$PY" "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
 # 创建这批 BMK 时的报告（build_meta.py 找到的）：链接到 five_layer/bmk_report/，版本表“评测集”指向它（视频 100+ MB，不拷）
 CR=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bmk_create_report_dir") or "")' "$D/meta.json")

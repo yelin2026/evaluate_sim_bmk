@@ -448,7 +448,8 @@ w("</section>")
 # 07 Diagnosis
 w(head("diagnosis"))
 D2D3 = json.load(open(D / "diag_d2d3.json")) if (D / "diag_d2d3.json").exists() else None   # 7.7 实测（diag_bench_report.py）
-w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3))
+DCON = json.load(open(D / "diag_conclusion.json", encoding="utf-8")) if (D / "diag_conclusion.json").exists() else None   # 7.8（diag_llm.py）
+w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3, DCON))
 w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
 w("<p class='note'>整份测评的结论在<a href='index.html'>总览页</a>“本次测评结论”。</p></section>")
