@@ -7,6 +7,8 @@
 #        Gemini proxy tools/gemini_vertex_proxy.py 18990 for type gemini; default by planner type), CAMS (default head,left_wrist,right_wrist),
 #        MAX_S (default 65), VIDEO=1 (save third-person + head frames), START_POSE ("x,y,yaw" or "oracle" = BMK2
 #        reference stance from kosmo/oracle_plans/mw_<L>.json, default; "layout" = the task file's pose)
+#   generated tasks (generative-sim-bmk, not kosmo): SCENE (task USD, run_episode.py --scene), BINDINGS_FILE (judge
+#        bindings json instead of bmk.kosmo_layout), CONTRACT (BMK_CONTRACT); START_POSE then defaults to "layout"
 # Processes: Agent2Act serve_llm.py on port_base (CoRobot), tools/g1/a2a/g1_a2a_bridge.py on port_base+1
 # (g1-bmk/0.1), tools/g1/run_episode.py as the client. Outputs in <out_dir>:
 #   hook/<run>/ (result.json, states.jsonl ... from the judge hook), sim.log, server.log, bridge.log,
@@ -20,7 +22,8 @@ BASE=${BASE:-fixed}                                   # fixed | floating (walkin
 CONTROL_HZ=${CONTROL_HZ:-$([ "$BASE" = floating ] && echo 25 || echo 30)}
 # floating starts where the task file puts the robot (aisle start); fixed uses the BMK2 reference stance
 CAMS=${CAMS:-head,left_wrist,right_wrist}; MAX_S=${MAX_S:-95}
-START_POSE=${START_POSE:-$([ "$BASE" = floating ] && echo layout || echo oracle)}
+SCENE=${SCENE:-}; BINDINGS_FILE=${BINDINGS_FILE:-}; CONTRACT=${CONTRACT:-}
+START_POSE=${START_POSE:-$([ "$BASE" = floating ] || [ -n "$SCENE" ] && echo layout || echo oracle)}
 A2F=${A2F:-$CODE/third_party/Agent2FootAct}           # tools/g1/a2a/fetch_agent2footact.sh puts the pinned commit there
 SPEC=${SPEC:-specs/tasks/K01.yaml}
 A2A_DIR=${A2A_DIR:-/workspace/source/agent2act}
@@ -42,7 +45,11 @@ PTYPE=$(python3 -c "import json;print(json.load(open('$A2F/src/agent2footact/rob
 PYTHONPATH="$A2F_PY${PYTHONPATH:+:$PYTHONPATH}" /usr/bin/python3.12 -m agent2footact.config --template "$A2A_CFG" --control-hz "$CONTROL_HZ" "${FL[@]}" \
   --llm-port "$LLM_PORT" --out "$W/a2a_config.json" || { echo "a2a config failed" > "$W/preflight_failed"; exit 3; }
 cd "$CODE"
-python3 -m bmk.kosmo_layout bindings --only "$KOSMO/tasks/$TASK/$LEVEL.usda" > "$W/bindings.json" || { echo "bindings failed" > "$W/preflight_failed"; exit 3; }
+if [ -n "$BINDINGS_FILE" ]; then
+  cp "$BINDINGS_FILE" "$W/bindings.json" || { echo "bindings file $BINDINGS_FILE missing" > "$W/preflight_failed"; exit 3; }
+else
+  python3 -m bmk.kosmo_layout bindings --only "${SCENE:-$KOSMO/tasks/$TASK/$LEVEL.usda}" > "$W/bindings.json" || { echo "bindings failed" > "$W/preflight_failed"; exit 3; }
+fi
 SP=""
 if [ "$START_POSE" = oracle ]; then
   SP=$(python3 -c "import json;d=json.load(open('$CODE/kosmo/oracle_plans/mw_$LEVEL.json'));print('%.4f,%.4f,%.2f'%(d['base'][0],d['base'][1],d['yaw']))")
@@ -55,6 +62,7 @@ cat > "$W/episode.json" <<JSON
  "base": "$BASE", "control_hz": $CONTROL_HZ, "pre_run": $([ "$BASE" = fixed ] && echo true || echo false),
  "planner": $(python3 -c "import json;p=json.load(open('$W/a2a_config.json'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','endpoint','reasoning_effort')}))"),
  "cams": "$CAMS", "max_s": $MAX_S, "start_pose": "$SP", "start_pose_source": "$START_POSE", "spec": "$SPEC",
+ "scene": "$SCENE", "contract": "$CONTRACT",
  "port_base": $PB, "host": "$(hostname)", "gpu": "${P110_GPU:-}"}
 JSON
 cd "$A2A_DIR"
@@ -73,6 +81,8 @@ LEFT=86400; [ "$DEADLINE" -gt 0 ] && LEFT=$(( DEADLINE - $(date +%s) ))
 cd "$CODE"
 VID=(); [ "${VIDEO:-1}" = 1 ] && VID=(--video "$W/video")
 SPA=(); [ -n "$SP" ] && SPA=("--start-pose=$SP")
+[ -n "$SCENE" ] && SPA+=(--scene "$SCENE")
+[ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
 BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$W/bindings.json")" \
   timeout "$LEFT" python3 "$CODE/tools/g1/run_episode.py" --task "$TASK" --level "$LEVEL" --policy "127.0.0.1:$((PB + 1))" \
   --base "$BASE" --control-hz "$CONTROL_HZ" --cams "$CAMS" --depth --max-s "$MAX_S" "${SPA[@]}" "${VID[@]}" > "$W/sim.log" 2>&1
