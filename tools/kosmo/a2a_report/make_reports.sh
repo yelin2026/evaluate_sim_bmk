@@ -7,6 +7,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 D="${1:?数据目录}"; OUT="${2:-$D/report}"
 PY=${PY:-python3}
+# meta_static.py 按 BMK_REPORT_DATA 换成按数据算的说明（meta_dynamic.py）；直接调本脚本时没设，补上（12-08：漏了会退回 kosmo 茶水间的固定说明）
+export BMK_REPORT_DATA="${BMK_REPORT_DATA:-$D}"
 "$PY" "$HERE/build_meta.py" "$D" >/dev/null
 "$PY" "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
 # 创建这批 BMK 时的报告（build_meta.py 找到的）：链接到 five_layer/bmk_report/，版本表“评测集”指向它（视频 100+ MB，不拷）
