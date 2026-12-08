@@ -434,6 +434,7 @@ for k in TASKS:
                      + (f"<td class='num'>{100 * iv['error_accumulation']:+.0f} 点（{100 * iv['error_accumulation_ci95'][0]:+.0f}…{100 * iv['error_accumulation_ci95'][1]:+.0f}）</td>"
                         if iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
                     if iv else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
+                                else "<td class='note'>不跑（原因见上）</td><td class='note'>—</td>" if k in ((ISO or {}).get("skipped") or {})
                                 else "<td class='note'>未跑</td><td class='note'>—</td>"))
         w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
           f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td>{isoc}</tr>")
