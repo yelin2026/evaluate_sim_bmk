@@ -15,7 +15,10 @@ TASK=$1; SPEC=$2; BIND_FILE=$3; PORT=$4; GF=$5; DEADLINE=$6; SCALE=${7:-1}; A2A_
 export PATH=$HOME/.local/bin:$PATH
 # 宿主机模式：包装脚本设好 LD_LIBRARY_PATH 之后再补镜像里靠绝对路径找的库目录（站点 HOST_LD_EXTRA；不补 ffmpeg 起不来，录像全空）
 [ -n "${BMK_LD_EXTRA:-}" ] && export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$BMK_LD_EXTRA"
-W=$OUT/$TASK
+# 回合目录名可以带后缀 <genie_sim 任务>__ISO_<检查点>_r<k>（子任务隔离模式，tools/kosmo/diag_followup.py）：同一个任务的
+# 几个隔离回合各有各的目录；仿真、清单查找都用后缀前的 genie_sim 任务名
+EPTAG=$TASK; TASK=${TASK%%__ISO_*}
+W=$OUT/$EPTAG
 mkdir -p "$W"
 date +%s > "$W/start_epoch"
 [ -n "$RESTORE" ] && echo "$RESTORE" > "$W/restore_from"     # 额度用完中断后从存档续跑（看门狗 tools/kosmo/p110_a2a_watchdog.py）
@@ -34,9 +37,11 @@ def get(path):
     for k in (path or "").split("."):
         v = v.get(k) if isinstance(v, dict) else None
     return v
-if m and m.get("kosmo_task") and (o2 or a):      # 起点插值只对 kosmo 任务定义了
-    cfg = ref.get(m["kosmo_task"], {})
-    st = get(cfg.get("stance"))
+cfg = ref.get((m or {}).get("kosmo_task") or "", {})
+# 站位：kosmo 任务按 kosmo_g2m.json；其它任务（generative-sim-bmk）用清单条目自带的 "stance"（[x, y, yaw_deg]，
+# 链式跑完的诊断跟进批次由 tools/kosmo/diag_followup.py 写进跟进清单：bindings.geo.goal_stance 或链式成功回合的实测站位）
+if m and (o2 or a) and (cfg or isinstance(m.get("stance"), list)):
+    st = get(cfg.get("stance")) if cfg else m["stance"]
     if st:
         r = m["robot"]
         al = 0.0 if o2 else float(a)
@@ -55,6 +60,7 @@ if [ -n "$START" ]; then export BMK_ROBOT_START="$START"; echo "$START" > "$W/ro
 if [ -n "$SHIFT" ]; then export BMK_OBJ_SHIFT="$SHIFT"; echo "$SHIFT" > "$W/obj_shift"; fi
 [ -n "${ORACLE:-}" ] && echo "$ORACLE" > "$W/oracle"
 cpath() { case "$1" in /*) echo "$1" ;; *) echo "$CODE/$1" ;; esac; }   # manifest 里的路径：相对代码根目录，或绝对路径
+mabs() { local f o=; for f in ${1//,/ }; do o="$o${o:+,}$(cpath "$f")"; done; echo "$o"; }   # 逗号分隔的清单 → 绝对路径
 # 资产契约：条目给了 contract（generative-sim-bmk 生成的任务都给）就用它，判定器靠它找到物体；没给用缺省（kosmo 任务）
 CONTRACT=$(python3 - "$CODE" "$TASK" "${MANIFEST:-}" <<'PY'
 import json, os, sys
@@ -96,7 +102,7 @@ else
   # 诊断层 D2：O1 / O2 / O3 / O4 把真值提示接到指令后（O2 另外开局就把底座放到站位，见下）（tools/kosmo/a2a_oracle_serve.py）；O1 要钩子写真值文件
   if echo ",${ORACLE:-}," | grep -qE ",(O1|O2|O3|O4),"; then
     SERVE="$CODE/tools/kosmo/a2a_oracle_serve.py"
-    export ORACLE_TASK="$TASK" ORACLE_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" ORACLE_LOG="$W/oracle_hints.jsonl"
+    export ORACLE_TASK="$TASK" ORACLE_MANIFEST="$(mabs "${MANIFEST:-}")" ORACLE_LOG="$W/oracle_hints.jsonl"
     echo ",$ORACLE," | grep -q ",O1," && export BMK_TARGET_FILE="$W/targets.json"
   fi
   # 三轨测评（docs/three_track_eval.md）。TRACK=A 技能轨（主榜）：Agent2Act + 技能（tools/skills/a2a_skill_serve.py，
@@ -109,7 +115,7 @@ else
     # 技能代码在子模块 g2_agent（tools/skills 等是指过去的链接）；真值替换 / 真值检查由评测插件 skill_eval 提供
     export SKILL_EVAL_PLUGIN=skill_eval EVAL_PP="$CODE"
     export BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" SKILL_HOOK_DIR="$W/hook" \
-      SKILL_MANIFEST="$(echo "${MANIFEST:-}" | sed "s#\([^,]*\)#$CODE/\1#g")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-20} SKILL_GT_NOISE="${SKILL_GT_NOISE:-}"
+      SKILL_MANIFEST="$(mabs "${MANIFEST:-}")" SKILL_GT="${SKILL_GT:-}" SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-20} SKILL_GT_NOISE="${SKILL_GT_NOISE:-}"
     # 导航地图 / 地名表按场景选（bmkgen 超市 BMK = genie sandbox store；其余 = kosmo 茶水间）
     # 12-03：原来只按任务名认（*mk_store*），bmkgen 别的超市项目（mk_a2_* 等）全落到茶水间地图，起点在障碍里 → no_path。
     # 改按清单里这个任务的 scene_usd 实际引用的背景判断（超市及其加工作台 / 门槛的变体都在 background/sandbox/store/ 下；
@@ -173,7 +179,12 @@ else
   [ -n "${EVAL_PP:-}" ] && PP="$PP:$EVAL_PP"
   # 每次模型调用的步数 / 输入输出 token / 用时（tools/tracks/llm_usage.py）：所有 Agent2Act 启动脚本都经 a2a_usage_serve.py 包一层
   export LLM_USAGE_LOG="$W/llm_usage.jsonl"
-  PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  # 子任务隔离模式：这一回合只考一个检查点，指令换成该检查点的子目标说法（diag_followup.py 写在绑定文件旁边，
+  # tools/kosmo/a2a_instr_serve.py 在 Agent2Act 解析观测时替换）
+  if [ -f "${BIND_FILE%.bind.json}.instr.txt" ]; then
+    export A2A_INSTRUCTION_OVERRIDE="$(cat "${BIND_FILE%.bind.json}.instr.txt")"; cp "${BIND_FILE%.bind.json}.instr.txt" "$W/instruction_override.txt"
+  fi
+  PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 ${A2A_INSTRUCTION_OVERRIDE:+"$CODE/tools/kosmo/a2a_instr_serve.py"} "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
 A2A=$!

@@ -3,7 +3,9 @@
   →（可选）诊断层 D2 / D3（diag_d2d3_build.sh）→ 五层测评报告 + 仿真链路报告（make_reports.sh）。
 和看门狗 p110_a2a_watchdog.py 收尾那段做的一样，只是路径都是真实路径，不依赖 P110 的容器挂载。
 
-  python3.12 bmk_report.py <报告数据目录> <run 输出目录>... [--diag <诊断批次目录>...] [--no-video] [--font <ttc>] [--title-suffix 文字]
+  python3.12 bmk_report.py <报告数据目录> <run 输出目录>... [--diag <诊断批次目录>...] [--isolation <隔离批次目录>... --followup-plan <plan.json>]
+                           [--no-video] [--font <ttc>] [--title-suffix 文字]
+诊断跟进（链式跑完自动起的批次，tools/kosmo/diag_followup.sh）由 tools/bmk.sh report 自动带上 --diag / --isolation。
 """
 import argparse
 import json
@@ -17,6 +19,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("data")
 ap.add_argument("runs", nargs="+")
 ap.add_argument("--diag", nargs="*", default=[], help="诊断层批次目录（p110_diag_bench.sh / bmk.sh diag 跑的）：出 diag_d2d3.json，报告 7.7 节用")
+ap.add_argument("--isolation", nargs="*", default=[], help="子任务隔离批次目录（diag_followup.sh 起的）：出 isolation.json，报告 Subtask 页用")
+ap.add_argument("--followup-plan", default="", help="诊断跟进的 plan.json（隔离回合 → 检查点的对应、没跑的原因）")
 ap.add_argument("--no-video", action="store_true")
 ap.add_argument("--video-jobs", type=int, default=int(os.environ.get("BMK_REPORT_VIDEO_JOBS") or 0),
                 help="同时剪几个评测视频（缺省 min(8, CPU 数 / 4)）；12-04：原来一个接一个剪，56 个回合要 1 小时")
@@ -84,6 +88,10 @@ if not a.no_video:
 if a.diag:
     env = dict(os.environ, PY=PY)
     run(["bash", CODE / "tools/kosmo/diag_d2d3_build.sh", D] + a.diag, env=env)
+
+# 4b) 子任务隔离：隔离回合按检查点汇总，和链式条件成功率比（误差累积）
+if a.followup_plan:
+    run([PY, CODE / "tools/kosmo/diag_followup.py", "isolation", D] + a.isolation + ["--plan", a.followup_plan])
 
 # 5) 两份报告
 r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
