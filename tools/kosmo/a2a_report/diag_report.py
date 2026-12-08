@@ -385,7 +385,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     eff_eps = [f"{e['spec']} {e['layout']}" for e in fails if D[e["task"]].get("module") == "efficiency"]
     w("<h3>7.7 能力上限增益与能力边界（D2 / D3）</h3>")
     if d2d3:
-        w(d2d3_html(d2d3))
+        w(d2d3_html(d2d3, task_zh))
     else:
         w("<div class='na-box'>本轮没有 D2 / D3 的回合：这批是在“链式跑完自动接诊断批”之前跑的（12-08 起 tools/bmk.sh run 链式跑完默认接着跑隔离、真值替换和难度扫描，"
           "DIAG=0 关掉）。下表是按本轮溯因结果，每个开关针对哪些失败、能回答什么。</div>")
@@ -416,7 +416,7 @@ def _pct(v):
     return "—" if v is None else f"{v * 100:.0f}%"
 
 
-def d2d3_html(r):
+def d2d3_html(r, task_zh=None):
     """7.7 实测部分：diag_bench_report.py 写的 diag_d2d3.json。"""
     o = []
     w = o.append
@@ -446,7 +446,7 @@ def d2d3_html(r):
             w("<div class='verdict'>" + "".join(lines) + "</div>")
         for spec in sorted(d2, key=lambda s: (s == "ALL", s)):
             res = d2[spec]
-            w(f"<h5>{'合计' if spec == 'ALL' else E(spec)}</h5><div class='tbl'><table><thead><tr><th>组</th><th>回合</th><th>成功</th>"
+            w(f"<h5>{'合计' if spec == 'ALL' else E(_tn(spec, task_zh or {}))}</h5><div class='tbl'><table><thead><tr><th>组</th><th>回合</th><th>成功</th>"
               "<th>成功率（Wilson 95%）</th><th>平均进度</th><th>比对照提升（Newcombe 95%）</th><th>判定</th></tr></thead><tbody>")
             for g in sorted(res, key=order):
                 v = res[g]
@@ -474,7 +474,7 @@ def d2d3_html(r):
                 bd = rep.get("boundary")
                 ci = rep.get("boundary_ci95")
                 bt = (f"能力边界 ≈ {bd:.2f} m" + (f"（95% 区间 {ci[0]:.2f}–{ci[1]:.2f} m）" if ci else "")) if bd is not None else stz.get(rep.get("boundary_status"), rep.get("boundary_status") or "—")
-                w(f"<h5>{'合计' if spec == 'ALL' else E(spec)} · {who}：{bt}</h5>")
+                w(f"<h5>{'合计' if spec == 'ALL' else E(_tn(spec, task_zh or {}))} · {who}：{bt}</h5>")
                 w("<div class='tbl'><table><thead><tr><th>离站位（m，该档平均）</th><th>回合</th><th>成功</th><th>成功率（Wilson 95%）</th><th>单调拟合</th></tr></thead><tbody>"
                   + "".join(f"<tr><td class='num'>{lv['value']:.2f}</td><td class='num'>{lv['n']}</td><td class='num'>{lv['success']}</td>"
                             f"<td class='num'>{_pct(lv['sr'])}（{_pct(lv['ci95'][0])}–{_pct(lv['ci95'][1])}）</td><td class='num'>{_pct(lv['fit'])}</td></tr>"
