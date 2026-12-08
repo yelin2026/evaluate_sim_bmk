@@ -239,7 +239,11 @@ class Robust:
             self._safe("obj_jitter", self._jitter, self.cfg["obj_jitter"])
         stage_jobs = [(k, fn, self.cfg[k]) for k, fn in (("light", self._light), ("spawn", self._spawn)) if self.cfg.get(k)]
         if stage_jobs:
-            self.env.api_core.run_on_physics_loop(lambda: [self._safe(k, fn, v) for k, fn, v in stage_jobs])
+            def _jobs():
+                for k, fn, v in stage_jobs:
+                    self._safe(k, fn, v)
+                print(f"[bmk_hook] 扰动 / 难例（舞台）：{self.report}", flush=True)
+            self.env.api_core.run_on_physics_loop(_jobs)
 
     def finish(self) -> None:
         """回合结束：干扰物掉下支撑面（底面比放下时低 5 cm 以上）记 fell。"""
