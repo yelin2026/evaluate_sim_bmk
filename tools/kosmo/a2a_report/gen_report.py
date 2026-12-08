@@ -195,6 +195,16 @@ w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short'
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
 w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
 
+# 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径；总览的一屏摘要也用
+import scene_view  # noqa: E402
+import insights  # noqa: E402
+from diag_data import MODULE_SHORT as _MS  # noqa: E402
+REFS = scene_view.create_refs(META)
+_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, REFS)
+
+# 一屏看懂：页面最上方（12-08 用户：第一屏就能看到结论）
+w(insights.summary_html(VALID, TASK_ZH, TASK_CAT, inst_rows, cap, _MS, official_basic, official_basic_ci, DUT))
+
 # 01 封面
 w(head("cover") + "<div class='cover'>")
 w(f"<div><span class='k'>被测模型</span><div class='big' style='font-size:20px'>{E(DUT)}</div><dl class='meta'>")
@@ -311,14 +321,17 @@ if META.get("conclusions"):
         f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
         for c in META.get("conclusions", [])) + "</ol><p class='note'>以上是整份测评（五层）的结论，由评测代码按本轮数据自动写出；"
       "各条的明细见对应子页面。</p></div>")
+# 失败归属、可信度（12-08 用户：分清模型的问题和评测器 / 执行器的问题；成绩可不可信）
+_own, _ = insights.owners_html(VALID, TASK_ZH)
+w(_own)
+_p_all = sum(e["success"] for e in VALID) / len(VALID) if VALID else 0
+_nt = sorted(len([e for e in VALID if e["spec"] == k]) for k in {e["spec"] for e in VALID})
+w(insights.trust_html(EP, VALID, {k: v for k, v in REFS.items() if k in TASK_CAT},
+                      scene_view.mdd(_p_all, _nt[len(_nt) // 2] if _nt else 0), scene_view.mdd(_p_all, len(VALID))))
 w("</section>")
 
 # 03 Task
 w(head("task"))
-# 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径
-import scene_view  # noqa: E402
-from diag_data import MODULE_SHORT as _MS  # noqa: E402
-_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, scene_view.create_refs(META))
 w(_sv)
 w(scene_view.stats_html(VALID, TASK_CAT))
 w("<h3>逐任务</h3>")
@@ -464,6 +477,7 @@ w("<p class='note'>整份测评的结论在<a href='index.html'>总览页</a>“
 
 # 08 时间
 w(head("time"))
+w(insights.efficiency_html(VALID, S.get("bridge") or {}))
 gpu_h = META.get("gpu_hours")
 w("<div class='tbl'><table><thead><tr><th>层</th><th>回合数</th><th>仿真时长</th><th>环境墙钟（单环境累计）</th><th>GPU 时</th><th>平均每回合墙钟</th></tr></thead><tbody>")
 w(f"<tr><td>Task（链式）</td><td class='num'>{len(VALID)}</td><td class='num'>{T.get('sim_s_total', 0)/60:.1f} min</td><td class='num'>{wall_total/3600:.1f} h</td>"
