@@ -37,12 +37,7 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:76ch}code{font-fam
 .big-concl{margin-top:18px;padding:16px 20px;gap:10px}.big-concl h3{margin:0;font-size:20px}.big-concl ol{gap:14px;font-size:16px}.big-concl ol>li>b{font-size:17px;margin-bottom:2px}.big-concl ul{font-size:15px;gap:4px;padding-left:1.1em}.big-concl ul li{line-height:1.6}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;width:max-content}.seg button{font:inherit;font-size:13px;padding:4px 14px;border:0;background:var(--surface);color:var(--muted);cursor:pointer}.seg button.on{background:var(--accent);color:#fff}.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}#clipgroups{display:grid;gap:18px}.cg{display:grid;gap:8px}
 @media (max-width:720px){.cover{grid-template-columns:1fr 1fr}.cover>div:first-child{grid-column:1/-1}}
-"""
-
-
-def generator_note(script):
-    """页脚：本页由哪个评测代码文件、哪个代码版本生成（报告只由评测代码出，页面版本能对回代码）。
-    代码版本优先读 git（工作站），没有 git 时读批跑同步代码时写的 CODE_VERSION（P110）。.xs td.c{text-align:center;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--ok) var(--a),transparent)}
+.xs td.c{text-align:center;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--ok) var(--a),transparent)}
 .xs td.c small{display:block;font-size:11px;opacity:.75}
 .glance .gl-one{font-size:16px;line-height:1.6;margin:4px 0 10px}
 .gl-two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.gl-two ul{margin:2px 0;padding-left:1.2em;display:grid;gap:3px}
@@ -53,6 +48,11 @@ background:color-mix(in srgb,var(--ok) var(--a),var(--surface));min-width:7em}.g
 .kpis b{font-family:var(--f-head);font-size:20px}.kpis span{font-size:13px}.kpis small{font-size:12px;color:var(--muted)}
 .pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.pill.warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--fg)}
 """
+
+
+def generator_note(script):
+    """页脚：本页由哪个评测代码文件、哪个代码版本生成（报告只由评测代码出，页面版本能对回代码）。
+    代码版本优先读 git（工作站），没有 git 时读批跑同步代码时写的 CODE_VERSION（P110）。"""
     import subprocess
     from pathlib import Path
     repo = Path(__file__).resolve().parents[3]

@@ -29,3 +29,8 @@ def test_pages_render():
     assert "一屏看懂" in s and "整类做不成：液体" in s and "导航任务" in s
     assert "可信吗" in I.trust_html(V, V, {"nav": "5/5"}, 0.7, 0.13)
     assert "每次规划平均耗时" in I.efficiency_html(V, {})
+
+
+def test_styles_in_stylesheet():
+    import report_style
+    assert ".gl-two" in report_style.CSS and ".xs td.c" in report_style.CSS and ".kpis" in report_style.CSS
