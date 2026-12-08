@@ -599,6 +599,14 @@ w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2
 # Diagnosis 再分一级（12-08 用户：诊断页太长）：主页 = 读图总图 + 7.9 诊断结论；7.1–7.8 每节一个子页面
 import re as _re  # noqa: E402
 DSUB = []                     # [(文件, 小节号, 标题)]，按小节顺序
+
+
+def _h3title(block):
+    """小节标题：只取 <h3> 那一行，去掉“——「意义」”。"""
+    m = _re.search(r"<h3>(.*?)</h3>", block, _re.S)
+    return _re.sub(r"<[^>]+>", "", (m.group(1) if m else "").split("<span class='hmean'>")[0]).strip()
+
+
 _dh = "".join(PAGES["diagnosis.html"])
 _cuts = [(m.start(), int(m.group(1))) for m in _re.finditer(r"<h3>7\.(\d)", _dh)]
 if _cuts:
@@ -610,9 +618,9 @@ if _cuts:
     for n_ in sorted(_blocks):
         if n_ == 9:
             continue
-        t_ = _re.sub(r"<[^>]+>", "", _blocks[n_][0].split("<span class='hmean'>")[0]).strip()
+        t_ = _h3title(_blocks[n_][0])
         DSUB.append((f"diagnosis-7-{n_}.html", n_, t_))
-    _main_t = _re.sub(r"<[^>]+>", "", (_blocks.get(9) or [""])[0].split("<span class='hmean'>")[0]).strip() or "7.9 诊断结论"
+
 
     _CUR = " aria-current='page'"
 
