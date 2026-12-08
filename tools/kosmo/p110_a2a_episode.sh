@@ -17,7 +17,7 @@ export PATH=$HOME/.local/bin:$PATH
 [ -n "${BMK_LD_EXTRA:-}" ] && export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$BMK_LD_EXTRA"
 # 回合目录名可以带后缀 <genie_sim 任务>__ISO_<检查点>_r<k>（子任务隔离模式，tools/kosmo/diag_followup.py）：同一个任务的
 # 几个隔离回合各有各的目录；仿真、清单查找都用后缀前的 genie_sim 任务名
-EPTAG=$TASK; TASK=${TASK%%__ISO_*}
+EPTAG=$TASK; TASK=${TASK%%__ISO_*}; TASK=${TASK%%__ROB_*}   # __ROB_<维度>_r<k>：扰动集 / 难例集回合（tools/kosmo/robust_followup.py）
 W=$OUT/$EPTAG
 mkdir -p "$W"
 date +%s > "$W/start_epoch"

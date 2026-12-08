@@ -197,8 +197,23 @@ def load_card(code: Path, spec: str) -> dict:
 
 
 # ---------------------------------------------------------------- plan
+def snapshot_at(snap: Path, t: float):
+    """snapshots.jsonl 里 t ≤ 秒的最后一份（同 geniesim_snapshot.load_snapshot，不依赖仿真环境）。"""
+    best = None
+    for line in open(snap, encoding="utf-8"):
+        if not line.strip():
+            continue
+        s = json.loads(line)
+        if s["t"] <= t + 1e-9:
+            best = s
+        else:
+            break
+    return best
+
+
 def plan(chain: Path, code: Path, manifest: str, out: Path, groups: str = DEFAULT_GROUPS, layouts: int = 2,
-         iso_reps: int = 2, isolation: bool = True, diag: bool = True, sim_out: str = "", runner: str = "host") -> dict:
+         iso_reps: int = 2, isolation: bool = True, diag: bool = True, sim_out: str = "", runner: str = "host",
+         iso_perturb: int = 1) -> dict:
     man = load_manifest(code, manifest)
     by_task = {m["task"]: m for m in man}
     eps = defaultdict(list)                                  # task → [info]
@@ -318,8 +333,43 @@ def plan(chain: Path, code: Path, manifest: str, out: Path, groups: str = DEFAUL
                 (isod / f"{tag}.instr.txt").write_text(instruction_for(steps[i], m.get("bindings") or {},
                                                                        m.get("instruction") or ""), encoding="utf-8")
                 iso["map"][tag] = {"spec": sp, "step": cur, "task": t, "source": info["dir"].name, "t": round(st, 3),
-                                   "source_success": info["success"]}
-            iso["planned"][sp][cur] = len(pick)
+                                   "source_success": info["success"], "variant": 0}
+            # 隔离起点扰动（12-08 用户：隔离起点也加扰动）：同一个起点派生扰动版本（bmk/isolation.py perturb_snapshot：
+            # 本步物体水平移 1–2 cm、转 ±5°，手空时底座移 ±2 cm / ±3°），写成单份存档文件，从它恢复
+            nper = 0
+            for k in range(iso_perturb):
+                _, t, info, st = pick[k % len(pick)]
+                try:
+                    sys.path.insert(0, str(CODE))
+                    import random
+                    from bmk.isolation import perturb_snapshot
+                    s0 = snapshot_at(info["snap"], st)
+                    m = by_task[t]
+                    targets = [v for v in (m.get("bindings") or {}).values() if isinstance(v, str) and v in (s0 or {}).get("objects", {})]
+                    s1, rec = perturb_snapshot(s0, targets, random.Random(hash((sp, cur, k)) & 0xffffffff), move_base=True)
+                except Exception as ex:
+                    iso["skipped_steps"][sp][cur + "|扰动"] = f"派生扰动存档失败：{ex!r}"[:160]
+                    break
+                if not rec["objects"] and not rec["base"]:
+                    iso["skipped_steps"][sp][cur + "|扰动"] = "没有可扰动的：本步物体在手里或是固定件，手里有东西时底座也不能动"
+                    break
+                tag = f"{t}__ISO_{cur}_p{k}"
+                sf = isod / f"{tag}.snap.jsonl"
+                sf.write_text(json.dumps(s1, ensure_ascii=False) + "\n", encoding="utf-8")
+                snap = str(sf.resolve())
+                if runner == "ctr" and sim_out and snap.startswith(sim_out.rstrip("/") + "/"):
+                    snap = "/runs/" + snap[len(sim_out.rstrip("/")) + 1:]
+                gf, sc = m.get("gripper_force") or 4, m.get("stepout_scale") or 2
+                lines.append(f"{tag} configs/followup/iso_cards/{cpath.name} {gf} {sc} {snap}@{st:.3f}")
+                (isod / f"{tag}.bind.json").write_text(json.dumps(m["bindings"], ensure_ascii=False), encoding="utf-8")
+                if m.get("hook_env"):
+                    (isod / f"{tag}.env.json").write_text(json.dumps(m["hook_env"], ensure_ascii=False), encoding="utf-8")
+                (isod / f"{tag}.instr.txt").write_text(instruction_for(steps[i], m.get("bindings") or {},
+                                                                       m.get("instruction") or ""), encoding="utf-8")
+                iso["map"][tag] = {"spec": sp, "step": cur, "task": t, "source": info["dir"].name, "t": round(st, 3),
+                                   "source_success": info["success"], "variant": 1, "perturb": rec}
+                nper += 1
+            iso["planned"][sp][cur] = len(pick) + nper
         if sp not in iso["skipped"] and not iso["planned"].get(sp):
             iso["skipped"][sp] = "链式回合里没有任何回合达成过第一个检查点，没有可用的起始存档"
     (isod / "episodes.txt").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
@@ -392,7 +442,7 @@ def isolation(data: Path, plan_f: Path, iso_runs: list) -> dict:
             if not meta or not ep.is_dir():
                 continue
             hd = hook_dir(ep)
-            row = {"step": meta["step"], "variant": 0, "decider": "model", "episode": ep.name, "source": meta["source"]}
+            row = {"step": meta["step"], "variant": meta.get("variant", 0), "decider": "model", "episode": ep.name, "source": meta["source"]}
             if hd is None:
                 rows[meta["spec"]].append({**row, "valid": False, "success": None, "why": "没有判定结果"})
                 continue
@@ -409,7 +459,7 @@ def isolation(data: Path, plan_f: Path, iso_runs: list) -> dict:
     tasks = {}
     for sp, rs in rows.items():
         rep = isolation_report(rs, chain_records(data / "episodes.jsonl", sp))
-        rep["episodes"] = [{k: r.get(k) for k in ("episode", "step", "success", "valid", "end_reason", "restore_err_mm", "source", "why")}
+        rep["episodes"] = [{k: r.get(k) for k in ("episode", "step", "variant", "success", "valid", "end_reason", "restore_err_mm", "source", "why")}
                            for r in rs]
         tasks[sp] = rep
     skipped = dict(I.get("skipped") or {})
@@ -418,7 +468,8 @@ def isolation(data: Path, plan_f: Path, iso_runs: list) -> dict:
             skipped[sp] = "隔离回合都没跑出结果（看隔离批次的 batch.log）"
     out = {"tasks": tasks, "skipped": skipped, "skipped_steps": I.get("skipped_steps") or {},
            "runs": [Path(r).name for r in iso_runs], "n_episodes": sum(len(v) for v in rows.values()),
-           "decider": "被测模型（与链式同一 A2A 配置）", "note": "每个检查点从链式回合的存档起跑，只按这一个检查点判；起点不加扰动"}
+           "decider": "被测模型（与链式同一 A2A 配置）",
+           "note": "每个检查点从链式回合的存档起跑，只按这一个检查点判；“扰动”组的起点在存档上把本步物体移 1–2 cm、转 ±5°（手空时底座也移）"}
     (data / "isolation.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 
@@ -438,6 +489,7 @@ def main(argv=None):
     p.add_argument("--no-diag", action="store_true")
     p.add_argument("--sim-out", default="")
     p.add_argument("--runner", default="host")
+    p.add_argument("--iso-perturb", type=int, default=1, help="每个检查点再跑几个扰动起点（0 = 不跑）")
     q = sub.add_parser("isolation")
     q.add_argument("data")
     q.add_argument("runs", nargs="*")
@@ -445,7 +497,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "plan":
         r = plan(Path(a.chain), Path(a.code), a.manifest, Path(a.out), a.groups, a.layouts, a.iso_reps,
-                 not a.no_isolation, not a.no_diag, a.sim_out, a.runner)
+                 not a.no_isolation, not a.no_diag, a.sim_out, a.runner, a.iso_perturb)
         print(json.dumps({"isolation_episodes": r["isolation"]["episodes"], "isolation_skipped": len(r["isolation"]["skipped"]),
                           "groups": {g: len(v["tasks"]) for g, v in r["groups"].items()},
                           "stances": len(r["stances"])}, ensure_ascii=False))

@@ -175,3 +175,34 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 - 早于 2026-11-25 的批次没有 run_config.json 和 CODE_VERSION，链路报告时间线只有看门狗事件。
 
 - Diagnosis 7.8 诊断结论（12-08）：make_reports.sh 先跑 `tools/kosmo/a2a_report/diag_llm.py <数据目录>`，把本页溯因数据整理成事实摘要交给 Gemini 4 Argon（Vertex，凭据 ~/.config/vertex/api_key + token.project），要求犀利、按“证据 → 根因 → 下次改”写；文中每个数字必须在事实里出现过，不合格把问题回给模型重写（最多 3 次）。结果 `<数据目录>/diag_conclusion.json`，数据没变就沿用；DIAG_LLM=0 关掉，DIAG_LLM_MODEL 换模型。7.2–7.7 标题后用“——「…」”写这一节的意义。
+
+## 扰动集与 corner case 难例集（12-08 起默认跑）
+
+用户要求：扰动（指令改写、干扰物、位姿、光照，隔离起点也加扰动）和难例集评测时默认都测。A 轨链式整批跑完后，`tools/kosmo/diag_followup.sh`
+在起隔离 / D2 / D3 批次的同时起一个“扰动 / 难例”批次（`fu_rob_<链式 run>`），全部跟进跑完后重出报告；结果在数据目录的
+`robustness.json`，报告片段由 `tools/kosmo/a2a_report/robust_report.py` 的 `render(D, task_zh, num)` 出。
+
+| 组 | 做法 | 实现 |
+|---|---|---|
+| 指令改写 instr | 同义改写 / 口语化 / 中文三种说法轮换，判定不变 | `tools/kosmo/robust_instr.py ensure` 用 Gemini 离线生成，缓存 `$SIM_ROOT/robust_cache/instr_variants.json`（仓库里 `configs/robust/instr_variants.json` 存 n27 的一份）；回合用 `.instr.txt` → `a2a_instr_serve.py` 替换指令。调不通时模板兜底，报告注明 |
+| 干扰物 distract | 目标两侧 13–17 cm 各放一个别的商品（本批评测包里其他任务的物体资产） | 钩子 `BMK_ROBUST.spawn`（`bmk/adapters/geniesim_robust.py`），放在 `/World/bmk_robust`，不在契约里，判定看不见 |
+| 位姿 pose | 目标物体移 3–5 cm、转 ±15°；机器人开局移 ±5 cm、转 ±5° | `BMK_ROBUST.obj_jitter` + `BMK_ROBOT_START` |
+| 光照 light | 场景灯强度 ×0.4 暖光 3000 K / ×1.8 冷光 6500 K 轮换 | `BMK_ROBUST.light`：所有 UsdLux 灯改强度、开色温（3DGS 背景的光照烘在背景里，改不了） |
+| 隔离起点扰动 | 隔离回合的起始存档上把本步物体移 1–2 cm、转 ±5°（手空时底座移 ±2 cm / ±3°） | `diag_followup.py --iso-perturb`（缺省每检查点 1 个，`ISO_PERTURB`），用 `bmk/isolation.py perturb_snapshot` 写单份存档；isolation.json 的 by_variant“扰动”组 |
+| 难例 similar | 复制一个和目标一样的物体放在旁边 9 cm | `spawn.copy`（复制目标 prim 的 USD 引用和缩放） |
+| 难例 occluded | 机器人和目标之间 12 cm 处立纸盒（11 × 16 × 22 cm） | `spawn.box` |
+| 难例 deep | 目标往远离机器人方向推 6 cm | `obj_jitter.rel` |
+| 难例 facing_away | 机器人原地转 180° 开局 | `BMK_ROBOT_START` |
+| 难例 narrow（导航） | 路线中点两侧放固定纸箱，留 0.95 m 通道 | `spawn.box` + kinematic |
+
+不跑的组合（plan 里写原因、报告列出）：液体 / 布料任务不挪物体、不做 deep / similar（粒子和布料不跟刚体走）；铰接家具不放干扰物、不做
+similar / occluded / deep；导航任务没有可抓目标；narrow 只对导航。扰动没加上（`result.json` 的 `robust.errors` 非空）的回合不计入。
+
+开关：`ROBUST=0` 关扰动集，`CORNER=0` 关难例集，`ROBUST_DIMS` / `CORNER_CASES` 改组，`ROBUST_LAYOUTS`（缺省 2）/ `CORNER_LAYOUTS`（缺省 1）
+每任务布局数（每布局 1 回合），`ISO_PERTURB`（缺省 1）每个检查点的扰动隔离回合数。老批次补跑：`bash tools/kosmo/diag_followup.sh launch <run_id>`。
+
+统计：每组和同一任务、同一批布局的链式回合比，差值区间 Newcombe 95%；区间整体 < 0 判“明显下降”。
+
+成本（按 n27 规模估，规划实测）：扰动集 4 组 × 27 任务 × 2 布局 ≈ 210 回合，难例集 84 回合，合计约 294 回合，是链式（139 回合）的 2.1 倍；
+隔离扰动起点再加约每检查点 1 回合（n27 约 35 回合）。墙钟按每回合平均约 35 分钟（n27 high 实测 80.8 h / 139 回合）估约 170 环境小时，
+8 卡 × 6 槽并行约 4–5 小时。要省就 `ROBUST_LAYOUTS=1`（约 190 回合）。

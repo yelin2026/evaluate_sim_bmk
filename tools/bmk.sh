@@ -289,7 +289,7 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
   done
   local D="$SIM_ROOT/report/$name"; mkdir -p "$D"
   # 诊断跟进（链式跑完自动起的隔离 / D2 / D3 批次，<链式输出>/followup/followups.json）：一起汇进报告
-  local iso=() fplan="" fx
+  local iso=() fplan="" fx rob=() rplan=
   for fx in "${args[@]}"; do
     [ -f "$fx/followup/followups.json" ] || continue
     local _l; while read -r _l; do
@@ -299,8 +299,10 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
         plan:*) fplan=${_l#plan:} ;;
         man:*) export DIAG_MANIFEST=${_l#man:}; export MANIFEST=${MANIFEST:-${_l#man:}} ;;   # 手动重出没给 MANIFEST：用链式批次的清单
         planner:*) export DIAG_PLANNER=${_l#planner:} ;;
+        rob:*) rob+=("$SIM_ROOT/out/${_l#rob:}") ;;
+        rplan:*) rplan=${_l#rplan:} ;;
       esac
-    done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']]" "$fx/followup/followups.json")
+    done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan'])" "$fx/followup/followups.json")
     echo "诊断跟进：$fx 的 ${#iso[@]} 个隔离批次、$(( ${#diag[@]} )) 个 D2/D3 批次一起汇进报告"
   done
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
@@ -309,7 +311,8 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     "$HOST_PY" "$REPO/tools/bmk_package.py" summary "${args[@]}" --manifest "$MANIFEST" --code "$REPO" --out "$D"
   fi
   MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
-    ${diag[@]:+--diag "${diag[@]}"} ${iso[@]:+--isolation "${iso[@]}"} ${fplan:+--followup-plan "$fplan"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
+    ${diag[@]:+--diag "${diag[@]}"} ${iso[@]:+--isolation "${iso[@]}"} ${fplan:+--followup-plan "$fplan"} \
+    ${rplan:+--robust-plan "$rplan"} ${rob[@]:+--robust "${rob[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
   echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
 }
 
