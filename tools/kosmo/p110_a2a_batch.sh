@@ -57,6 +57,10 @@ JSON
 PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
 NOLLM=0; { [ "${POLICY:-a2a}" = ref ] || [ "$PTYPE" = scripted ]; } && NOLLM=1
 EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+# Gemini 规划器（endpoint 是 …:generateContent）走 Vertex 代理，端口按配置（19800 缺省，19801 = 长超时 t600 配置）；
+# 12-08：原来只认 19800，19801 被当成 Claude 桥、去找 Claude 令牌而起不来
+IS_GEM=$("$HOST_PY" -c "import json,sys;p=json.load(open(sys.argv[1]))['planner'];print(1 if p.get('kind')=='gemini' or ':generateContent' in (p.get('endpoint') or '') else 0)" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+[ "${IS_GEM:-0}" = 1 ] && [ -n "$EP_PORT" ] && GEMINI_PROXY_PORT=$EP_PORT
 if [ "$NOLLM" != 1 ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
   (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
 elif [ "$NOLLM" != 1 ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
