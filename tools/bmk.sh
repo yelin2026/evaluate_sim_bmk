@@ -297,7 +297,7 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
         iso:*) iso+=("$SIM_ROOT/out/${_l#iso:}") ;;
         diag:*) diag+=("$SIM_ROOT/out/${_l#diag:}") ;;
         plan:*) fplan=${_l#plan:} ;;
-        man:*) export DIAG_MANIFEST=${_l#man:} ;;
+        man:*) export DIAG_MANIFEST=${_l#man:}; export MANIFEST=${MANIFEST:-${_l#man:}} ;;   # 手动重出没给 MANIFEST：用链式批次的清单
         planner:*) export DIAG_PLANNER=${_l#planner:} ;;
       esac
     done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']]" "$fx/followup/followups.json")
