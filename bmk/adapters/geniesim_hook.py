@@ -625,6 +625,7 @@ class BmkJudgeHook(HookBase):
         self.human = None        # 脚本化人体替身（bmk/human.py、adapters/geniesim_human.py），BMK_HUMAN 给配置时才建
         self.nav_actors = None   # 导航测评台道具（adapters/geniesim_nav_actors.py），BMK_NAV_ACTORS 给配置时才建
         self.perturb = None      # 扰动测试：回合中途触发事件（bmk/perturb.py、adapters/geniesim_perturb.py），BMK_PERTURB 给配置时才建
+        self.robust = None       # 扰动集 / 难例集的开局改动（adapters/geniesim_robust.py），BMK_ROBUST 给配置时才建
         self._probe_forces = []
         self._bodies: Dict[str, Optional[str]] = {}
         self._last_pos: Dict[str, Tuple[float, float, float]] = {}
@@ -694,6 +695,16 @@ class BmkJudgeHook(HookBase):
                 _log(f"诊断：物体平移 {self._shift_objects(env, os.environ['BMK_OBJ_SHIFT'])}")
             except Exception as e:
                 self.errors.append(f"obj_shift {type(e).__name__}: {e}")
+                _log(self.errors[-1])
+        self.robust = None
+        if os.environ.get("BMK_ROBUST"):     # 扰动集 / 难例集（tools/kosmo/robust_followup.py 规划）：物体位姿、灯光、干扰物
+            try:
+                from .geniesim_robust import Robust
+                self.robust = Robust(json.loads(os.environ["BMK_ROBUST"]), env, self.reader)
+                self.robust.apply()
+                _log(f"扰动 / 难例：{self.robust.report}")
+            except Exception as e:
+                self.errors.append(f"robust {type(e).__name__}: {e}")
                 _log(self.errors[-1])
         diff = {k: v[0] for k, v in ((self.spec or {}).get("difficulty") or {}).items()}
         bind = {**self.bindings, "difficulty": {**diff, **self.bindings.get("difficulty", {})}}
@@ -1156,6 +1167,7 @@ class BmkJudgeHook(HookBase):
                "signals": self.reader.signals.summary() if self.reader else None,
                "restore": self.restorer.report if self.restorer else None,
                "perturb": self.perturb.report if self.perturb else None,
+               "robust": (self.robust.finish() or self.robust.summary()) if self.robust else None,
                "snapshots": self.snapshotter.n if self.snapshotter else 0,
                "stain_visual": self.stain_counts}
         (self.out_dir / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")

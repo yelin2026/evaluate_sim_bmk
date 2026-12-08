@@ -22,6 +22,10 @@ PLATFORM_ZH = {
 }
 
 
+DUT_A = "被测模型（规划）+ Agent2Act（genie_sim 自带）· A 技能轨：只能调用原子技能"
+OBS_A = "头部 / 两腕 RGB-D、底盘地图位姿；不给物体真值"
+
+
 def _episodes(d):
     p = Path(d) / "episodes.jsonl"
     return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()] if p.exists() else []
@@ -50,9 +54,9 @@ def overrides(data_dir):
         # kosmo 茶水间的 A 轨数据：评测集 / 本体 / 资产 / 环境沿用 meta_static 的固定说明，只换被测方和接入条件
         import meta_static as _ms
         cover = dict(_ms.COVER)
-        cover["被测方"] = ("被测模型（规划）+ genie_sim 自带 Agent2Act，A 技能轨：模型只能调用原子技能（reach / approach / "
-                        "close_gripper / pull_arc / navigate_to …），不能直接给末端位姿；底盘可做 ≤ 0.3 m 的小修正")
-        cover["接入条件"] = "动作档：原子技能（含导航技能 navigate_to）；观测：头部 / 两腕 RGB + 深度、底盘地图位姿；不给物体真值"
+        cover["被测方"] = DUT_A
+        cover.pop("接入条件", None)
+        cover["观测与真值"] = OBS_A
         return {"COVER": cover, "EYEBROW": "商超具身 BMK · kosmo 家电店 · A 技能轨", "SUITE_SHORT": "kosmo"}
     try:
         summ = json.load(open(Path(data_dir) / "summary.json", encoding="utf-8"))
@@ -73,17 +77,15 @@ def overrides(data_dir):
     store = any("sandbox/store" in (s or "") for s in scenes)
 
     if track_a:
-        dut = ("被测模型（规划）+ genie_sim 自带 Agent2Act，A 技能轨：模型只能调用原子技能（reach / approach / close_gripper / "
-               "move_hand / navigate_to …，tools/skills/a2a_skill_serve.py），不能直接给末端位姿；底盘可做 ≤ 0.3 m 的小修正")
-        access = "动作档：原子技能（含导航技能 navigate_to：地名 / 地图坐标 / 相对目标）；观测：头部 / 两腕 RGB + 深度、底盘地图位姿；不给物体真值"
+        dut, access = DUT_A, OBS_A
     else:
-        dut = "被测模型（规划）+ genie_sim 自带 Agent2Act（motion 模式，末端位姿动作）"
-        access = "动作档：末端位姿 + 夹爪（移动版另有底盘）；观测：头部 / 两腕 RGB + 深度；不给真值"
+        dut = "被测模型（规划）+ Agent2Act（genie_sim 自带）· motion 模式：模型直接给末端位姿"
+        access = "头部 / 两腕 RGB-D；不给物体真值"
+    # 12-08 用户：被测方只交代模型、Agent、技能轨；“接入条件”只留观测和是否给真值（同榜单比较的前提，见 docs/five_layer_report.md）
     cover = {
         "被测方": dut,
-        "模型类型": "大模型 Agent（LLM 规划 + 技能 / 运动执行）",
         "赛道": "零样本：没有任何任务示范或微调",
-        "接入条件": access,
+        "观测与真值": access,
         "本体": robot_long,
         "评测模式": "同步步进：推理期间物理暂停（pause_physics_during_inference）；判定时限按控制步计",
     }

@@ -57,6 +57,10 @@ JSON
 PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
 NOLLM=0; { [ "${POLICY:-a2a}" = ref ] || [ "$PTYPE" = scripted ]; } && NOLLM=1
 EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+# Gemini 规划器（endpoint 是 …:generateContent）走 Vertex 代理，端口按配置（19800 缺省，19801 = 长超时 t600 配置）；
+# 12-08：原来只认 19800，19801 被当成 Claude 桥、去找 Claude 令牌而起不来
+IS_GEM=$("$HOST_PY" -c "import json,sys;p=json.load(open(sys.argv[1]))['planner'];print(1 if p.get('kind')=='gemini' or ':generateContent' in (p.get('endpoint') or '') else 0)" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+[ "${IS_GEM:-0}" = 1 ] && [ -n "$EP_PORT" ] && GEMINI_PROXY_PORT=$EP_PORT
 if [ "$NOLLM" != 1 ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
   (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
 elif [ "$NOLLM" != 1 ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
@@ -87,6 +91,12 @@ fi
 if [ $CREATOR = 1 ]; then
 if [ -n "${EPISODES_FILE:-}" ]; then
   cp "$EPISODES_FILE" "$OUTB/episodes.txt"
+  # EPISODES_SIDE_FILES=1：回合清单旁边每个回合的绑定 / 钩子环境 / 指令文件一起拷进来（诊断跟进的隔离批次，diag_followup.py 写的）
+  if [ "${EPISODES_SIDE_FILES:-0}" = 1 ]; then
+    for f in "$(dirname "$EPISODES_FILE")"/*.bind.json "$(dirname "$EPISODES_FILE")"/*.env.json "$(dirname "$EPISODES_FILE")"/*.instr.txt; do
+      [ -f "$f" ] && cp "$f" "$OUTB/"
+    done
+  fi
 else
 "$HOST_PY" - "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" "$OUTB" "$FILTER" "$GENIE_SIM_DIR" <<'PY'
 import json, os, re, sys
@@ -325,6 +335,20 @@ PY
 done
 wait
 echo "[batch] 全部结束 $(date +%T)（$HOST：完成 $(ls "$Q/done" | wc -l)，放弃 $(ls "$Q/failed" | wc -l)，重排 $(cat "$Q/retries.jsonl" 2>/dev/null | wc -l) 次）"
+
+# 诊断跟进（12-08 用户：子任务隔离、D2 真值替换、D3 难度扫描以后测评默认就跑）：A 轨模型批次整批结束后，后台起
+# tools/kosmo/diag_followup.sh —— 从本批链式回合的存档 / 站位规划隔离和 D2 / D3 回合、起跟进批次、跑完重出本批报告。
+# 下面照常先出一份只有链式结果的报告。DIAG_FOLLOWUP=0 关；=1 不是 A 轨也起。跟进批次自己不再起跟进（DIAG_FOLLOWUP=0）
+FU=${DIAG_FOLLOWUP:-auto}
+if [ "$FU" = auto ]; then
+  FU=0
+  [ "${TRACK:-}" = A ] && [ "${POLICY:-a2a}" = a2a ] && [ "$NOLLM" != 1 ] && [ -z "${EPISODES_FILE:-}${ORACLE:-}${SKILL_GT:-}${SWEEP_START_ALPHA:-}" ] && FU=1
+fi
+if [ "$FU" = 1 ] && ! compgen -G "$Q/running/*" >/dev/null && mkdir "$OUTB/.followup_lock" 2>/dev/null; then
+  echo "[batch] 起诊断跟进（隔离 + D2 / D3）$(date +%T)，日志 $OUTB/followup/followup.log"
+  mkdir -p "$OUTB/followup"
+  nohup bash "$CODE_HOST/tools/kosmo/diag_followup.sh" launch "$RUN_ID" > "$OUTB/followup/launch.log" 2>&1 < /dev/null &
+fi
 
 # 跑完自动出这一批的报告（12-04：五层测评报告 + 仿真链路报告，generative-sim-bmk 评测包另有成功率汇总）。
 # 只在整批都结束时出：队列里没有在跑的回合（多台机器 join 同一批时，最后结束的那台出，目录锁保证只出一次）。

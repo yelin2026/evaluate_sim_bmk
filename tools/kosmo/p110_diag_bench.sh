@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 12-08 起 A 轨模型批次跑完会自动接着跑诊断跟进（隔离 + D2 + D3，tools/kosmo/diag_followup.sh），一般不用再手动跑这个脚本；
+# 这里留作手动补跑 / motion 模式（O1–O5）用。
 # 诊断层 D2（真值替换）/ D3（难度扫描）在 kosmo 移动版 G2 上成批跑：每组起一批（tools/kosmo/p110_a2a_launch.sh），
 # 组名写进 run_config.json（oracle / sweep_start_alpha）。跑完在 P110 上 bash tools/kosmo/diag_d2d3_build.sh <报告数据目录> <批次目录>...
 # 出 diag_d2d3.json，再 make_reports.sh，五层报告 7.7 节就是实测。

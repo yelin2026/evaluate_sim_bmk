@@ -21,6 +21,7 @@ from bmk.state import state_from_dict         # noqa: E402
 from bmk import scoring, capability           # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent / "a2a_report"))
 from diag_data import episode_diag            # noqa: E402  Diagnosis 层逐回合溯因（阶段、责任模块、证据）
+import cp_names                                # noqa: E402  检查点中文名（按判定卡的判定式翻译）
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 RUNS = [Path(p) for p in sys.argv[2:]]
@@ -39,6 +40,9 @@ def scene_bg(m):
     su = m.get("scene_usd")
     if not su:
         return None
+    mm = re.match(r"(background/.+)/[^/]+\.usda?$", su)   # 清单直接引用背景（如 background/kosmo_appliances/genie_g2/background.usda）
+    if mm:
+        return mm.group(1)
     for root in (os.environ.get("ASSETS_DIR"), "/geniesim_assets", str(CODE.parent / "genie_sim_assets")):
         p = Path(root or "") / su
         if root and p.is_file():
@@ -349,6 +353,12 @@ for task, plist in sorted(parts.items()):
             "stance": m.get("stance"), "robot_layout": m.get("robot_layout"),
             "planner": planner_actual(ep, planner_of(run)),
         }
+        # 检查点中文名（12-08：generative-sim-bmk 的卡只有英文 id，报告里 done / in_1 / turned 看不懂）
+        if spec_d is not None:
+            try:
+                row["cp_zh"] = cp_names.labels(spec_d, m["bindings"], contract)
+            except Exception:
+                row["cp_zh"] = {}
         # 本回合自己的规划调用（各段回合目录的 llm_usage.jsonl）：按推理强度计数。机器共用的 bridge_calls.jsonl 按时间窗取，
         # 同时跑的几批（如 high / low 两档并行）会混在一起，推理强度以这里为准（12-07）
         _eff = Counter()
@@ -472,6 +482,12 @@ if gem:   # G1 Gemini runs: only this run's own proxy log (machine-wide bridge_c
                          "models": sorted({b.get("model_version") or b.get("model") for b in gem if b.get("model")}),
                          "efforts": {}}
 else:
+  # 机器级代理日志（vertex_gemini_proxy.py 的 bridge_calls*.jsonl）按时间窗取，同时段并行的其他批次也会混进来：
+  # 本批回合只用一种推理强度时，只留这种强度的调用（12-08：n27 high 混进了并行 low 批次的调用）
+  _effs = {(r.get("planner") or {}).get("effort") for r in valid if (r.get("planner") or {}).get("effort")}
+  if len(_effs) == 1:
+      _e1 = next(iter(_effs))
+      bridge = [b for b in bridge if not b.get("effort") or b.get("effort") == _e1]
   summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
                        "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
                        "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2),
@@ -479,6 +495,11 @@ else:
                        "models": sorted({b.get("model") for b in bridge if b.get("model")}),
                      "calls_by_model": dict(Counter(b.get("model") for b in bridge if b.get("model")).most_common()),
                        "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
+  if bridge and all(b.get("provider") == "vertex" for b in bridge):   # Gemini 经本机 Vertex 代理，不是 claude -p
+      summary["bridge"].update(backend="vertex", cost_usd_total=None, machine_log=True,
+                               in_tokens_total=sum(b.get("in_tokens") or 0 for b in bridge),
+                               out_tokens_total=sum(b.get("out_tokens") or 0 for b in bridge),
+                               thought_tokens_total=sum(b.get("thought_tokens") or 0 for b in bridge))
 # 推理强度以各回合自己的为准（桥日志按时间窗取，会混进同时跑的其他批次，12-07 high / low 并行时两边混成各一半）：
 # 回合实际请求里的推理强度 × 回合的规划次数；llm_usage.jsonl 只记了一部分调用（n27 high 3,847 次决策只记了 885 条），只作次选
 _own = Counter()
@@ -506,7 +527,16 @@ def code_version():
     if cv.exists():
         return cv.read_text().strip()
     vs = []
+    # 合并后的数据目录（如 n27_final_*：各回合是指向原批次回合目录的链接）没有自己的快照：按回合链接找回原批次
+    srcs = []
     for run in RUNS:
+        srcs.append(run)
+        for ep in run.iterdir() if run.is_dir() else []:
+            if ep.is_symlink():
+                r = ep.resolve().parent
+                if r not in srcs:
+                    srcs.append(r)
+    for run in srcs:
         f = run.parent.parent / "runs" / run.name / "code" / "CODE_VERSION"
         if f.exists() and f.read_text().strip() not in vs:
             vs.append(f.read_text().strip())

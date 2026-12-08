@@ -172,6 +172,25 @@ def progress(e):
     return sum(v is not None for v in st.values()) / len(st)
 
 
+_KIND_FAIL = {"grasp": "没抓住", "reach": "没碰到目标", "lift": "抓住后没抬起", "articulate": "门 / 抽屉没开够",
+              "twist": "没拧到位", "pour": "没倒够", "nav": "没走到 / 没停在目标处", "dialog": "没主动澄清",
+              "handover": "没递到人手里", "place": "没放到目标位置"}
+
+
+def fail_label(e):
+    """没成功的回合卡在哪（跨任务汇总用）：有判定卡翻译名的（generative-sim-bmk）按首个没达成检查点的动作类别归，
+    K01–K03 沿用现象名 STAGE（12-08：原来直接出英文检查点 id，done / in_1 看不懂）。"""
+    ff = first_failed(e)
+    if e.get("cp_zh") and ff:
+        from diag_data import _cp_kind
+        return _KIND_FAIL.get(_cp_kind(ff, e["cp_zh"].get(ff, "")), "其他")
+    return STAGE.get(ff, ff or "未知")
+
+
+def cp_name(e, cid):
+    return (e.get("cp_zh") or {}).get(cid) or CP_ZH.get(cid, cid)
+
+
 def first_failed(e):
     ff = e.get("first_failed_step")
     if e["spec"] == "K03" and ff in SKIP_CP:
@@ -200,9 +219,10 @@ def short(k):
 
 
 def category(k):
-    """任务大类：卡名编码的第一段（NAV / GRASP / PLACE …）；没有编码的（K01–K03）归“基础 / 长程”。"""
-    m = re.match(r"^([A-Z]+)\.", str(TASK_ZH[k]))
-    return CAT_ZH.get(m.group(1), m.group(1)) if m else KIND_ZH[k]
+    """任务大类：卡名编码的第一段（NAV-1 / GRASP.X …），没有编码的按判定卡 id 前缀认（见 scene_view.task_cat）；
+    K01–K03 归“基础 / 长程”。12-08：原来只认“NAV.”这种写法，九类 BMK 的“NAV-1”全落到“基础”。"""
+    from scene_view import task_cat
+    return task_cat(k, TASK_ZH[k], KIND_ZH[k])
 
 
 def clip(text, n=68):
@@ -250,7 +270,7 @@ def five_cards(valid, summary):
     measured = {k: c for k, c in cap.items() if c.get("score") is not None}
     graded = [c for c in measured.values() if c.get("grade")]
     fails = [e for e in valid if not e["success"]]
-    att = Counter(STAGE.get(first_failed(e), first_failed(e) or "未知") for e in fails)
+    att = Counter(fail_label(e) for e in fails)
     top = att.most_common(1)[0] if att else ("—", 0)
     d, f, u = class_counts(valid)
     return [
@@ -318,7 +338,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
     fails = [e for e in valid if not e["success"]]
     att = defaultdict(list)
     for e in fails:
-        att[STAGE.get(first_failed(e), first_failed(e) or "未知")].append(e)
+        att[fail_label(e)].append(e)
     viol = defaultdict(list)
     for e in valid:
         for v in e.get("violations") or []:
@@ -333,7 +353,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
     if len(by) > 1:
         k, es = min(by.items(), key=lambda kv: sum(progress(e) for e in kv[1]) / len(kv[1]))
         mp = sum(progress(e) for e in es) / len(es)
-        ffc = Counter(CP_ZH.get(first_failed(e), first_failed(e)) for e in es if not e["success"])
+        ffc = Counter(cp_name(e, first_failed(e)) for e in es if not e["success"])
         pts = [clip(f"平均进度 {100 * mp:.0f}%；卡在：" + "，".join(f"{c} {v} 个" for c, v in ffc.most_common(3)))]
         if k == "K01":
             d = max((e["metrics"].get("door_final_deg") or 0 for e in es), default=0)
@@ -363,6 +383,8 @@ def conclusions(valid, invalid, summary, code_dir=None):
         if b.get("efforts"):
             pts.append(f"规划器推理强度：{efforts_txt(b)}")
         out.append({"title": "时间不够，本轮成绩只能看作下限" if r < 0.5 else "大部分回合用满了时限", "points": pts})
+    for c in out:   # 兜底：任务少、任务名长时个别要点会超 report_spec 的字数上限（12-08 小批次 76 字），统一截断
+        c["points"] = [clip(p) for p in c["points"]]
     return out
 
 

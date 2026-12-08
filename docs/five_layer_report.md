@@ -168,5 +168,48 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 ## 已知限制
 
 - 只有回合最后一段有录像（存档续跑前的段没录），选片时这类回合可能剪不出片段，报告里写明原因。
-- 子任务隔离模式、稳定 / 瞬时拆分、语言变体、真值开关、难度扫描需要额外回合，本流程不跑，报告里写“本轮未测”。
+- 子任务隔离模式、真值开关（D2）、难度扫描（D3）：12-08 起 A 轨链式整批跑完，p110_a2a_batch.sh 在后台起 `tools/kosmo/diag_followup.sh` 接着跑（每检查点隔离 2 回合；D2 的 O2 导航真值 / O3 reach 真值、D3 站位 alpha 0 / 0.5，每组每任务 2 个布局；DIAG_FOLLOWUP=0 全关，ISOLATION=0 / DIAG=0 各关一半，全跑完自动重出报告；老批次手动补：`bash tools/kosmo/diag_followup.sh launch <run_id>`）。液体 / 布料任务不跑隔离（存档没有这类状态），结果在数据目录的 isolation.json / diag_d2d3.json，报告 Subtask 页和 Diagnosis 7.7 自动带上；没有这两个文件的老批次照旧写“没测”并说明原因。稳定 / 瞬时拆分、语言变体仍不跑。
+- 检查点中文名：generative-sim-bmk 的判定卡只有英文 id（done、in_1、turned …），a2a_report_data.py 按卡里每个检查点的判定式翻成中文（cp_names.py），写进回合的 cp_zh，报告各处（Subtask、溯因、附录）按它显示。
+- 封面“被测方”只写模型 + Agent + 测评轨道；原“接入条件”改为“观测与真值”（观测有哪些、给不给物体真值）——业内榜单（如 BEHAVIOR Challenge 分标准轨 / 特权信息轨、LIBERO / SimplerEnv 固定观测与动作接口）都把它当作成绩可比的前提，在报告里只留一行。
+- 版本表“评测集”链到创建这批 BMK 时的报告（generative-sim-bmk 的 bmk_report/）：build_meta.py 按 BMK_CREATE_REPORT 或 $SIM_ROOT/bmkgen_create_reports/*/bmk_report 里项目重合最多的那份找，make_reports.sh 链接到 five_layer/bmk_report/。
 - 早于 2026-11-25 的批次没有 run_config.json 和 CODE_VERSION，链路报告时间线只有看门狗事件。
+
+- Diagnosis 7.9 诊断结论（12-08）：make_reports.sh 先跑 `tools/kosmo/a2a_report/diag_llm.py <数据目录>`，把本页溯因数据整理成事实摘要交给 Gemini 4 Argon（Vertex，凭据 ~/.config/vertex/api_key + token.project），要求犀利、按“证据 → 根因 → 下次改”写；文中每个数字必须在事实里出现过，不合格把问题回给模型重写（最多 3 次）。结果 `<数据目录>/diag_conclusion.json`，数据没变就沿用；DIAG_LLM=0 关掉，DIAG_LLM_MODEL 换模型。7.2–7.7 标题后用“——「…」”写这一节的意义。
+
+## 12-08 面向训模型读者的补充（都在评测代码里，出报告时自动生成）
+
+- 总览最上方“一屏看懂”（insights.summary_html）：一句话水平、强项、短板、各类别成功率；之后是“没成功的回合归谁”（模型自己做错 / 太慢 / 受执行器接口影响 / 基础设施 / 判定存疑，按这个优先级逐回合判，见 insights.owner_of）和“这份成绩可信吗”（有效回合、在线与离线判定一致、参考解可行、截断比例、接口拒绝、样本能分辨的差距）。
+- 08 时间一节开头“效率与可部署性”：每次规划耗时、每回合规划次数、墙钟 / 仿真倍数、成功回合仿真用时、每次调用 token。
+- Task 页：按任务类别（判定卡编码 NAV-1… 的第一段，没有编码的按卡 id 前缀）、按场景（回合的 scene_bg，SCENE_ZH 译名）、类别 × 场景；每组成功率带 Wilson 区间、最常卡在、主要责任模块、参考解验收（创建报告 bmk_report.json 的 ref）。之后“统计口径”：主指标定义、各级区间宽度、两版对比能分辨的最小差距、分辨 20 / 10 个点要多少回合（scene_view.py）。
+- 总览最后“术语与指标口径”（scene_view.GLOSSARY）。
+- report_auto.category 改用 scene_view.task_cat：原来只认“NAV.”写法，九类 BMK 的“NAV-1”全落到“基础”。
+## 扰动集与 corner case 难例集（12-08 起默认跑）
+
+用户要求：扰动（指令改写、干扰物、位姿、光照，隔离起点也加扰动）和难例集评测时默认都测。A 轨链式整批跑完后，`tools/kosmo/diag_followup.sh`
+在起隔离 / D2 / D3 批次的同时起一个“扰动 / 难例”批次（`fu_rob_<链式 run>`），全部跟进跑完后重出报告；结果在数据目录的
+`robustness.json`，报告片段由 `tools/kosmo/a2a_report/robust_report.py` 的 `render(D, task_zh, num)` 出。
+
+| 组 | 做法 | 实现 |
+|---|---|---|
+| 指令改写 instr | 同义改写 / 口语化 / 中文三种说法轮换，判定不变 | `tools/kosmo/robust_instr.py ensure` 用 Gemini 离线生成，缓存 `$SIM_ROOT/robust_cache/instr_variants.json`（仓库里 `configs/robust/instr_variants.json` 存 n27 的一份）；回合用 `.instr.txt` → `a2a_instr_serve.py` 替换指令。调不通时模板兜底，报告注明 |
+| 干扰物 distract | 目标两侧 13–17 cm 各放一个别的商品（本批评测包里其他任务的物体资产） | 钩子 `BMK_ROBUST.spawn`（`bmk/adapters/geniesim_robust.py`），放在 `/World/bmk_robust`，不在契约里，判定看不见 |
+| 位姿 pose | 目标物体移 3–5 cm、转 5–15°；机器人开局移 ±5 cm、转 ±5° | `BMK_ROBUST.obj_jitter` + `BMK_ROBOT_START` |
+| 光照 light | 场景灯强度 ×0.4 暖光 3000 K / ×1.8 冷光 6500 K 轮换 | `BMK_ROBUST.light`：所有 UsdLux 灯改强度、开色温（3DGS 背景的光照烘在背景里，改不了） |
+| 隔离起点扰动 | 隔离回合的起始存档上把本步物体移 1–2 cm、转 ±5°（手空时底座移 ±2 cm / ±3°） | `diag_followup.py --iso-perturb`（缺省每检查点 1 个，`ISO_PERTURB`），用 `bmk/isolation.py perturb_snapshot` 写单份存档；isolation.json 的 by_variant“扰动”组 |
+| 难例 similar | 复制一个和目标一样的物体放在旁边 9 cm | `spawn.copy`（复制目标 prim 的 USD 引用和缩放） |
+| 难例 occluded | 机器人和目标之间 12 cm 处立纸盒（11 × 16 × 22 cm） | `spawn.box` |
+| 难例 deep | 目标往远离机器人方向推 6 cm | `obj_jitter.rel` |
+| 难例 facing_away | 机器人原地转 180° 开局 | `BMK_ROBOT_START` |
+| 难例 narrow（导航） | 路线中点两侧放固定纸箱，留 0.95 m 通道 | `spawn.box` + kinematic |
+
+不跑的组合（plan 里写原因、报告列出）：液体 / 布料任务不挪物体、不做 deep / similar（粒子和布料不跟刚体走）；铰接家具不放干扰物、不做
+similar / occluded / deep；导航任务没有可抓目标；narrow 只对导航。扰动没加上（`result.json` 的 `robust.errors` 非空）的回合不计入。
+
+开关：`ROBUST=0` 关扰动集，`CORNER=0` 关难例集，`ROBUST_DIMS` / `CORNER_CASES` 改组，`ROBUST_LAYOUTS`（缺省 2）/ `CORNER_LAYOUTS`（缺省 1）
+每任务布局数（每布局 1 回合），`ISO_PERTURB`（缺省 1）每个检查点的扰动隔离回合数。老批次补跑：`bash tools/kosmo/diag_followup.sh launch <run_id>`。
+
+统计：每组和同一任务、同一批布局的链式回合比，差值区间 Newcombe 95%；区间整体 < 0 判“明显下降”。
+
+成本（按 n27 规模估，规划实测）：扰动集 4 组 × 27 任务 × 2 布局 ≈ 210 回合，难例集 84 回合，合计约 294 回合，是链式（139 回合）的 2.1 倍；
+隔离扰动起点再加约每检查点 1 回合（n27 约 35 回合）。墙钟按每回合平均约 35 分钟（n27 high 实测 80.8 h / 139 回合）估约 170 环境小时，
+8 卡 × 6 槽并行约 4–5 小时。要省就 `ROBUST_LAYOUTS=1`（约 190 回合）。

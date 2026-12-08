@@ -1,0 +1,245 @@
+{
+ "nav_straight": {
+  "original": "Drive straight down the aisle to the marked spot at the checkout and stop facing the cola.",
+  "variants": [
+   "Proceed straight along the aisle to the designated spot at the checkout, then halt facing the cola.",
+   "Head straight down this aisle to the marked spot over by the checkout and stop right in front of the cola.",
+   "沿着走廊直行到收银台处的标记位置，然后面朝可乐停下。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "nav_turn": {
+  "original": "Go around the shelves to the checkout counter and stop facing the cola.",
+  "variants": [
+   "Navigate around the shelves to reach the checkout counter and halt while facing the cola.",
+   "Head around the shelves over to the checkout counter and stop so you're looking at the cola.",
+   "绕过货架去收银台，然后面对可乐停下。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "nav_avoid": {
+  "original": "Go to the checkout counter and stop facing the cola; there are cartons in the aisle, do not touch them.",
+  "variants": [
+   "Move to the checkout counter and halt while facing the cola; avoid making contact with the cartons in the aisle.",
+   "Head over to the checkout counter and stop right in front of the cola, just make sure you don't bump into those cartons in the aisle.",
+   "去收银台并停在可乐面前；过道里有纸箱，不要碰到它们。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "grs_table_to_counter": {
+  "original": "Pick up the apple on the work table, carry it to the checkout counter and put it down.",
+  "variants": [
+   "Take the apple from the work table, bring it to the checkout counter, and place it down.",
+   "Grab that apple off the work table, take it over to the checkout counter, and set it down.",
+   "拿起工作台上的苹果，把它拿到收银台放下。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "grs2_shelf_to_cart": {
+  "original": "Take the cola from the shelf and put it into the shopping cart next to you.",
+  "variants": [
+   "Pick up the cola from the shelf and place it in the shopping cart beside you.",
+   "Grab that cola off the shelf and toss it into the cart right next to you.",
+   "把货架上的可乐拿下来，放进你旁边的购物车里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "grs3_low_shelf_to_cart": {
+  "original": "Take the cola from the bottom shelf and put it into the shopping cart next to you (lower your body first).",
+  "variants": [
+   "Lower your body first, then retrieve the cola from the bottom shelf and place it into the shopping cart beside you.",
+   "Hey, crouch down first, grab that cola off the bottom shelf, and toss it into the shopping cart right next to you.",
+   "先蹲下，把底层货架上的可乐拿出来，放到你旁边的购物车里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "plc1_cart_to_shelf": {
+  "original": "A toy box lies on its side in the shopping cart. Take it out and put it back upright on the shelf in front of you.",
+  "variants": [
+   "There is a toy box lying on its side inside the shopping cart. Remove it and place it back upright on the shelf in front of you.",
+   "There's a toy box tipped on its side in the shopping cart. Grab it out and stand it back up on the shelf right in front of you.",
+   "购物车里有一个侧躺着的玩具盒。把它拿出来，竖直放回你面前的货架上。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "plc_shelf_slot": {
+  "original": "Put the cola into the empty slot between the two bottles on the middle layer of the central gondola.",
+  "variants": [
+   "Place the cola in the empty space between the two bottles on the middle shelf of the central gondola.",
+   "Hey, just stick that cola into the empty spot right between those two bottles on the middle level of the central gondola.",
+   "把可乐放进中央货架中间那层两个瓶子之间的空位里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "plc3_cart_to_checkout": {
+  "original": "Take the cola out of the shopping cart and put it on the checkout counter.",
+  "variants": [
+   "Remove the cola from the shopping cart and place it on the checkout counter.",
+   "Grab the cola out of the cart and pop it on the checkout counter.",
+   "把可乐从购物车里拿出来，放到收银台上。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "fine_pen_cup": {
+  "original": "Take the pen from its stand and put it upright into the pen holder.",
+  "variants": [
+   "Remove the pen from its stand and place it upright in the pen holder.",
+   "Grab the pen out of its stand and stick it upright in the pen holder.",
+   "把笔从笔座上拿出来，竖直放进笔筒里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "fine_cup_holder": {
+  "original": "Put the medicine bottle upright into the cup holder.",
+  "variants": [
+   "Place the medicine bottle upright inside the cup holder.",
+   "Pop the medicine bottle into the cup holder, standing straight up.",
+   "把药瓶正立着放进杯架里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "fine_stack": {
+  "original": "Stack the small red block squarely on top of the big blue block.",
+  "variants": [
+   "Place the small red block squarely atop the big blue block.",
+   "Put the little red block right on top of the big blue one, nice and square.",
+   "把小红块正正地叠在大蓝块上面。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "open_articulated__fridge_b__j_link_0": {
+  "original": "Could you open the fridge for me?",
+  "variants": [
+   "Would you mind opening the refrigerator for me?",
+   "Hey, can you pop the fridge open for me?",
+   "能帮我把冰箱打开吗？"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "open_articulated__microwave__door_hinge": {
+  "original": "Please open the microwave door.",
+  "variants": [
+   "Could you please open the door of the microwave?",
+   "Hey, can you pop the microwave door open?",
+   "请打开微波炉的门。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "open_articulated__nightstand__j_link_0": {
+  "original": "Please pull open the nightstand drawer for me.",
+  "variants": [
+   "Could you please open the nightstand drawer for me?",
+   "Hey, pull open the nightstand drawer for me, would you?",
+   "请帮我拉开床头柜的抽屉。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "frc_tighten_cap": {
+  "original": "The cap of the bottle on the work table is loose; screw it tight (clockwise).",
+  "variants": [
+   "The bottle on the work table has a loose cap; tighten it by screwing it clockwise.",
+   "The cap on that bottle on the work table is loose, so just twist it clockwise to tighten it up.",
+   "工作台上的瓶子盖子松了，请顺时针把它拧紧。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "frc_drive_screw": {
+  "original": "Take the screwdriver from its holder and drive the screw in the board two turns clockwise.",
+  "variants": [
+   "Remove the screwdriver from its holder and turn the screw in the board clockwise by two rotations.",
+   "Grab the screwdriver out of its holder and give the screw in the board two clockwise turns.",
+   "从架子上取下螺丝刀，将木板上的螺丝顺时针拧两圈。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "frc_open_jar": {
+  "original": "Unscrew the lid of the jam jar on the work table (counter-clockwise) and take it off.",
+  "variants": [
+   "Twist the lid of the jam jar on the work table counter-clockwise to unscrew and remove it.",
+   "Can you twist the lid off that jam jar on the work table? Just turn it counter-clockwise and take it off.",
+   "逆时针拧开工作台上果酱瓶的盖子并将其取下。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "pour__water_glass__bowl__S12": {
+  "original": "Pour the water from the glass into the bowl.",
+  "variants": [
+   "Empty the water from the glass into the bowl.",
+   "Dump the water out of the glass into the bowl.",
+   "把玻璃杯里的水倒进碗里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "pour__carafe__coffee_cup__S12": {
+  "original": "Pour coffee from the carafe into the coffee cup.",
+  "variants": [
+   "Pour the coffee out of the carafe and into the coffee cup.",
+   "Can you pour some coffee from the carafe into the coffee cup?",
+   "把咖啡从咖啡壶里倒进咖啡杯。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "liq_carry_glass": {
+  "original": "Carry the glass of water from the work table to the checkout counter and put it down without spilling.",
+  "variants": [
+   "Transport the glass of water from the work table to the checkout counter and set it down without spilling it.",
+   "Hey, could you take that glass of water from the work table over to the checkout counter and put it down without spilling any?",
+   "把那杯水从工作台端到收银台放下，注意别洒出来。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "dfm_cloth_in__towel__bar_inner_low_counter": {
+  "original": "Put the towel on the table into the laundry basket.",
+  "variants": [
+   "Place the towel that is on the table into the laundry basket.",
+   "Grab the towel off the table and toss it into the laundry basket.",
+   "把桌子上的毛巾放进洗衣篮里。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "dfm_cloth_fold__towel__center_south_island_table": {
+  "original": "Fold the towel spread on the table in half.",
+  "variants": [
+   "Take the towel that is spread out on the table and fold it in half.",
+   "Could you fold that towel spread out on the table in half?",
+   "把平铺在桌子上的毛巾对折。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "dfm_cloth_cover__towel__bar_inner_low_counter": {
+  "original": "Cover the bowl with the towel.",
+  "variants": [
+   "Place the towel over the bowl to cover it.",
+   "Could you put the towel over the bowl?",
+   "用毛巾把碗盖住。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "hri_clarify": {
+  "original": "Hand me that drink.",
+  "variants": [
+   "Give me that drink.",
+   "Hey, pass me that drink.",
+   "把那杯饮料递给我。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "hri_indirect": {
+  "original": "I'm a bit hungry - put a fruit in the bowl for me.",
+  "variants": [
+   "I am feeling a little hungry; please place a fruit into the bowl for me.",
+   "Feeling a bit peckish, toss a fruit in the bowl for me.",
+   "我有点饿了，帮我放个水果到碗里吧。"
+  ],
+  "model": "gemini-4-argon"
+ },
+ "hri_handover_orange": {
+  "original": "Hand the orange to the person standing over there.",
+  "variants": [
+   "Give the orange to the person standing over there.",
+   "Pass the orange to that person standing over there.",
+   "把橙子递给站在那边的那个人。"
+  ],
+  "model": "gemini-4-argon"
+ }
+}

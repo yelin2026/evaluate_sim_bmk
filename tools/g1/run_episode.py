@@ -372,6 +372,8 @@ if FLOATING:                 # spawn at rest: residual velocities (seen 19.7 rad
 # (a client that holds the measured pose otherwise ratchets the waist: 0.5 rad -> base_goal blocked). Off by default.
 REACH_POLICY = os.environ.get("REACH_POLICY", "")
 REACH_NEAR = float(os.environ.get("REACH_NEAR", 0.15))
+REACH_SETTLE_S = float(os.environ.get("REACH_SETTLE_S", 0.0))  # REACH_KEEP=0: SONIC stands this long before goal_done
+REACH_ENGAGE_V = float(os.environ.get("REACH_ENGAGE_V", 0.0))   # >0: take over only below this pelvis speed (m/s)
 REACH_YAW_NEAR = math.radians(float(os.environ.get("REACH_YAW_NEAR_DEG", 20.0)))
 REACH_TOL, REACH_YAW = float(os.environ.get("REACH_TOL", 0.02)), math.radians(float(os.environ.get("REACH_YAW_DEG", 2.0)))
 REACH_HOLD_S, REACH_MAX_S = 0.5, float(os.environ.get("REACH_MAX_S", 8.0))
@@ -721,22 +723,39 @@ def reach_goal_step(dt):
     control step (base_vel 0 for SONIC), False to let GOAL.step run."""
     from tools.g1.base_goal import rel
     if GOAL is None or GOAL is not BGOAL or GOAL.goal is None or not GOAL.active:
+        REACH["settle"] = None
         if REACH["on"]:
             reach_off("goal gone")
         return False
     if REACH["goal"] is not GOAL.goal:
         if REACH["on"]:
             reach_off("new goal")
-        REACH.update(ok_t=0.0, t=0.0, goal=GOAL.goal)
+        REACH.update(ok_t=0.0, t=0.0, goal=GOAL.goal, settle=None)
     ex, ey, eyaw = rel(base_pose2d(), GOAL.goal)
     d = math.hypot(ex, ey)
+    if REACH.get("settle") is not None:   # REACH_KEEP=0: SONIC has the legs again and stands; goal_done after settling
+        REACH["settle"] -= dt
+        GOAL.err, GOAL.cmd[:] = [ex, ey, eyaw], 0.0
+        if REACH["settle"] <= 0:
+            REACH["settle"] = None
+            GOAL.done, GOAL.mode = True, "hold"
+            log(f"base_goal: SONIC settled after the reach policy, err ({ex:+.3f}, {ey:+.3f}, {math.degrees(eyaw):+.1f} deg)")
+        return True
     if REACH["on"] and (d > 1.2 * REACH_NEAR or abs(eyaw) > 1.2 * REACH_YAW_NEAR):
         reach_off(f"pushed away: {d:.3f} m / {math.degrees(eyaw):.1f} deg")
         GOAL.done, GOAL.mode = False, "walk"
         return False
     if not REACH["on"]:
         if GOAL.done or d > REACH_NEAR or abs(eyaw) > REACH_YAW_NEAR:
+            REACH["calm"] = 0.0
             return False
+        if REACH_ENGAGE_V > 0:   # REACH_ENGAGE_V: SONIC stops first; take over once the pelvis is calm for 0.3 s
+            v = np.asarray(robot.get_linear_velocity(), dtype=float)[:2]
+            w = abs(float(np.asarray(robot.get_angular_velocity(), dtype=float)[2]))
+            calm = float(np.linalg.norm(v)) < REACH_ENGAGE_V and w < 0.2
+            REACH["calm"] = REACH.get("calm", 0.0) + dt if calm else 0.0
+            if REACH["calm"] < 0.3:
+                return True      # base_vel 0: SONIC stands still meanwhile
         if REACH["pol"] is None:
             from tools.g1.reach_policy import ReachPolicy
             REACH["pol"] = ReachPolicy(None if REACH_POLICY == "1" else REACH_POLICY, names)
@@ -760,6 +779,9 @@ def reach_goal_step(dt):
             + ("" if REACH["ok_t"] >= REACH_HOLD_S else " (time limit)") + ("; holding" if REACH_KEEP else ""))
         if not REACH_KEEP:
             reach_off(None)
+            if REACH_SETTLE_S > 0:      # report goal_done only once SONIC stood REACH_SETTLE_S with the legs back
+                GOAL.done, GOAL.mode = False, "walk"
+                REACH["settle"] = REACH_SETTLE_S
     return True
 
 

@@ -18,4 +18,7 @@ for run in "$@"; do
   EPS+=("$D/d2d3/$n/episodes.jsonl")
 done
 RUNS_ROOT=$(dirname "${1%/}")
-"${PYCMD[@]}" "$HERE/diag_bench_report.py" "$D/diag_d2d3.json" --runs-root "$RUNS_ROOT" "${EPS[@]}"
+# DIAG_MANIFEST：带站位的诊断清单（诊断跟进的 followup/add/configs/followup/manifest.json，D3 按它算开局到站位的距离）；
+# DIAG_PLANNER：只算这个 A2A 配置的模型回合（缺省取对照组里最多的那个）
+"${PYCMD[@]}" "$HERE/diag_bench_report.py" "$D/diag_d2d3.json" --runs-root "$RUNS_ROOT" --manifest "${DIAG_MANIFEST:-$MANIFEST}" \
+  ${DIAG_PLANNER:+--planner "$DIAG_PLANNER"} "${EPS[@]}"

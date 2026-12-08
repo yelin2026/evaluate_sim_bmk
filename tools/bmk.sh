@@ -10,6 +10,9 @@
 #                                                              ORACLE SWEEP_START_ALPHA REF_SERVER RUN_PREFIX），打印 run id
 #   BMK_SITE=<机器> bash tools/bmk.sh join <run_id>             本机加入另一台机器起的那一批（共享数据目录，如 mm-dev4 + mm-dev4b），
 #                                                              从同一个回合队列取活；跑崩的回合自动重排（MAX_TRIES，缺省 3 次）
+#                                                              A 轨模型批次跑完后缺省自动接着跑诊断跟进（子任务隔离 + D2 真值替换 + D3 难度扫描，
+#                                                              tools/kosmo/diag_followup.sh；DIAG_FOLLOWUP=0 关，ISOLATION=0 / DIAG=0 各关一半），
+#                                                              跟进跑完自动重出报告
 #   BMK_SITE=<机器> bash tools/bmk.sh diag "<截止>" "<过滤>" <组>...  诊断层 D2 / D3（组：base O1..O4 及组合 O2 O5 sweep:<a> sweep_ref:<a>）
 #   BMK_SITE=<机器> bash tools/bmk.sh status [run_id...]       各批进度（回合数、跑完数、成功数）
 #   BMK_SITE=<机器> bash tools/bmk.sh report <数据目录名> <run_id>... [--diag <run_id>...] [--no-video]
@@ -203,6 +206,8 @@ do_run() {   # <截止> <过滤>
   local deadline=${1:?截止时间，如 "2026-11-30 06:00"} filter=${2:-.}
   local rid=${RUN_PREFIX:-${POLICY:-a2a}}_$(date +%Y%m%d_%H%M%S)_$RANDOM
   local ver; ver=$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null)$(cd "$REPO" && git diff --quiet HEAD -- bmk tools configs contracts specs 2>/dev/null || echo +本地改动)
+  # 从批次代码快照里再起批（诊断跟进批次）：快照不是 git 仓库，版本沿用快照里记的
+  if ! git -C "$REPO" rev-parse HEAD >/dev/null 2>&1 && [ -f "$REPO/CODE_VERSION" ]; then ver=$(cat "$REPO/CODE_VERSION"); fi
   mkdir -p "$SIM_ROOT/runs/$rid/code" "$SIM_ROOT/out/$rid"
   # 代码快照：这批跑完前改代码不影响它
   tar -C "$REPO" --exclude=.git --exclude=./genie_sim_maxinsights --exclude=out --exclude='.venv*' --exclude=__pycache__ -cf - . | tar -C "$SIM_ROOT/runs/$rid/code" -xf -
@@ -210,6 +215,9 @@ do_run() {   # <截止> <过滤>
   # agent 代码在子模块 g2_agent：技能一改成绩就不能直接比，单独记提交号（run_config.json 的 g2_agent_commit）
   (cd "$REPO/g2_agent" 2>/dev/null && echo "$(git rev-parse --short HEAD)$(git diff --quiet HEAD 2>/dev/null || echo +本地改动)") \
     > "$SIM_ROOT/runs/$rid/code/G2_AGENT_VERSION" 2>/dev/null || true
+  [ -s "$SIM_ROOT/runs/$rid/code/G2_AGENT_VERSION" ] || { [ -f "$REPO/G2_AGENT_VERSION" ] && cp "$REPO/G2_AGENT_VERSION" "$SIM_ROOT/runs/$rid/code/"; }
+  # RUN_ADD_DIR：额外拷进这一批代码快照的文件（目录结构照搬），如诊断跟进的跟进清单、隔离用判定卡（tools/kosmo/diag_followup.py）
+  [ -n "${RUN_ADD_DIR:-}" ] && [ -d "$RUN_ADD_DIR" ] && cp -r "$RUN_ADD_DIR/." "$SIM_ROOT/runs/$rid/code/"
   site_chown -R "$SIM_ROOT/runs/$rid/code"
   kit_dir
   POLICY=${POLICY:-a2a} MANIFEST=${MANIFEST:-$G2M_MANIFEST} A2A_CONFIG=${A2A_CONFIG:-g2crsb90d_gemini4argon.json} \
@@ -280,13 +288,31 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     esac
   done
   local D="$SIM_ROOT/report/$name"; mkdir -p "$D"
+  # 诊断跟进（链式跑完自动起的隔离 / D2 / D3 批次，<链式输出>/followup/followups.json）：一起汇进报告
+  local iso=() fplan="" fx rob=() rplan=
+  for fx in "${args[@]}"; do
+    [ -f "$fx/followup/followups.json" ] || continue
+    local _l; while read -r _l; do
+      case "$_l" in
+        iso:*) iso+=("$SIM_ROOT/out/${_l#iso:}") ;;
+        diag:*) diag+=("$SIM_ROOT/out/${_l#diag:}") ;;
+        plan:*) fplan=${_l#plan:} ;;
+        man:*) export DIAG_MANIFEST=${_l#man:}; export MANIFEST=${MANIFEST:-${_l#man:}} ;;   # 手动重出没给 MANIFEST：用链式批次的清单
+        planner:*) export DIAG_PLANNER=${_l#planner:} ;;
+        rob:*) rob+=("$SIM_ROOT/out/${_l#rob:}") ;;
+        rplan:*) rplan=${_l#rplan:} ;;
+      esac
+    done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan'])" "$fx/followup/followups.json")
+    echo "诊断跟进：$fx 的 ${#iso[@]} 个隔离批次、$(( ${#diag[@]} )) 个 D2/D3 批次一起汇进报告"
+  done
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
     # generative-sim-bmk 评测包：按在线判定（hook/*/result.json）的成功率汇总照旧出（summary.md / summary.json）；
     # 12-04 起五层报告也出（数据层按每个任务自己的判定卡和契约重判，见 a2a_report_data.py）
     "$HOST_PY" "$REPO/tools/bmk_package.py" summary "${args[@]}" --manifest "$MANIFEST" --code "$REPO" --out "$D"
   fi
   MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
-    ${diag[@]:+--diag "${diag[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
+    ${diag[@]:+--diag "${diag[@]}"} ${iso[@]:+--isolation "${iso[@]}"} ${fplan:+--followup-plan "$fplan"} \
+    ${rplan:+--robust-plan "$rplan"} ${rob[@]:+--robust "${rob[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
   echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
 }
 
@@ -295,6 +321,16 @@ do_install_bmk() {   # <generative-sim-bmk 评测包 .tar.gz 或解开的目录>
   "$HOST_PY" "$REPO/tools/bmk_package.py" install "$pkg" --repo "$REPO" --genie-sim "$GENIE_SIM_DIR" --assets "$ASSETS_DIR" \
     --record "$SIM_ROOT/bmkgen_installed.txt" || return 1
   local d; while read -r d; do site_chown -R "$d"; done < "$SIM_ROOT/bmkgen_installed.txt"   # ctr：容器用户要能读写
+  # 创建这批 BMK 时的报告（generative-sim-bmk 导出目录里和评测包同级的 bmk_report/，或包所在目录的上一级）：拷到
+  # $SIM_ROOT/bmkgen_create_reports/<导出批次>/，五层报告版本表“评测集”链过去（build_meta.py 按项目名匹配）
+  local pd; pd=$(cd "$(dirname "$pkg")" && pwd)
+  for cr in "$pd/bmk_report" "$(dirname "$pd")/bmk_report"; do
+    if [ -f "$cr/index.html" ] && [ -f "$cr/bmk_report.json" ]; then
+      local dst="$SIM_ROOT/bmkgen_create_reports/$(basename "$(dirname "$cr")")"
+      mkdir -p "$dst" && rsync -a "$cr" "$dst/" && echo "BMK 创建报告：$dst/bmk_report/index.html"
+      break
+    fi
+  done
 }
 
 case "$cmd" in

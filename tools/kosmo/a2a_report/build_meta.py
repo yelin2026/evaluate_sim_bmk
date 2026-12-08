@@ -54,6 +54,8 @@ if len(_mods) > 1:
                     + "。各回合用的模型：" + "；".join(f"{m}：{'、'.join(sorted(v))}" for m, v in _mods.items()))
 elif len(_mods) == 1 and "Opus" not in next(iter(_mods)):
     cover["被测方"] = cover["被测方"].replace("Claude Opus 5.5", next(iter(_mods)))
+if len(_mods) == 1:
+    cover["被测方"] = cover["被测方"].replace("被测模型", next(iter(_mods)))
 cover["规划器设置"] = (f"模型 {'、'.join(B.get('models') or ['—'])}，推理强度 {efforts_txt(B) or '—'}"
                     + (f"；Agent2Act 配置 {'、'.join(a2a_cfgs)}" if a2a_cfgs else ""))
 versions = dict(MS.VERSIONS)
@@ -108,6 +110,39 @@ meta = {
     "clips": clips, "gpu_hours": sum(e.get("wall_s") or 0 for e in V) / 3600,
     "clips_note": clips_note,
 }
+# 创建这批 BMK 时的报告（generative-sim-bmk 的 bmk_report/：场景、布局、参考解验收视频）：版本表“评测集”链过去。
+# 找法：BMK_CREATE_REPORT=<目录>；否则在 $SIM_ROOT/bmkgen_create_reports/*/bmk_report/（bmk.sh install-bmk 装包时拷来）里
+# 找 bmk_report.json 列的项目和本轮回合的 project 重合最多的那份。make_reports.sh 把它链接到报告目录的 bmk_report/
+def _create_report():
+    import os
+    projs = {e.get("project") for e in V if e.get("project")}
+    cands = []
+    if os.environ.get("BMK_CREATE_REPORT"):
+        cands.append(Path(os.environ["BMK_CREATE_REPORT"]))
+    for root in {Path(os.environ["SIM_ROOT"]) if os.environ.get("SIM_ROOT") else None, D.parent.parent}:
+        if root and (root / "bmkgen_create_reports").is_dir():
+            cands += sorted((root / "bmkgen_create_reports").glob("*/bmk_report"), reverse=True)
+    best, hit = None, 0
+    for c in cands:
+        if not (c / "index.html").exists():
+            continue
+        try:
+            rows = json.load(open(c / "bmk_report.json", encoding="utf-8"))
+            have = {r.get(k) for r in rows for k in ("project", "package_name")}
+            n = len(projs & have)
+        except Exception:
+            n = 0 if projs else 1
+        if os.environ.get("BMK_CREATE_REPORT") and c == cands[0]:
+            n = max(n, 10 ** 6)
+        if n > hit:
+            best, hit = c, n
+    return best
+
+
+_cr = _create_report() if any(e.get("project") for e in V) or __import__("os").environ.get("BMK_CREATE_REPORT") else None
+if _cr:
+    meta["bmk_create_report"] = "bmk_report/index.html"
+    meta["bmk_create_report_dir"] = str(_cr)
 # 报告发布到别处（如 claude.ai 页面）后互链用的地址：数据目录里放 links.json {"pipeline_report_url": …, "five_layer_report_url": …}
 if (D / "links.json").exists():
     meta.update(json.load(open(D / "links.json")))
