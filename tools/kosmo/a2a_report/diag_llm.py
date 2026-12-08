@@ -1,4 +1,4 @@
-"""Diagnosis 7.8 诊断结论：把本页的溯因数据整理成一份事实摘要，交给大模型写“犀利、能指导下一次迭代”的结论（12-08 用户要求）。
+"""Diagnosis 7.9 诊断结论：把本页的溯因数据整理成一份事实摘要，交给大模型写“犀利、能指导下一次迭代”的结论（12-08 用户要求）。
 
   python3 diag_llm.py <数据目录>        → <数据目录>/diag_conclusion.json（diag_report.py 7.8 读它）
 
@@ -119,6 +119,18 @@ def build_facts(D: Path) -> dict:
                                   "边界": v.get("boundary"), "状态": v.get("boundary_status")} for k, v in sw.items() if k != "ALL"}
     else:
         f["D2/D3"] = "本轮没跑"
+    # 扰动集 / 难例集（robustness.json）
+    rb = D / "robustness.json"
+    if rb.exists():
+        R = json.load(open(rb, encoding="utf-8"))
+        def _p(v):
+            p = v.get("pooled") or {}
+            return (f"{p.get('k')}/{p.get('n')}，原始同布局 {p.get('base_k')}/{p.get('base_n')}，"
+                    + (f"差 {100 * p['diff']:+.0f} 点，" if p.get("diff") is not None else "") + f"{p.get('verdict', '')}")
+        f["扰动集"] = {v.get("zh", k): _p(v) for k, v in (R.get("dims") or {}).items() if (v.get("pooled") or {}).get("n")}
+        f["难例集"] = {v.get("zh", k): _p(v) for k, v in (R.get("corner") or {}).items() if (v.get("pooled") or {}).get("n")}
+    else:
+        f["扰动集 / 难例集"] = "本轮没跑"
     # 同组对比
     pj = D / "peers.json"
     if pj.exists():

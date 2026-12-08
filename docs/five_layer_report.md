@@ -174,7 +174,7 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 - 版本表“评测集”链到创建这批 BMK 时的报告（generative-sim-bmk 的 bmk_report/）：build_meta.py 按 BMK_CREATE_REPORT 或 $SIM_ROOT/bmkgen_create_reports/*/bmk_report 里项目重合最多的那份找，make_reports.sh 链接到 five_layer/bmk_report/。
 - 早于 2026-11-25 的批次没有 run_config.json 和 CODE_VERSION，链路报告时间线只有看门狗事件。
 
-- Diagnosis 7.8 诊断结论（12-08）：make_reports.sh 先跑 `tools/kosmo/a2a_report/diag_llm.py <数据目录>`，把本页溯因数据整理成事实摘要交给 Gemini 4 Argon（Vertex，凭据 ~/.config/vertex/api_key + token.project），要求犀利、按“证据 → 根因 → 下次改”写；文中每个数字必须在事实里出现过，不合格把问题回给模型重写（最多 3 次）。结果 `<数据目录>/diag_conclusion.json`，数据没变就沿用；DIAG_LLM=0 关掉，DIAG_LLM_MODEL 换模型。7.2–7.7 标题后用“——「…」”写这一节的意义。
+- Diagnosis 7.9 诊断结论（12-08）：make_reports.sh 先跑 `tools/kosmo/a2a_report/diag_llm.py <数据目录>`，把本页溯因数据整理成事实摘要交给 Gemini 4 Argon（Vertex，凭据 ~/.config/vertex/api_key + token.project），要求犀利、按“证据 → 根因 → 下次改”写；文中每个数字必须在事实里出现过，不合格把问题回给模型重写（最多 3 次）。结果 `<数据目录>/diag_conclusion.json`，数据没变就沿用；DIAG_LLM=0 关掉，DIAG_LLM_MODEL 换模型。7.2–7.7 标题后用“——「…」”写这一节的意义。
 
 ## 12-08 面向训模型读者的补充（都在评测代码里，出报告时自动生成）
 

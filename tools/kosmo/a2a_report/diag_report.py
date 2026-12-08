@@ -227,7 +227,7 @@ def door_chart(k01):
     return f"<div class='tl'>{''.join(o)}</div><div class='lg'>{''.join(leg)}</div>"
 
 
-def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None):
+def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None):
     o = []
     w = o.append
     fails = [e for e in valid if not e["success"]]
@@ -250,8 +250,8 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
       "<div class='st' style='--sc:var(--muted)'><b>证据底座</b><span>7.1 数据量：后面每一节用到的原始记录</span></div><div class='ar'>→</div>"
       "<div class='st' style='--sc:var(--l-sub)'><b>① 定位：卡在哪一步</b><span>7.3 阶段漏斗（D1）：各任务在哪个检查点掉得最多<br>7.4 逐回合溯因：每个回合首个失败的时刻和证据</span></div><div class='ar'>→</div>"
       "<div class='st' style='--sc:var(--l-dia)'><b>② 归因：哪个模块出错</b><span>7.2 责任模块：把每个没成功的回合判给一个模块（推断）<br>7.5 行为指标" + t76 + "：跨回合的习惯，佐证为什么老犯同类错</span></div><div class='ar'>→</div>"
-      "<div class='st' style='--sc:var(--accent)'><b>③ 验证与定界</b><span>7.7 D2 真值替换：把某模块换成真值重跑，成功率涨了才确认是瓶颈<br>7.7 D3 难度扫描：开局多难开始做不成（能力边界）</span></div><div class='ar'>→</div>"
-      "<div class='st' style='--sc:var(--l-task)'><b>④ 诊断结论</b><span>7.8：把上面的证据收成几条结论和下一次迭代的改法</span></div>"
+      "<div class='st' style='--sc:var(--accent)'><b>③ 验证与定界</b><span>7.7 D2 真值替换：把某模块换成真值重跑，成功率涨了才确认是瓶颈<br>7.7 D3 难度扫描：开局多难开始做不成（能力边界）<br>7.8 抗干扰与难例：换说法、加干扰、碰上难例还靠不靠得住</span></div><div class='ar'>→</div>"
+      "<div class='st' style='--sc:var(--l-task)'><b>④ 诊断结论</b><span>7.9：把上面的证据收成几条结论和下一次迭代的改法</span></div>"
       "</div>"
       "<div class='tbl'><table><thead><tr><th>问题</th><th>小节</th><th>怎么得出</th><th>产出 / 给谁用</th></tr></thead><tbody>"
       "<tr><td>证据有多少</td><td>7.1 数据量</td><td>逐帧仿真状态、每次规划决策、合爪 / 丢失事件计数</td><td>判断后面结论的分量</td></tr>"
@@ -259,9 +259,10 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
       "<tr><td>7.4 逐回合溯因</td><td>每个没成功回合的时间线（决策、抓放、跌倒）+ 模型当时的原话</td><td>具体案例；用来核对 7.2、7.3 判得对不对</td></tr>"
       "<tr><td rowspan='2'>② 哪个模块出错</td><td>7.2 责任模块</td><td>用首个失败的检查点 + 回合里的事件（抓空、滑脱、被拒、跌倒…），按条件表判一个模块</td><td>失败归因分布：模型团队知道主要输在哪个模块</td></tr>"
       "<tr><td>7.5 行为指标" + t76 + "</td><td>全部回合（含成功）的决策步长、被拒、抓空、察觉丢失等比例" + ("；专题画曲线 / 列跌倒前状态" if _has76 else "") + "</td><td>解释 7.2 里的错为什么反复出现</td></tr>"
-      "<tr><td rowspan='2'>③ 验证与定界</td><td>7.7 D2 真值替换</td><td>同一批布局，每次只把一个模块换成真值重跑，和对照组比</td><td>能力上限增益表：确认 7.2 推断的瓶颈，被测方据此决定先补哪类数据</td></tr>"
+      "<tr><td rowspan='3'>③ 验证与定界</td><td>7.7 D2 真值替换</td><td>同一批布局，每次只把一个模块换成真值重跑，和对照组比</td><td>能力上限增益表：确认 7.2 推断的瓶颈，被测方据此决定先补哪类数据</td></tr>"
       "<tr><td>7.7 D3 难度扫描</td><td>开局从参考站位逐档拉远重跑，看成功率在哪一档跌到 50%</td><td>能力边界表：补哪一档的难例</td></tr>"
-      "<tr><td>④ 结论</td><td>7.8 诊断结论</td><td>大模型读本页的数据写，数字逐个和数据核对</td><td>研发团队下一次迭代先改什么</td></tr>"
+      "<tr><td>7.8 抗干扰与难例</td><td>每组只改一样（指令说法、干扰物、物体和开局位姿、灯光，或一类难例）重跑，和同一批布局的原始回合比</td><td>抗干扰能力和难例表现：哪类扰动最伤成功率</td></tr>"
+      "<tr><td>④ 结论</td><td>7.9 诊断结论</td><td>大模型读本页的数据写，数字逐个和数据核对</td><td>研发团队下一次迭代先改什么</td></tr>"
       "</tbody></table></div>"
       "<p class='note'>7.2 排在 7.3 前面，是因为它是归因的汇总结论，先给结论；它的依据在 7.3、7.4。7.2 是从记录推断的，7.7 是实验，两者一致时结论最可靠。"
       "整份测评的结论在总览页“本次测评结论”。</p></div>")
@@ -448,13 +449,15 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     w("<div class='tbl'><table><thead><tr><th>开关</th><th>做法</th><th>本轮针对的失败</th><th>能回答</th></tr></thead><tbody>"
       + "".join(f"<tr><td>{E(a)}</td><td>{E(b)}</td><td>{E(c)}</td><td>{E(dd)}</td></tr>" for a, b, c, dd in plan) + "</tbody></table></div>")
     w("<p class='note'>判定规则：提升的 Newcombe 95% 区间下界 &gt; 0 才判为瓶颈（bmk/oracles.py）；O5 成功率区间上界 &lt; 50% 判场景不可行；D3 用单调拟合 + Jeffreys 抽样给边界区间（bmk/sweep.py）。每组回合数少时区间很宽，结论只作方向参考。</p>")
+    if robust:
+        w(robust)                   # 7.8 抗干扰与难例（robust_report.py，数据 robustness.json）
     w(conclusion_html(concl))
     return "".join(o)
 
 
 def conclusion_html(c):
-    """7.8 诊断结论：diag_llm.py 让大模型按本页数据写的（数字已与数据核对），见 <数据目录>/diag_conclusion.json。"""
-    h = "<h3>7.8 诊断结论 <span class='hmean'>——「下一次迭代先改什么」</span></h3>"
+    """7.9 诊断结论：diag_llm.py 让大模型按本页数据写的（数字已与数据核对），见 <数据目录>/diag_conclusion.json。"""
+    h = "<h3>7.9 诊断结论 <span class='hmean'>——「下一次迭代先改什么」</span></h3>"
     if not c or not c.get("ok"):
         why = (c or {}).get("why") or "这次出报告时没有生成（DIAG_LLM=0 或没有 diag_conclusion.json）"
         return h + f"<div class='na-box'>诊断结论没写成：{E(why)}。重新出报告时会再试。</div>"

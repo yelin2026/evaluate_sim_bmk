@@ -1,4 +1,4 @@
-"""7.8 诊断结论：大模型输出的校验（数字必须来自事实、字数、条数）和页面渲染。"""
+"""7.9 诊断结论：大模型输出的校验（数字必须来自事实、字数、条数）和页面渲染。"""
 import sys
 from pathlib import Path
 
@@ -27,7 +27,7 @@ def test_check_rejects_invented_numbers_and_bad_shape():
 
 def test_render_conclusion_and_fallback():
     html = diag_report.conclusion_html({"ok": True, "model": "Gemini 4 Argon", "written_at": "2026-12-08", "result": _out()})
-    assert "7.8 诊断结论" in html and "下次改" in html and "先修抓取" in html
+    assert "7.9 诊断结论" in html and "下次改" in html and "先修抓取" in html
     na = diag_report.conclusion_html({"ok": False, "why": "调用失败 HTTP 429"})
     assert "没写成" in na and "429" in na
     assert "没写成" in diag_report.conclusion_html(None)
