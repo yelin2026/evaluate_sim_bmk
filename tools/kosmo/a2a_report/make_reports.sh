@@ -9,6 +9,9 @@ D="${1:?数据目录}"; OUT="${2:-$D/report}"
 PY=${PY:-python3}
 "$PY" "$HERE/build_meta.py" "$D" >/dev/null
 "$PY" "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
+# 创建这批 BMK 时的报告（build_meta.py 找到的）：链接到 five_layer/bmk_report/，版本表“评测集”指向它（视频 100+ MB，不拷）
+CR=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bmk_create_report_dir") or "")' "$D/meta.json")
+if [ -n "$CR" ] && [ -d "$CR" ]; then ln -sfn "$CR" "$OUT/five_layer/bmk_report"; fi
 "$PY" "$HERE/gen_pipeline_report.py" "$D" "$OUT/pipeline/index.html"
 mkdir -p "$OUT/five_layer/clips"   # 只拷报告里引用的片段（pick_clips.py 出的 _fail / _success；旧数据是 _last11s），不拷全长视频
 rm -f "$OUT/five_layer/clips/"*.mp4   # 清掉上次留下的片段（选片变了不残留）

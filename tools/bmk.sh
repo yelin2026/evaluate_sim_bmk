@@ -295,6 +295,16 @@ do_install_bmk() {   # <generative-sim-bmk 评测包 .tar.gz 或解开的目录>
   "$HOST_PY" "$REPO/tools/bmk_package.py" install "$pkg" --repo "$REPO" --genie-sim "$GENIE_SIM_DIR" --assets "$ASSETS_DIR" \
     --record "$SIM_ROOT/bmkgen_installed.txt" || return 1
   local d; while read -r d; do site_chown -R "$d"; done < "$SIM_ROOT/bmkgen_installed.txt"   # ctr：容器用户要能读写
+  # 创建这批 BMK 时的报告（generative-sim-bmk 导出目录里和评测包同级的 bmk_report/，或包所在目录的上一级）：拷到
+  # $SIM_ROOT/bmkgen_create_reports/<导出批次>/，五层报告版本表“评测集”链过去（build_meta.py 按项目名匹配）
+  local pd; pd=$(cd "$(dirname "$pkg")" && pwd)
+  for cr in "$pd/bmk_report" "$(dirname "$pd")/bmk_report"; do
+    if [ -f "$cr/index.html" ] && [ -f "$cr/bmk_report.json" ]; then
+      local dst="$SIM_ROOT/bmkgen_create_reports/$(basename "$(dirname "$cr")")"
+      mkdir -p "$dst" && rsync -a "$cr" "$dst/" && echo "BMK 创建报告：$dst/bmk_report/index.html"
+      break
+    fi
+  done
 }
 
 case "$cmd" in
