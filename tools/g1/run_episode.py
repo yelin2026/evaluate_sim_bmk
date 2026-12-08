@@ -735,7 +735,11 @@ def reach_goal_step(dt):
         if REACH["pol"] is None:
             from tools.g1.reach_policy import ReachPolicy
             REACH["pol"] = ReachPolicy(None if REACH_POLICY == "1" else REACH_POLICY, names)
-        REACH["pol"].reset()
+        # REACH_SEED=1: last action = SONIC's last leg targets (what the PD was tracking; measured q if none yet)
+        seed = None
+        if os.environ.get("REACH_SEED") == "1":
+            seed = REACH["sonic_out"] if REACH["sonic_out"] is not None else robot.get_joint_positions()
+        REACH["pol"].reset(seed)
         iw = [idx[n] for n in ("waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint")]
         so = REACH["sonic_out"]
         REACH.update(on=True, ok_t=0.0, t=0.0, done=False,
