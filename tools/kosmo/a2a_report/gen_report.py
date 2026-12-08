@@ -318,7 +318,7 @@ w(head("task"))
 # 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径
 import scene_view  # noqa: E402
 from diag_data import MODULE_SHORT as _MS  # noqa: E402
-_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, prog, _MS, scene_view.create_refs(META))
+_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, scene_view.create_refs(META))
 w(_sv)
 w(scene_view.stats_html(VALID, TASK_CAT))
 w("<h3>逐任务</h3>")

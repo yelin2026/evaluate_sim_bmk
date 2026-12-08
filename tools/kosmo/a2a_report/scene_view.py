@@ -76,7 +76,7 @@ def create_refs(meta):
     if not f or not f.is_file():
         return {}
     try:
-        return {x["task_id"]: x.get("ref_all") or x.get("ref") for x in json.load(open(f, encoding="utf-8")) if x.get("task_id")}
+        return {x["task_id"]: x.get("ref") or x.get("ref_all") for x in json.load(open(f, encoding="utf-8")) if x.get("task_id")}
     except Exception:
         return {}
 
@@ -136,7 +136,7 @@ def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, ref
     w("<p>同一批回合按两个角度汇总：<b>任务类别</b>（这项任务考的是哪类动作）和<b>场景</b>（在哪个环境里做）。成功率从高到低排；"
       "括号里是 95% 区间，回合少时区间很宽，差距落在区间里就不能当成真有差别。</p>")
     table("按任务类别", "类别取判定卡编码（NAV、GRS…）；每类几个任务、每任务 4–8 个回合。“最常卡在”是没成功回合首个没达成的步骤，“主要责任模块”见 Diagnosis 7.2。"
-          + (" “参考解验收”是创建 BMK 时用读真值的参考解跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
+          + (" “参考解验收”是创建 BMK 时用读真值的参考解在参评布局上跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
     table("按场景", "场景是判定卡引用的背景资产（同一场景里布置了不同任务）。", lambda k: scn[k])
     cats = sorted({cat[k] for k in by_t}); scs = sorted({scn[k] for k in by_t})
     if len(scs) > 1 and len(cats) > 1:
@@ -169,12 +169,14 @@ def stats_html(valid, cat):
          "封面的“官方总分”是各任务严格成功率的等权平均（每个任务分量一样，不受回合数多少影响），版本之间比较用它。"
          "进度分（达成的检查点占比）只作辅助，用来区分“差一点”和“完全不会”。</p>",
          "<div class='tbl'><table><thead><tr><th>看哪一级</th><th>回合数</th><th>本轮成功率的 95% 区间宽度</th>"
-         "<th>两个版本对比时，能分辨的最小差距</th><th>要分辨 20 个点，每版需要</th><th>要分辨 10 个点，每版需要</th></tr></thead><tbody>"]
+         "<th>两个版本对比时，能分辨的最小差距</th></tr></thead><tbody>"]
     for lab, m, pp in rows:
         lo, hi = wilson(round(pp * m), m)
         o.append(f"<tr><td>{E(lab)}</td><td class='num'>{m}</td><td class='num'>±{100 * (hi - lo) / 2:.0f} 点</td>"
-                 f"<td class='num'>{_pct(mdd(pp, m))}</td><td class='num'>{n_for(pp, 0.2)} 回合</td><td class='num'>{n_for(pp, 0.1)} 回合</td></tr>")
-    o.append("</tbody></table></div><p class='note'>按两版成功率都在本轮水平附近、双侧 5% 显著性、80% 把握估算（两比例正态近似）。"
+                 f"<td class='num'>{_pct(mdd(pp, m))}</td></tr>")
+    o.append(f"</tbody></table></div><p>反过来：不论看整体、某一类还是某一个任务，想分辨出两个版本 <b>20 个点</b>的差距，这一级每个版本要有约 <b>{n_for(p, 0.2)} 个回合</b>；"
+             f"分辨 <b>10 个点</b>要约 <b>{n_for(p, 0.1)} 个</b>。本轮每个任务 4–8 个回合，所以单任务的成绩只能看大致方向。</p>"
+             "<p class='note'>按两版成功率都在本轮水平附近、双侧 5% 显著性、80% 把握估算（两比例正态近似）。"
              "读法：单个任务只有几个回合时，两个版本差 50 个点以上才能确定是真差别；看整体或按类别汇总，才分得出十几到几十个点的变化。"
              "比较两个版本时最好跑同一批布局和种子（配对），所需回合数会少一些。</p>")
     return "".join(o)
