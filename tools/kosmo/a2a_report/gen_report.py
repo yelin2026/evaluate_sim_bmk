@@ -467,7 +467,12 @@ w(f"<p>墙钟里模型推理（{E(DUT)} 规划）占 <b>{pct(share)}</b>：共 {
      "Opus 经本机桥（claude -p），Gemini 经本机 Vertex 代理。</p>"
      if len(bridge.get("calls_by_model") or {}) > 1 else "")
   + ("" if len(bridge.get("calls_by_model") or {}) > 1 else
-  (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机 Vertex 代理共 {bridge.get('calls', 0)} 次 Gemini 调用（{', '.join(bridge.get('models') or [])}），出错 {bridge.get('errors', 0)} 次，"
+  (f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。"
+   + (f"本机 Vertex 代理日志里对得上本批时段和推理强度的 Gemini 调用 {bridge.get('calls', 0)} 次（{', '.join(bridge.get('models') or [])}；"
+      "部分回合在别的机器上跑，那边的代理日志不在这里，所以比上面的规划请求数少，只作参考），"
+      if bridge.get("machine_log") else
+      f"本机 Vertex 代理共 {bridge.get('calls', 0)} 次 Gemini 调用（{', '.join(bridge.get('models') or [])}），")
+   + f"出错 {bridge.get('errors', 0)} 次，"
    f"输入 {bridge.get('in_tokens_total', 0):,} token、输出 {bridge.get('out_tokens_total', 0):,} token、思考 {bridge.get('thought_tokens_total', 0):,} token。</p>"
    if bridge.get("backend") == "vertex" else
    f"同步步进模式下推理期间物理暂停，推理只拉长墙钟，不占任务时限。本机桥共 {bridge.get('calls', 0)} 次 claude -p 调用，出错 {bridge.get('errors', 0)} 次，折合 API 价 ${bridge.get('cost_usd_total', 0)}。</p>")))

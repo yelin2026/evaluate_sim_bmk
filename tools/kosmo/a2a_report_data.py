@@ -496,7 +496,7 @@ else:
                      "calls_by_model": dict(Counter(b.get("model") for b in bridge if b.get("model")).most_common()),
                        "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
   if bridge and all(b.get("provider") == "vertex" for b in bridge):   # Gemini 经本机 Vertex 代理，不是 claude -p
-      summary["bridge"].update(backend="vertex", cost_usd_total=None,
+      summary["bridge"].update(backend="vertex", cost_usd_total=None, machine_log=True,
                                in_tokens_total=sum(b.get("in_tokens") or 0 for b in bridge),
                                out_tokens_total=sum(b.get("out_tokens") or 0 for b in bridge),
                                thought_tokens_total=sum(b.get("thought_tokens") or 0 for b in bridge))
