@@ -390,7 +390,7 @@ for k, rep_ in ((ISO or {}).get("tasks") or {}).items():
             _iso[(k, cid)] = v
 if ISO:
     w("<p>两种模式：<b>链式</b> = 整个任务从头跑，统计每个检查点在“前一个检查点达成”的回合里的达成率；"
-      "<b>隔离</b> = 从该检查点的起始快照（本批链式回合存档里、前一个检查点刚达成时的状态，加小扰动）单独开跑，只判这一步。"
+      "<b>隔离</b> = 从该检查点的起始快照（本批链式回合存档里、前一个检查点刚达成时的状态" + ("，加小扰动" if any((v.get("by_variant") or {}).get("扰动") for v in _iso.values()) else "") + "）单独开跑，只判这一步。"
       "误差累积 = 隔离成功率 − 链式条件成功率：明显为正说明前面步骤把状态带偏了。</p>")
     _sk = ISO.get("skipped") or {}
     if _sk:
@@ -401,7 +401,7 @@ else:
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
   + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
 for k in TASKS:
-    for r in sub.get(k, []):
+    for _ri, r in enumerate(sub.get(k, [])):
         if r["checkpoint"] in ("cart_held", "cart_at_counter"):
             continue
         iv = _iso.get((k, r["checkpoint"]))
@@ -410,7 +410,8 @@ for k in TASKS:
             isoc = ((f"<td class='num'>{iv['success']}/{iv['n']} = {pct(iv['sr'])}（{pct(iv['ci95'][0])}–{pct(iv['ci95'][1])}）</td>"
                      + (f"<td class='num'>{100 * iv['error_accumulation']:+.0f} 点（{100 * iv['error_accumulation_ci95'][0]:+.0f}…{100 * iv['error_accumulation_ci95'][1]:+.0f}）</td>"
                         if iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
-                    if iv else "<td class='note'>未跑</td><td class='note'>—</td>")
+                    if iv else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
+                                else "<td class='note'>未跑</td><td class='note'>—</td>"))
         w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
           f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td>{isoc}</tr>")
 w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>") + "</section>")
