@@ -465,8 +465,13 @@ def _src_tasks(ts):
         return E("、".join(names))
     from collections import Counter as _C
     cc = _C(TASK_CAT.get(t, "其他") for t in ts)
+    by = {}
+    for t in ts:
+        by.setdefault(TASK_CAT.get(t, "其他"), []).append(TASK_ZH.get(t, t))
     return (E("、".join(f"{c} {n}" for c, n in cc.most_common())) + f"，共 {len(ts)} 个任务"
-            + "<details><summary style='cursor:pointer'>任务名单</summary>" + E("、".join(names)) + "</details>")
+            + "<details><summary style='cursor:pointer'>任务名单</summary><ul class='tlist'>"
+            + "".join(f"<li><b>{E(c)}</b>" + "".join(f"<span>{E(n)}</span>" for n in by[c]) + "</li>" for c, _ in cc.most_common())
+            + "</ul></details>")
 
 
 # 06 Capability
@@ -637,7 +642,7 @@ if _cuts:
                 + f"<a href='diagnosis.html'{_CUR if cur == 'diagnosis.html' else ''}>7 总览与诊断结论</a>"
                 + "".join(f"<a href='{f_}'{_CUR if cur == f_ else ''}>{E(t_)}</a>" for f_, _, t_ in DSUB) + "</nav>")
     # 读图总图表格里的小节名改成链接
-    _prefix = _re.sub(r"<td>(7\.(\d)[^<]*)</td>", lambda m: (f"<td><a href='diagnosis-7-{m.group(2)}.html'>{m.group(1)}</a></td>"
+    _prefix = _re.sub(r"<td>(7\.(\d)[^<]*)</td>", lambda m: (f"<td><a class='seclink' href='diagnosis-7-{m.group(2)}.html'>{m.group(1)}<span aria-hidden='true'>→</span></a></td>"
                                                               if any(n == int(m.group(2)) for _, n, _ in DSUB) else m.group(0)), _prefix)
     PAGES["diagnosis.html"] = [_prefix, _dnav("diagnosis.html")] + (_blocks.get(9) or ["</section>"])
     for f_, n_, t_ in DSUB:
@@ -655,7 +660,13 @@ NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:
 .pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:28px;font-size:14px}.pager a{color:var(--accent)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
 .dnav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.dnav a{font-size:12.5px;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;background:var(--surface)}
-.dnav a[aria-current]{background:var(--l-dia);border-color:var(--l-dia);color:#fff}"""
+.dnav a[aria-current]{background:var(--l-dia);border-color:var(--l-dia);color:#fff}
+.seclink{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:3px 10px;border-radius:6px;font-weight:600;font-size:13.5px;
+color:var(--fg);text-decoration:none;background:color-mix(in srgb,var(--l-dia) 9%,var(--surface));border:1px solid color-mix(in srgb,var(--l-dia) 30%,transparent)}
+.seclink span{color:var(--l-dia);font-weight:700}.seclink:hover{background:var(--l-dia);border-color:var(--l-dia);color:#fff}.seclink:hover span{color:#fff}
+.seclink:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tlist{list-style:none;padding:6px 0 0;margin:0;display:grid;gap:6px;max-width:none}.tlist li{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline}
+.tlist b{min-width:5.5em;color:var(--fg)}.tlist span{background:var(--sunk);border-radius:4px;padding:0 6px;color:var(--fg)}"""
 NAV = [("index", "index.html", "总览", None)] + [
     (sid, f, (SECTION[sid][3] or SECTION[sid][4]) if sid not in ("videos", "appendix") else SECTION[sid][4], SECTION[sid][2])
     for sid, f in SUBPAGES]
