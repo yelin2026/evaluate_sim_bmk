@@ -186,7 +186,7 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 |---|---|---|
 | 指令改写 instr | 同义改写 / 口语化 / 中文三种说法轮换，判定不变 | `tools/kosmo/robust_instr.py ensure` 用 Gemini 离线生成，缓存 `$SIM_ROOT/robust_cache/instr_variants.json`（仓库里 `configs/robust/instr_variants.json` 存 n27 的一份）；回合用 `.instr.txt` → `a2a_instr_serve.py` 替换指令。调不通时模板兜底，报告注明 |
 | 干扰物 distract | 目标两侧 13–17 cm 各放一个别的商品（本批评测包里其他任务的物体资产） | 钩子 `BMK_ROBUST.spawn`（`bmk/adapters/geniesim_robust.py`），放在 `/World/bmk_robust`，不在契约里，判定看不见 |
-| 位姿 pose | 目标物体移 3–5 cm、转 ±15°；机器人开局移 ±5 cm、转 ±5° | `BMK_ROBUST.obj_jitter` + `BMK_ROBOT_START` |
+| 位姿 pose | 目标物体移 3–5 cm、转 5–15°；机器人开局移 ±5 cm、转 ±5° | `BMK_ROBUST.obj_jitter` + `BMK_ROBOT_START` |
 | 光照 light | 场景灯强度 ×0.4 暖光 3000 K / ×1.8 冷光 6500 K 轮换 | `BMK_ROBUST.light`：所有 UsdLux 灯改强度、开色温（3DGS 背景的光照烘在背景里，改不了） |
 | 隔离起点扰动 | 隔离回合的起始存档上把本步物体移 1–2 cm、转 ±5°（手空时底座移 ±2 cm / ±3°） | `diag_followup.py --iso-perturb`（缺省每检查点 1 个，`ISO_PERTURB`），用 `bmk/isolation.py perturb_snapshot` 写单份存档；isolation.json 的 by_variant“扰动”组 |
 | 难例 similar | 复制一个和目标一样的物体放在旁边 9 cm | `spawn.copy`（复制目标 prim 的 USD 引用和缩放） |

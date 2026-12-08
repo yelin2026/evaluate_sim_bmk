@@ -3,7 +3,7 @@
 扰动集（每个维度单独一组回合，只改一样东西，和同布局的链式回合比成功率掉了多少）：
   instr    指令改写：同义改写 / 口语化 / 中文三种说法轮换（tools/kosmo/robust_instr.py 离线生成并缓存），判定不变
   distract 干扰物：目标物体两侧各放一个别的商品（取自本批评测包里别的任务的物体资产），不挡判定区
-  pose     位姿扰动：目标物体水平移 3–5 cm、绕竖直轴转 ±15°；机器人开局平移 ±5 cm、转 ±5°
+  pose     位姿扰动：目标物体水平移 3–5 cm、绕竖直轴转 5–15°（正负随机）；机器人开局平移 ±5 cm、转 ±5°
   light    光照扰动：所有场景灯强度 ×0.4（暖光 3000 K）或 ×1.8（冷光 6500 K），两档轮换
   隔离起点扰动在 diag_followup.py（隔离回合的“扰动”变体，bmk/isolation.py perturb_snapshot），结果在 isolation.json
 难例集（corner case，按任务类别自动生成）：
@@ -40,7 +40,7 @@ from diag_followup import UNRESTORABLE, episode_info, hook_dir, load_card, load_
 DIMS = {"instr": "指令改写", "distract": "干扰物", "pose": "位姿扰动", "light": "光照扰动"}
 DIM_HOW = {"instr": "同义改写 / 口语化 / 中文三种说法轮换，判定不变",
            "distract": "目标两侧各放一个别的商品（本批评测包里的物体资产）",
-           "pose": "目标物体移 3–5 cm、转 ±15°；机器人开局移 ±5 cm、转 ±5°",
+           "pose": "目标物体移 3–5 cm、转 5–15°；机器人开局移 ±5 cm、转 ±5°",
            "light": "场景灯强度 ×0.4 暖光 3000 K / ×1.8 冷光 6500 K 轮换"}
 CORNERS = {"similar": "相似物紧挨着", "occluded": "目标被遮挡", "deep": "目标在更里面", "facing_away": "背对开局", "narrow": "窄通道"}
 CORNER_HOW = {"similar": "复制一个和目标一样的物体放在旁边 9 cm，考指代和抓对对象",
@@ -184,7 +184,7 @@ def plan(chain: Path, code: Path, manifest: str, out: Path, dims: str = DEFAULT_
                     if kind == "grasp" and tgt:
                         r, a = rng.uniform(0.03, 0.05), rng.uniform(0, 2 * math.pi)
                         cfg["obj_jitter"] = [{"obj": tgt, "xy": [round(r * math.cos(a), 4), round(r * math.sin(a), 4)],
-                                              "dyaw_deg": round(rng.uniform(-15, 15), 1)}]
+                                              "dyaw_deg": round(rng.choice((-1, 1)) * rng.uniform(5, 15), 1)}]
                     st = start_of(t, rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), rng.uniform(-5, 5))
                     note = ("目标物体和机器人开局都扰动" if cfg else
                             "只扰动机器人开局（" + {"fluid": "液体任务挪容器时液体不跟着走", "cloth": "布料不能当刚体挪",

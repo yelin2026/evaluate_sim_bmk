@@ -59,7 +59,7 @@ def test_plan_groups_and_skips(tmp_path):
     env = json.loads((out / f"{t}.env.json").read_text())
     cfg = json.loads(env["BMK_ROBUST"])
     j = cfg["obj_jitter"][0]
-    assert j["obj"] == "Apple" and 0.029 < (j["xy"][0] ** 2 + j["xy"][1] ** 2) ** 0.5 < 0.051 and abs(j["dyaw_deg"]) <= 15
+    assert j["obj"] == "Apple" and 0.029 < (j["xy"][0] ** 2 + j["xy"][1] ** 2) ** 0.5 < 0.051 and 5 <= abs(j["dyaw_deg"]) <= 15
     x, y, yaw = (float(v) for v in env["BMK_ROBOT_START"].split(","))
     assert abs(x - 5.0) <= 0.05 and abs(yaw) <= 5
     pour_pose = json.loads((out / f"{by[('pour', 'pose', None)][0]}.env.json").read_text())
