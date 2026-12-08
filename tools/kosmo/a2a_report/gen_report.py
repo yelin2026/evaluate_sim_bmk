@@ -14,7 +14,7 @@ from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
 import compare_page  # noqa: E402  组内对比子页面
-from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed,  # noqa: E402
+from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed, fail_label,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
 D = Path(sys.argv[1]); OUTF = Path(sys.argv[2])
@@ -241,8 +241,8 @@ HEADLINE["layers"] = {
                   # 责任模块（有判定的回合才计；generative-sim-bmk 的卡多数没有模块判定，对比页就退回首个失败环节）
                   "module": dict(Counter(diag_report.MOD_ZH.get(m, m) for m in ((e.get("diag") or {}).get("module") for e in _failed) if m).most_common()),
                   # 首个失败环节：按 STAGE 现象名，没有的按单步动作大类（与 Instruction 层同一套），都没有记“其他”
-                  "first_stage": dict(Counter(STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他"
-                                              for ff in (first_failed(e) for e in _failed)).most_common()),
+                  "first_stage": dict(Counter(fail_label(e) if e.get("cp_zh") else (STAGE.get(ff) or (CP_CAT.get(ff) if CP_CAT.get(ff) != ff else None) or "其他")
+                                              for e, ff in ((e, first_failed(e)) for e in _failed)).most_common()),
                   "false_claim": sum(1 for e in VALID if e.get("end_reason") == "false_claim")},
     "time": {"wall_s_per_ep": wall_total / len(VALID) if VALID else None, "sim_s_per_ep": (sum(e["sim_s"] for e in VALID) / len(VALID)) if VALID else None,
              "inference_share": inf_total / wall_total if wall_total else None,

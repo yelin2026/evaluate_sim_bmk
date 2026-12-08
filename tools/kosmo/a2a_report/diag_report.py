@@ -101,8 +101,14 @@ def _pct(x):
     return "—" if x is None else f"{100 * x:.0f}%"
 
 
+def _tn(k, task_zh):
+    """任务显示名：有中文名（判定卡 name_zh）就只写中文名，不再把长英文 id 一起列出（12-08）。"""
+    z = task_zh.get(k, "")
+    return z if z and z != k else k
+
+
 def _lab(e, task_zh):
-    return f"{e['spec']} {task_zh.get(e['spec'], '')} {e['layout']}"
+    return f"{_tn(e['spec'], task_zh)} {e['layout']}"
 
 
 def _intervals(series, key):
@@ -239,7 +245,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     nf = len(fails)
     w("<div class='mbars'>")
     for m, n in mods.most_common():
-        who = "、".join(f"{e['spec']} {e['layout']}" for e in fails if D[e["task"]].get("module") == m)
+        who = "、".join(_lab(e, task_zh) for e in fails if D[e["task"]].get("module") == m)
         w(f"<div class='mbar'><span><span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]}</span></span>{bar(n / nf if nf else 0, color=MOD_COLOR[m])}"
           f"<span class='num note'>{n} 个</span></div><div class='note' style='margin:-4px 0 2px 8.3em'>{E(who)}</div>")
     w("</div>")
@@ -255,7 +261,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     w("<div class='tbl'><table><thead><tr><th>任务</th>" + "".join(f"<th>{MOD_ZH[m]}</th>" for m in ms) + "<th>没成功回合（合计）</th></tr></thead><tbody>")
     for k in specs:
         fk = [e for e in fails if e["spec"] == k]
-        w(f"<tr><td>{k} {E(task_zh.get(k, ''))}</td>" + "".join(
+        w(f"<tr><td>{E(_tn(k, task_zh))}</td>" + "".join(
             f"<td class='num'>{sum(1 for e in fk if D[e['task']].get('module') == m) or '·'}</td>" for m in ms) + f"<td class='num'>{len(fk)}</td></tr>")
     w("</tbody></table></div>")
     w("<details><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>首个没达成的检查点</th><th>回合数</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
@@ -275,7 +281,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         names = list((D[es[0]["task"]].get("stages") or {}).keys())
         if not names:
             continue
-        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{k} {E(task_zh.get(k, ''))}</th><th>走到（回合）</th><th>首个失败（回合）</th></tr></thead><tbody>")
+        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{E(_tn(k, task_zh))}</th><th>走到（回合）</th><th>首个失败（回合）</th></tr></thead><tbody>")
         for nm in names:
             got = sum(1 for e in es if (D[e["task"]].get("stages") or {}).get(nm) is not None)
             ff = sum(1 for e in es if not e["success"] and D[e["task"]].get("first_failed_stage") == nm)
@@ -329,7 +335,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         T.update({"dec": a.get("decisions", 0), "rej": a.get("rejected", 0), "close": len(d.get("closes") or []),
                   "empty": len(d.get("empty_closes") or []), "mis": a.get("misjudged_empty", 0), "slip": len(slips), "noticed": noticed,
                   "base": a.get("base_decisions", 0)})
-        w(f"<tr><td>{e['spec']} {e['layout']}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
+        w(f"<tr><td>{E(_lab(e, task_zh))}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
           f"<td class='num'>{a.get('rejected', 0)}</td><td class='num'>{len(d.get('closes') or [])} / {len(d.get('empty_closes') or [])}</td>"
           f"<td class='num'>{a.get('misjudged_empty', 0) or '·'}</td><td class='num'>{len(slips)} / {noticed}</td>"
           f"<td class='num'>{(d.get('carry_dist_m') or 0):.1f} m</td><td class='num'>{a.get('base_decisions', 0)}</td>"
