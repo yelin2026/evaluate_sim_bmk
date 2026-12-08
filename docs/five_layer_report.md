@@ -168,7 +168,7 @@ Genie Sim 分段 StepOut 放宽 2 倍后在控制步 1230 到期；额度 2：�
 ## 已知限制
 
 - 只有回合最后一段有录像（存档续跑前的段没录），选片时这类回合可能剪不出片段，报告里写明原因。
-- 子任务隔离模式、真值开关（D2）、难度扫描（D3）：12-08 起 `tools/bmk.sh run` 链式跑完默认接着跑（ISOLATION=0 / DIAG=0 关掉），结果在数据目录的 isolation.json / diag_d2d3.json，报告 Subtask 页和 Diagnosis 7.7 自动带上；没有这两个文件的老批次照旧写“没测”并说明原因。稳定 / 瞬时拆分、语言变体仍不跑。
+- 子任务隔离模式、真值开关（D2）、难度扫描（D3）：12-08 起 A 轨链式整批跑完，p110_a2a_batch.sh 在后台起 `tools/kosmo/diag_followup.sh` 接着跑（每检查点隔离 2 回合；D2 的 O2 导航真值 / O3 reach 真值、D3 站位 alpha 0 / 0.5，每组每任务 2 个布局；DIAG_FOLLOWUP=0 全关，ISOLATION=0 / DIAG=0 各关一半，全跑完自动重出报告；老批次手动补：`bash tools/kosmo/diag_followup.sh launch <run_id>`）。液体 / 布料任务不跑隔离（存档没有这类状态），结果在数据目录的 isolation.json / diag_d2d3.json，报告 Subtask 页和 Diagnosis 7.7 自动带上；没有这两个文件的老批次照旧写“没测”并说明原因。稳定 / 瞬时拆分、语言变体仍不跑。
 - 检查点中文名：generative-sim-bmk 的判定卡只有英文 id（done、in_1、turned …），a2a_report_data.py 按卡里每个检查点的判定式翻成中文（cp_names.py），写进回合的 cp_zh，报告各处（Subtask、溯因、附录）按它显示。
 - 封面“被测方”只写模型 + Agent + 测评轨道；原“接入条件”改为“观测与真值”（观测有哪些、给不给物体真值）——业内榜单（如 BEHAVIOR Challenge 分标准轨 / 特权信息轨、LIBERO / SimplerEnv 固定观测与动作接口）都把它当作成绩可比的前提，在报告里只留一行。
 - 版本表“评测集”链到创建这批 BMK 时的报告（generative-sim-bmk 的 bmk_report/）：build_meta.py 按 BMK_CREATE_REPORT 或 $SIM_ROOT/bmkgen_create_reports/*/bmk_report 里项目重合最多的那份找，make_reports.sh 链接到 five_layer/bmk_report/。
