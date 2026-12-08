@@ -382,6 +382,8 @@ def conclusions(valid, invalid, summary, code_dir=None):
         if b.get("efforts"):
             pts.append(f"规划器推理强度：{efforts_txt(b)}")
         out.append({"title": "时间不够，本轮成绩只能看作下限" if r < 0.5 else "大部分回合用满了时限", "points": pts})
+    for c in out:   # 兜底：任务少、任务名长时个别要点会超 report_spec 的字数上限（12-08 小批次 76 字），统一截断
+        c["points"] = [clip(p) for p in c["points"]]
     return out
 
 
