@@ -396,7 +396,7 @@ if ISO:
     if _sk:
         w("<div class='na-box'>没跑隔离的任务：" + "；".join(f"{E(TASK_ZH.get(k, k))}（{E(str(v))}）" for k, v in sorted(_sk.items())) + "</div>")
 else:
-    w("<div class='na-box'>这批只有链式结果：它是在“链式跑完自动接隔离批”之前跑的（12-08 起 tools/bmk.sh run 默认接着跑隔离，ISOLATION=0 关掉）。"
+    w("<div class='na-box'>这批只有链式结果：它是在“链式跑完自动接隔离批”之前跑的（12-08 起 A 轨批次跑完自动接着跑隔离，ISOLATION=0 关掉；老批次可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑）。"
       "下表是链式：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
   + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
@@ -418,7 +418,7 @@ w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔
 
 # 05 Instruction
 w(head("instruction"))
-w("<p>把三张任务卡的检查点按动作大类归并，看每一类单步做到的比例。</p>")
+w(f"<p>把本轮 {len(TASKS)} 个任务（{len(TASKS)} 张判定卡）的检查点按动作大类归并，看每一类单步做到的比例。</p>")
 w("<div class='tbl'><table><thead><tr><th>单步类别</th><th>样本（检查点 × 回合）</th><th>达成率</th></tr></thead><tbody>")
 for cat, n, rate in inst_rows:
     w(f"<tr><td>{E(cat)}</td><td class='num'>{n}</td><td>{bar(rate, color='var(--l-ins)')}<span class='note'>{pct(rate)}</span></td></tr>")
@@ -439,10 +439,10 @@ for cid, c in (caps.items() if isinstance(caps, dict) else []):
     ci = c.get("ci95")
     ci_s = f"<br><span class='note'>区间 {ci[0]:.2f}–{ci[1]:.2f}</span>" if ci else ""
     w(f"<tr><td><code>{E(cid)}</code> {E(c.get('name_zh', ''))}</td><td class='num'>{sc:.2f}{ci_s}</td><td>{E(str(g))}</td>"
-      f"<td class='note'>{E(', '.join(c.get('tasks_used', []) or []))} · {c.get('episodes', 0)} 回合</td></tr>")
+      f"<td class='note'>{E('、'.join(TASK_ZH.get(t, t) for t in (c.get('tasks_used', []) or [])))} · {c.get('episodes', 0)} 回合</td></tr>")
 w("</tbody></table></div><p class='note'>评级 A ≥ 0.90，B 0.75–0.90，C 0.50–0.75，D &lt; 0.50；基线集成功率低于 30% 的能力只报分数、不评级。“较上一版”一列本轮没有上一版，略去。</p>")
 if nodata:
-    w(f"<div class='na-box'>本轮三个任务覆盖不到、没有数据的能力：{E('、'.join(nodata))}。</div>")
+    w(f"<div class='na-box'>本轮 {len(TASKS)} 个任务的判定卡都没有标注下列能力，这些能力没有数据：{E('、'.join(nodata))}。</div>")
 w("</section>")
 
 # 07 Diagnosis

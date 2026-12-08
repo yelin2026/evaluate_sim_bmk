@@ -40,6 +40,9 @@ def scene_bg(m):
     su = m.get("scene_usd")
     if not su:
         return None
+    mm = re.match(r"(background/.+)/[^/]+\.usda?$", su)   # 清单直接引用背景（如 background/kosmo_appliances/genie_g2/background.usda）
+    if mm:
+        return mm.group(1)
     for root in (os.environ.get("ASSETS_DIR"), "/geniesim_assets", str(CODE.parent / "genie_sim_assets")):
         p = Path(root or "") / su
         if root and p.is_file():
@@ -479,6 +482,12 @@ if gem:   # G1 Gemini runs: only this run's own proxy log (machine-wide bridge_c
                          "models": sorted({b.get("model_version") or b.get("model") for b in gem if b.get("model")}),
                          "efforts": {}}
 else:
+  # 机器级代理日志（vertex_gemini_proxy.py 的 bridge_calls*.jsonl）按时间窗取，同时段并行的其他批次也会混进来：
+  # 本批回合只用一种推理强度时，只留这种强度的调用（12-08：n27 high 混进了并行 low 批次的调用）
+  _effs = {(r.get("planner") or {}).get("effort") for r in valid if (r.get("planner") or {}).get("effort")}
+  if len(_effs) == 1:
+      _e1 = next(iter(_effs))
+      bridge = [b for b in bridge if not b.get("effort") or b.get("effort") == _e1]
   summary["bridge"] = {"calls": len(bridge), "errors": sum(1 for b in bridge if b.get("error") or b.get("is_error")),
                        "secs_total": round(sum(b.get("secs") or 0 for b in bridge), 1),
                        "cost_usd_total": round(sum(b.get("cost_usd") or 0 for b in bridge), 2),
@@ -486,6 +495,11 @@ else:
                        "models": sorted({b.get("model") for b in bridge if b.get("model")}),
                      "calls_by_model": dict(Counter(b.get("model") for b in bridge if b.get("model")).most_common()),
                        "efforts": dict(Counter(b.get("effort") for b in bridge if b.get("effort")).most_common())}
+  if bridge and all(b.get("provider") == "vertex" for b in bridge):   # Gemini 经本机 Vertex 代理，不是 claude -p
+      summary["bridge"].update(backend="vertex", cost_usd_total=None,
+                               in_tokens_total=sum(b.get("in_tokens") or 0 for b in bridge),
+                               out_tokens_total=sum(b.get("out_tokens") or 0 for b in bridge),
+                               thought_tokens_total=sum(b.get("thought_tokens") or 0 for b in bridge))
 # 推理强度以各回合自己的为准（桥日志按时间窗取，会混进同时跑的其他批次，12-07 high / low 并行时两边混成各一半）：
 # 回合实际请求里的推理强度 × 回合的规划次数；llm_usage.jsonl 只记了一部分调用（n27 high 3,847 次决策只记了 885 条），只作次选
 _own = Counter()
