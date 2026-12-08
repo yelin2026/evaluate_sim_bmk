@@ -143,3 +143,18 @@ def test_diag_bench_groups(tmp_path):
     d = json.loads(outj.read_text())
     assert set(d["d2"]["apple"]) == {"base", "O2", "O3"} and d["d2"]["apple"]["O2"]["k"] == 2
     assert d["d3"]["sweep"]["apple"]["alphas"] == [0.5, 1.0]
+
+
+def test_isolation_cli_arg_order(tmp_path):
+    """bmk_report.py 调法：isolation <数据目录> <隔离批次>... --plan <plan.json>（12-08 验证：位置参数放 --plan 后面会被 argparse 拒）。"""
+    code, chain = _setup(tmp_path)
+    out = tmp_path / "fu"
+    F.plan(chain, code, "man.json", out)
+    data = tmp_path / "data"
+    data.mkdir()
+    run = tmp_path / "out" / "fu_iso"
+    run.mkdir(parents=True)
+    r = subprocess.run([sys.executable, str(ROOT / "tools/kosmo/diag_followup.py"), "isolation", str(data), str(run),
+                        "--plan", str(out / "plan.json")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (data / "isolation.json").exists()

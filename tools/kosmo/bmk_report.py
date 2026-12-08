@@ -91,7 +91,7 @@ if a.diag:
 
 # 4b) 子任务隔离：隔离回合按检查点汇总，和链式条件成功率比（误差累积）
 if a.followup_plan:
-    run([PY, CODE / "tools/kosmo/diag_followup.py", "isolation", D, "--plan", a.followup_plan] + a.isolation)
+    run([PY, CODE / "tools/kosmo/diag_followup.py", "isolation", D] + a.isolation + ["--plan", a.followup_plan])
 
 # 5) 两份报告
 r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
