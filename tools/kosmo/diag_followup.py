@@ -291,7 +291,10 @@ def plan(chain: Path, code: Path, manifest: str, out: Path, groups: str = DEFAUL
             pick = pick[:iso_reps]
             while len(pick) < iso_reps:
                 pick.append(pick[len(pick) % max(1, len(pick))])
-            sub = {k: v for k, v in card.items() if k not in ("steps", "goal", "init")}
+            # 引用别的检查点的段（failure_tags 里的 step_done / step_lost 等）在单检查点卡里会指向不存在的步骤，
+            # 判定钩子直接报错停回合（12-08 验证批次）：去掉
+            sub = {k: v for k, v in card.items() if k not in ("steps", "goal", "init")
+                   and not re.search(r"\b(step_ok|step_done|step_lost|group_ok|group_done)\b", json.dumps(v, ensure_ascii=False))}
             st0 = {k: v for k, v in steps[i].items() if k not in ("keep", "keep_until")}
             sub.update({"name_zh": f"{card.get('name_zh', sp)}（隔离：{cur}）", "init": [], "steps": [st0],
                         "goal": steps[i]["expr"]})

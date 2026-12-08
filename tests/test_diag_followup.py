@@ -16,7 +16,8 @@ CARD = {"id": "K10", "name_zh": "从桌上拿苹果放到台面", "kind": "basic
         "steps": [{"id": "grasp", "expr": {"holding": {"obj": "$obj"}}, "keep_until": "placed", "keep": {"holding": {"obj": "$obj"}}},
                   {"id": "lifted", "expr": {"all": [{"holding": {"obj": "$obj"}}, {"lifted": {"obj": "$obj", "min_cm": 5}}]}},
                   {"id": "placed", "expr": {"all": [{"on_polygon": {"obj": "$obj"}}, {"released": {"obj": "$obj"}}]}, "hold_s": 1.0}],
-        "goal": {"all": [{"on_polygon": {"obj": "$obj"}}]}, "violations": ["knock_over"]}
+        "goal": {"all": [{"on_polygon": {"obj": "$obj"}}]}, "violations": ["knock_over"],
+        "failure_tags": {"never_grasped": {"when": {"not": {"step_done": {"id": "grasp"}}}}}}
 FLUID = {"id": "K11", "name_zh": "倒水", "steps": [{"id": "grasp", "expr": {"holding": {"obj": "$obj"}}},
                                                    {"id": "pouring", "expr": {"fluid_ge": {"key": "in_dst", "min": 0.02}}}],
          "goal": {"fluid_ge": {"key": "in_dst", "min": 0.6}}}
@@ -78,6 +79,7 @@ def test_plan(tmp_path):
     sub = yaml.safe_load((out / "add/configs/followup/iso_cards/apple__placed.yaml").read_text())
     assert [s["id"] for s in sub["steps"]] == ["placed"] and sub["goal"] == CARD["steps"][2]["expr"] and sub["init"] == []
     assert sub["t_hold"] == 1.0 and "keep" not in sub["steps"][0]
+    assert "failure_tags" not in sub and sub["violations"] == ["knock_over"]
     tag = next(l.split()[0] for l in lines if "__ISO_lifted" in l)
     assert (out / f"iso/{tag}.bind.json").exists() and "lift the apple" in (out / f"iso/{tag}.instr.txt").read_text()
     # 站位：apple l0 / l1 用 grasp 达成时刻的底盘位姿（states 里 t ≥ 达成时刻的第一帧），pour 用 goal_stance
