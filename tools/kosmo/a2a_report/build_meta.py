@@ -110,9 +110,6 @@ meta = {
     "clips": clips, "gpu_hours": sum(e.get("wall_s") or 0 for e in V) / 3600,
     "clips_note": clips_note,
 }
-if _cr:
-    meta["bmk_create_report"] = "bmk_report/index.html"
-    meta["bmk_create_report_dir"] = str(_cr)
 # 创建这批 BMK 时的报告（generative-sim-bmk 的 bmk_report/：场景、布局、参考解验收视频）：版本表“评测集”链过去。
 # 找法：BMK_CREATE_REPORT=<目录>；否则在 $SIM_ROOT/bmkgen_create_reports/*/bmk_report/（bmk.sh install-bmk 装包时拷来）里
 # 找 bmk_report.json 列的项目和本轮回合的 project 重合最多的那份。make_reports.sh 把它链接到报告目录的 bmk_report/
@@ -143,6 +140,9 @@ def _create_report():
 
 
 _cr = _create_report() if any(e.get("project") for e in V) or __import__("os").environ.get("BMK_CREATE_REPORT") else None
+if _cr:
+    meta["bmk_create_report"] = "bmk_report/index.html"
+    meta["bmk_create_report_dir"] = str(_cr)
 # 报告发布到别处（如 claude.ai 页面）后互链用的地址：数据目录里放 links.json {"pipeline_report_url": …, "five_layer_report_url": …}
 if (D / "links.json").exists():
     meta.update(json.load(open(D / "links.json")))
