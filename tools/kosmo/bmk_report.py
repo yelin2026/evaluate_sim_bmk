@@ -58,7 +58,7 @@ if not a.no_video:
         for ep in Path(rd).iterdir():
             if ep.is_dir() and ep.name in MAN:
                 eps.setdefault(ep.name, []).append(ep)
-    jobs = []
+    jobs, n_cached = [], 0
     for task, lst in sorted(eps.items()):
         ep = sorted(lst, key=lambda p: p.stat().st_mtime)[-1]
         hooks = sorted(ep.glob("hook/*/frames.json"))
@@ -70,7 +70,15 @@ if not a.no_video:
             print(f"[report] {task}：没有录像，不剪")
             continue
         m = MAN[task]
-        cmd = [PY, CODE / "tools/eval_video.py", hooks[-1].parent, vids[-1].parent, D / "clips" / f"{task}_full.mp4",
+        out_v = D / "clips" / f"{task}_full.mp4"
+        # 缓存（12-08）：录像、帧记录、判定卡都没变，就沿用上次出的视频。诊断跟进跑完后的自动重出原来
+        # 把 140 个回合的全长视频全部重渲染一遍，单份报告要 1 小时以上；VIDEO_REBUILD=1 强制重出
+        srcs = [hooks[-1], vids[-1], CODE / m["spec"]]   # 不比代码文件：检出 / 同步会刷新它的修改时间；改了出视频的代码用 VIDEO_REBUILD=1
+        if (os.environ.get("VIDEO_REBUILD") != "1" and out_v.exists() and out_v.with_suffix(".json").exists()
+                and min(out_v.stat().st_mtime, out_v.with_suffix(".json").stat().st_mtime) >= max(x.stat().st_mtime for x in srcs if x.exists())):
+            n_cached += 1
+            continue
+        cmd = [PY, CODE / "tools/eval_video.py", hooks[-1].parent, vids[-1].parent, out_v,
                "--spec", CODE / m["spec"], json.dumps(m["bindings"], ensure_ascii=False),
                "--contract", CODE / (m.get("contract") or "contracts/placeholder_geniesim.yaml"), "--cams", "head,hand_right",
                "--title", f"{Path(m['spec']).stem} {m['layout']} · {a.title_suffix}"]
@@ -80,7 +88,7 @@ if not a.no_video:
     # 每个回合的视频互不相关：并行剪（ffmpeg 编码 + 判定面板绘制都吃 CPU）
     from concurrent.futures import ThreadPoolExecutor
     nj = a.video_jobs or max(1, min(8, (os.cpu_count() or 4) // 4))
-    print(f"[report] 剪 {len(jobs)} 个评测视频，{nj} 路并行", flush=True)
+    print(f"[report] 剪 {len(jobs)} 个评测视频，{nj} 路并行" + (f"；{n_cached} 个录像没变，沿用上次的视频" if n_cached else ""), flush=True)
     with ThreadPoolExecutor(nj) as pool:
         list(pool.map(run, jobs))
     # 3) 选片剪片（每种失败模式挑代表回合，剪判失败前 8 s 到后 3 s）
