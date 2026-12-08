@@ -42,7 +42,9 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px;max-width:76ch}code{font-fam
 
 def generator_note(script):
     """页脚：本页由哪个评测代码文件、哪个代码版本生成（报告只由评测代码出，页面版本能对回代码）。
-    代码版本优先读 git（工作站），没有 git 时读批跑同步代码时写的 CODE_VERSION（P110）。"""
+    代码版本优先读 git（工作站），没有 git 时读批跑同步代码时写的 CODE_VERSION（P110）。.xs td.c{text-align:center;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--ok) var(--a),transparent)}
+.xs td.c small{display:block;font-size:11px;opacity:.75}
+"""
     import subprocess
     from pathlib import Path
     repo = Path(__file__).resolve().parents[3]

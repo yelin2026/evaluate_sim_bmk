@@ -315,13 +315,21 @@ w("</section>")
 
 # 03 Task
 w(head("task"))
+# 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径
+import scene_view  # noqa: E402
+from diag_data import MODULE_SHORT as _MS  # noqa: E402
+_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, prog, _MS, scene_view.create_refs(META))
+w(_sv)
+w(scene_view.stats_html(VALID, TASK_CAT))
+w("<h3>逐任务</h3>")
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>做完 / 失败 / 未完成</th><th>只算判完的回合：成功 / 样本</th><th>严格成功率（全部有效回合，细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
 for k in TASKS:
     r = task_rows[k]
     if not r["n"]:
         w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>0</td><td colspan='5'><span class='pill na'>本轮未测</span></td></tr>")
         continue
-    w(f"<tr><td>{k} {TASK_ZH[k]}</td><td>{KIND_ZH[k]}</td><td class='num'>{r['n']}</td>"
+    _tl = (f"{k} {TASK_ZH[k]}" if str(k).startswith("K0") else f"{E(TASK_ZH[k])}<br><span class='note'>{E(TASK_CAT.get(k, ''))} · {E(TASK_SCENE.get(k, ''))} · <code>{E(k)}</code></span>")
+    w(f"<tr><td>{_tl}</td><td>{KIND_ZH[k]}</td><td class='num'>{r['n']}</td>"
       f"<td class='num'>{r['done']} / {r['failed']} / {r['unfinished']}" + (f"<br><span class='note'>未完成：{E(r['unf_txt'])}</span>" if r['unfinished'] else "") + "</td>"
       f"<td class='num'>{r['done']}/{r['done'] + r['failed']}" + (f" = {pct(r['sr_judged'])}" if r['sr_judged'] is not None else "（没有判完的回合）") + "</td>"
       f"<td>{bar(r['sr'], *r['ci'], color='var(--l-task)')}<span class='note'>{r['k']}/{r['n']} = {pct(r['sr'])}，区间 {pct(r['ci'][0])}–{pct(r['ci'][1])}</span></td>"
@@ -554,6 +562,8 @@ inval = [e for e in EP if not e.get("valid")]
 w(f"<tr><td>无效回合</td><td>{len(inval)} 个" + (": " + E("; ".join(f"{e['task']}（{e.get('invalid_reason')}）" for e in inval)) if inval else "") + "</td></tr>")
 w("</tbody></table></div></div></div></section>")
 
+# 术语表：总览页最后（12-08 用户：不借助外部文献就能读懂）
+w("<section id='glossary'><h2><span class='sec-n'>11</span>术语与指标口径</h2><p class='note'>报告里用到的指标和缩写；样本能分辨多大差距见 <a href='task.html'>Task 页</a>“统计口径”。</p>" + scene_view.glossary_html() + "</section>")
 # 附录
 w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>规划模型</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
 for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
