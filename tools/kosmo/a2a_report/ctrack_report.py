@@ -101,7 +101,7 @@ def render(D, task_zh, task_cat, valid):
     def read(ar, cr):
         if ar is None or cr is None:
             return "—"
-        if cr >= 0.8 and ar < 0.3:
+        if cr >= 0.7 and ar < 0.3:
             return "看懂了但做不成：问题在规划 / 执行 / 控制"
         if cr < 0.6:
             return "看都看不准：感知是瓶颈"

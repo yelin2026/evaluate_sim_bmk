@@ -213,3 +213,10 @@ similar / occluded / deep；导航任务没有可抓目标；narrow 只对导航
 成本（按 n27 规模估，规划实测）：扰动集 4 组 × 27 任务 × 2 布局 ≈ 210 回合，难例集 84 回合，合计约 294 回合，是链式（139 回合）的 2.1 倍；
 隔离扰动起点再加约每检查点 1 回合（n27 约 35 回合）。墙钟按每回合平均约 35 分钟（n27 high 实测 80.8 h / 139 回合）估约 170 环境小时，
 8 卡 × 6 槽并行约 4–5 小时。要省就 `ROBUST_LAYOUTS=1`（约 190 回合）。
+
+## 12-08 C 轨并进五层报告
+
+- 新子页面“C 轨 离线推理题”（ctrack.html，report_spec 章节 ctrack，ctrack_report.py）：按题型准确率（指点题报落在图外的个数和按 0–1000 换算后的准确率）、和 A 轨按任务类别对照（C 轨 ≥ 70% 且 A 轨 < 30% = 看懂了但做不成；C 轨 < 60% = 感知是瓶颈）、逐任务明细。一屏摘要和 7.9 诊断结论的事实也引用 C 轨。
+- 数据：`tools/kosmo/ctrack_summary.py <题库> <作答目录> <数据目录>` → ctrack.json（逐题用 bmk.offline_qa.score.judge 判分）。
+- 默认跑：A 轨链式跑完，diag_followup.sh 在后台用本批回合录像出题（bmk.offline_qa.generate）、用同一规划模型和推理强度作答（bmk.offline_qa.run），记进 followups.json 的 ctrack；bmk.sh report 自动汇总。CTRACK=0 关；老批次可 `CTRACK_RUN=<题库>|<作答目录> bash tools/bmk.sh report …`。
+- Diagnosis 再分一级：主页 = 读图总图 + 7.9 诊断结论，7.1–7.8 各一页（diagnosis-7-N.html）。报告服务 tools/report_http.py：文本 gzip、视频 Range。
