@@ -105,6 +105,126 @@ def _patch(mod):
         _render_call_min_timeout(float(os.environ.get("BMK_RENDER_CALL_MIN_TIMEOUT_S", "300")))
     if os.environ.get("BMK_DEBUG_THREADS"):
         _debug_threads()
+    if os.environ.get("BMK_RPC_BATCH") == "1":
+        _rpc_batch()
+    if os.environ.get("BMK_RPC_STATS"):
+        _rpc_stats()
+
+
+def _rpc_batch():
+    """BMK_RPC_BATCH=1（12-07，回合脚本缺省开）：物理线程调用合并到同一个 tick。
+    Genie Sim 每个物理 tick 只执行一个排队的 run_on_physics_loop 调用；PiEnv.step 串行发“写关节 → 设底盘目标 → 读观测”
+    三个调用，每个都要等一个 tick（BMK_RPC_STATS 实测每控制步 3.0–3.6 个 tick，全部由调用拖出来），于是每控制步实际走
+    0.05–0.06 仿真秒，不是 BMK_SIM_PACED_HZ 设计的 1/30 s。这里：
+      - 写关节、设底盘目标只排队不等（不用返回值；出错在下一次排队时抛出，不吞）；
+      - 每个物理 tick 把队列里排着的调用按顺序全执行完（原来只执行一个）。
+    于是三个调用在同一个 tick 里完成，每控制步回到 2 个 tick。注意：这会让机器人在仿真时间里按设计的 30 Hz 动作
+    （比原来快约 1.5 倍），改变被测环境的动力学。12-07 真模型对比后用户定按设计的 30 Hz 跑（p110_a2a_episode.sh 缺省开）。"""
+    from geniesim_benchmark.app.controllers import APICore
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    tick0 = APICore.physics_step
+    MAX_DRAIN = int(os.environ.get("BMK_RPC_BATCH_MAX", "16"))
+
+    def physics_step(self, *a, **k):
+        r = tick0(self, *a, **k)
+        q = self.task_queue_on_physics_loop
+        for _ in range(MAX_DRAIN):
+            try:
+                task = q.get_nowait()
+            except Exception:
+                break
+            task()
+        return r
+
+    def _post(api, func, *args):
+        err = getattr(api, "_bmk_async_err", None)
+        if err is not None:
+            api._bmk_async_err = None
+            raise err
+
+        def wrapper():
+            try:
+                func(*args)
+            except Exception as e:  # noqa: BLE001
+                api._bmk_async_err = e
+        api.task_queue_on_physics_loop.put(wrapper)
+
+    def set_joint_positions_batched(self, items):
+        items = [item for item in items if item is not None and item[0] is not None]
+        if items:
+            _post(self, self._set_joint_positions_batched, items)
+
+    def apply_chassis_target(self, chassis, chunk_start=False):
+        self.api_core.check_chassis_servo()
+        _post(self.api_core, self._submit_chassis_target, chassis, chunk_start)
+
+    APICore.physics_step = physics_step
+    APICore.set_joint_positions_batched = set_joint_positions_batched
+    pi_env.PiEnv.apply_chassis_target = apply_chassis_target
+    print("[bmk] 物理线程调用合并到同一 tick（BMK_RPC_BATCH=1）：写关节 / 底盘目标不等待，每 tick 执行完排队的调用", flush=True)
+
+
+def _rpc_stats():
+    """测量（BMK_RPC_STATS=1，12-07）：物理线程调用（APICore.run_on_physics_loop，每个物理 tick 只执行一个）按函数统计次数和
+    等待墙钟，加上每个控制步（PiEnv.step）里的调用数和物理 tick 数；每 60 s 打一行 [bmk-rpc] 汇总到 sim.log。只读不改行为。"""
+    import collections
+    import json
+    import threading
+    import time
+    from geniesim_benchmark.app.controllers import APICore
+    from geniesim_benchmark.benchmark.envs import pi_env
+
+    lock = threading.Lock()
+    by = collections.defaultdict(lambda: [0, 0.0])
+    st = {"ticks": 0, "steps": 0, "step_rpcs": 0, "step_ticks": 0, "step_wall": 0.0, "last": time.time(),
+          "in_step_rpcs": collections.Counter()}
+    local = threading.local()
+    run0, tick0, step0 = APICore.run_on_physics_loop, APICore.physics_step, pi_env.PiEnv.step
+
+    def run_on_physics_loop(self, func, *a, **k):
+        t = time.monotonic()
+        try:
+            return run0(self, func, *a, **k)
+        finally:
+            name = getattr(func, "__name__", "?")
+            with lock:
+                e = by[name]
+                e[0] += 1
+                e[1] += time.monotonic() - t
+                if getattr(local, "in_step", False):
+                    st["step_rpcs"] += 1
+                    st["in_step_rpcs"][name] += 1
+
+    def physics_step(self, *a, **k):
+        with lock:
+            st["ticks"] += 1
+        return tick0(self, *a, **k)
+
+    def step(self, action):
+        t, k0 = time.monotonic(), st["ticks"]
+        local.in_step = True
+        try:
+            return step0(self, action)
+        finally:
+            local.in_step = False
+            with lock:
+                st["steps"] += 1
+                st["step_ticks"] += st["ticks"] - k0
+                st["step_wall"] += time.monotonic() - t
+                if time.time() - st["last"] > 60:
+                    st["last"] = time.time()
+                    n = max(1, st["steps"])
+                    print("[bmk-rpc] " + json.dumps({
+                        "steps": st["steps"], "ticks": st["ticks"], "ticks_per_step": round(st["step_ticks"] / n, 2),
+                        "rpcs_per_step": round(st["step_rpcs"] / n, 2), "wall_per_step": round(st["step_wall"] / n, 3),
+                        "in_step": {k: round(v / n, 2) for k, v in st["in_step_rpcs"].most_common(8)},
+                        "by": {k: [v[0], round(v[1], 1)] for k, v in sorted(by.items(), key=lambda x: -x[1][1])[:10]}}),
+                        flush=True)
+
+    APICore.run_on_physics_loop, APICore.physics_step = run_on_physics_loop, physics_step
+    pi_env.PiEnv.step = step
+    print("[bmk] 物理线程调用统计已开（BMK_RPC_STATS）", flush=True)
 
 
 def _render_call_min_timeout(sec: float):
