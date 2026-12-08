@@ -1,0 +1,19 @@
+{
+ "grip_joint": "right_gripper_finger_joint1",
+ "grip_delta": 0.01,
+ "grip_open": "upper",
+ "default_type": "power",
+ "end_effector": "gripper",
+ "types": {
+  "power": {
+   "open": {
+    "right_gripper_finger_joint1": 0.05,
+    "right_gripper_finger_joint2": 0.05
+   },
+   "closed": {
+    "right_gripper_finger_joint1": 0.0,
+    "right_gripper_finger_joint2": 0.0
+   }
+  }
+ }
+}

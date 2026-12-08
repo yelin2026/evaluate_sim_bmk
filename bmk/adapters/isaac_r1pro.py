@@ -1,11 +1,13 @@
-"""Galaxea R1 Pro + Wuji Hand 2.2 (right) in plain Isaac Sim: the `env.api_core` shim BmkJudgeHook needs
+"""Galaxea R1 Pro + Wuji Hand 2.2 (right) or its own right parallel gripper in plain Isaac Sim: the `env.api_core` shim BmkJudgeHook needs
 (same surface as bmk/adapters/isaac_g1.py; see there for the list).
 
 Robot: /World/Robot references robot/galaxea_r1pro/r1pro_wuji.usda (generative-sim-bmk tools/r1pro/build_r1pro_wuji.py):
 one articulation (root on a world fixed joint), base on the virtual joints base_footprint_{x,y,rz}_joint relative to
 the /World/Robot Xform (the layout start), torso 4 + arms 7 + Wuji right hand 20 dofs under <robot>/right_hand.
 The hook's open / closed reading uses the Wuji index MCP flexion (open = lower limit side, BMK_GRIP_OPEN lower);
-there is no left hand (a joint name that does not exist -> left never closed).
+there is no left hand (a joint name that does not exist -> left never closed). With the R1 Pro gripper
+(r1pro_gripper.usda) the runner sets BMK_R1_GRIP_JOINT=right_gripper_finger_joint1 and BMK_GRIP_OPEN=upper
+(configs/r1pro_gripper.json).
 """
 from __future__ import annotations
 
@@ -148,7 +150,8 @@ class R1Env:
     def __init__(self, api: R1Api, task_name: str):
         self.api_core = api
         self.sub_task_name = task_name
-        self.cfg = {"gripper_joints": [GRIPPER_JOINTS["left"], GRIPPER_JOINTS["right"]]}
+        import os
+        self.cfg = {"gripper_joints": [GRIPPER_JOINTS["left"], os.environ.get("BMK_R1_GRIP_JOINT") or GRIPPER_JOINTS["right"]]}
         self.current_step = 0
 
 

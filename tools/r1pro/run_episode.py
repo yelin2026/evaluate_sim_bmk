@@ -46,7 +46,8 @@ ap.add_argument("--base-a", type=float, default=0.6, help="base acceleration lim
 ap.add_argument("--base-aw", type=float, default=180.0, help="base turn acceleration limit deg/s^2 (0 = none)")
 ap.add_argument("--no-interp", action="store_true", help="hold each control target for all physics substeps (old behaviour: "
                 "the 1e7 body drives jump to it in one substep -> 30 Hz jerk that shakes held objects loose)")
-ap.add_argument("--hand-cfg", default=str(ROOT / "configs/r1pro_hand.json"))
+ap.add_argument("--hand-cfg", default=str(ROOT / "configs/r1pro_hand.json"),
+                help="end effector config: configs/r1pro_hand.json (Wuji Hand 2.2) | configs/r1pro_gripper.json (R1 Pro gripper)")
 ap.add_argument("--init-arms", default="tucked", choices=["tucked", "task"],
                 help="tucked (default): both arms at zero (OmniGibson r1pro 'tucked', links inside the base footprint) "
                      "instead of the task file's arm posture; task: as the task USD says")
@@ -61,9 +62,13 @@ os.environ.setdefault("BMK_OUT", str(ROOT / "out/runs_r1pro"))
 os.environ.setdefault("BMK_SNAPSHOT", "0")
 os.environ.setdefault("BMK_REACH", "0")
 os.environ.setdefault("BMK_CONTROL_HZ", str(args.control_hz))
-os.environ.setdefault("BMK_GRIP_OPEN", "lower")
 HAND_CFG = json.loads(Path(args.hand_cfg).read_text()) if Path(args.hand_cfg).exists() else {}
+# the hook's open / closed joint and its open end: Wuji index MCP flexion (open = lower limit side, the default) or the
+# R1 Pro gripper finger (configs/r1pro_gripper.json: open = upper limit 0.05 m)
+os.environ.setdefault("BMK_GRIP_OPEN", HAND_CFG.get("grip_open", "lower"))
 os.environ.setdefault("BMK_GRIP_DELTA", str(HAND_CFG.get("grip_delta", 0.45)))
+if HAND_CFG.get("grip_joint"):
+    os.environ.setdefault("BMK_R1_GRIP_JOINT", HAND_CFG["grip_joint"])
 from bmk.adapters.isaac_r1pro import (BASE_JOINTS, EE_LINKS, LOCKED_JOINTS, OBJECTS_ROOT, ROBOT_ROOT,  # noqa: E402
                                       R1Api, R1Env, yaw_of)
 os.environ.setdefault("BMK_EE_LINKS", json.dumps(EE_LINKS))

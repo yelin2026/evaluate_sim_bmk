@@ -22,7 +22,7 @@ def _pkg(root, fmt, kind):
     man = [{"task": "t_l0", "spec": f"{rel}/cards/t.yaml", "contract": f"{rel}/contract.yaml", "scene_usd": scene,
             "plan": "ref/plans/t_l0.json"}]
     json.dump(man, open(os.path.join(root, "repo", rel, "manifest.json"), "w"))
-    for f in B.RUNNER_FILES.get(kind, []):
+    for f in B.RUNNER_FILES.get(kind, []) + (["configs/r1pro_hand.json"] if kind == "r1pro" else []):
         os.makedirs(os.path.dirname(os.path.join(root, "repo", f)), exist_ok=True)
         open(os.path.join(root, "repo", f), "w").write("# runner copy\n")
     json.dump({"format": fmt, "project": name, "manifest": f"{rel}/manifest.json", "requires": []},
