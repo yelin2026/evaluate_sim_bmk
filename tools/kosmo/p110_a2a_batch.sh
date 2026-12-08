@@ -57,6 +57,11 @@ JSON
 PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
 NOLLM=0; { [ "${POLICY:-a2a}" = ref ] || [ "$PTYPE" = scripted ]; } && NOLLM=1
 EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+# 规划器是 Gemini（endpoint 指向 generateContent）时，代理端口就是 endpoint 的端口（如 *_t600 配置的 19801）：
+# 12-08 诊断跟进批次没继承调用方的 GEMINI_PROXY_PORT，退回站点缺省 19800，以为不是 Gemini、去起 Claude 本机桥，整批起不来
+if [ -n "$EP_PORT" ] && "$HOST_PY" -c "import json,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';sys.exit(0 if 'generateContent' in e else 1)" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null; then
+  GEMINI_PROXY_PORT=$EP_PORT
+fi
 if [ "$NOLLM" != 1 ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
   (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
 elif [ "$NOLLM" != 1 ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
