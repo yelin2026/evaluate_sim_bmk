@@ -33,13 +33,30 @@ NODIAG=(); [ "${DIAG:-1}" = 0 ] && NODIAG=(--no-diag)
 # 规划在镜像 python 里跑（要 yaml）；链式快照的代码目录里有装好的评测包判定卡
 if ! site_py "$HERE/diag_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F" \
      --groups "${DIAG_GROUPS:-gt_nav gt_reach sweep:0 sweep:0.5}" --layouts "${DIAG_LAYOUTS:-2}" --iso-reps "${ISO_REPS:-2}" \
-     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
+     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
   log "规划失败（见 $F/followup.log）"; exit 1
 fi
 log "规划：$(tail -1 "$F/followup.log")"
+# 扰动集 + 难例集（12-08 用户：评测时默认都测；tools/kosmo/robust_followup.py）。ROBUST=0 关扰动集、CORNER=0 关难例集；
+# ROBUST_DIMS / CORNER_CASES 改组，ROBUST_LAYOUTS（缺省 2）/ CORNER_LAYOUTS（缺省 1）每任务布局数，每布局 1 回合
+RDIMS=${ROBUST_DIMS:-instr distract pose light}; [ "${ROBUST:-1}" = 0 ] && RDIMS=-
+RCASES=${CORNER_CASES:-similar occluded deep facing_away narrow}; [ "${CORNER:-1}" = 0 ] && RCASES=-
+if [ "$RDIMS$RCASES" != -- ]; then
+  IC=$SIM_ROOT/robust_cache/instr_variants.json
+  case " $RDIMS " in *" instr "*)    # 指令改写离线生成（大模型），缓存起来；调不通时规划退回模板改写
+    "$HOST_PY" "$HERE/robust_instr.py" ensure --code "$REPO" --manifest "$MAN" --cache "$IC" >> "$F/followup.log" 2>&1 \
+      || log "指令改写没生成（看 followup.log），用模板改写" ;; esac
+  if site_py "$HERE/robust_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F/robust" \
+       --dims "$([ "$RDIMS" = - ] && echo none || echo "$RDIMS")" --corners "$([ "$RCASES" = - ] && echo none || echo "$RCASES")" \
+       --layouts "${ROBUST_LAYOUTS:-2}" --corner-layouts "${CORNER_LAYOUTS:-1}" --instr-cache "$IC" >> "$F/followup.log" 2>&1; then
+    log "扰动 / 难例规划：$(tail -1 "$F/followup.log")"
+  else
+    log "扰动 / 难例规划失败（见 $F/followup.log）"
+  fi
+fi
 DL=${FOLLOWUP_DEADLINE:-$(date -d "+${FOLLOWUP_HOURS:-12} hours" '+%Y-%m-%d %H:%M')}
 short=${RID:0:40}
-ISO=(); DG=()
+ISO=(); DG=(); RB=()
 start() {   # <标签> <过滤> [环境变量...]：起一个跟进批次，打印 run id
   local tag=$1 flt=$2; shift 2
   env "$@" RUN_PREFIX="fu_${tag}_${short}" AUTO_REPORT=0 DIAG_FOLLOWUP=0 TRACK="$TRACK_C" POLICY=a2a A2A_CONFIG="$A2A" \
@@ -50,6 +67,10 @@ if [ -s "$F/iso/episodes.txt" ]; then
   r=$(start iso . EPISODES_FILE="$F/iso/episodes.txt" EPISODES_SIDE_FILES=1)
   ISO+=("$r"); log "隔离批次 $r（$(wc -l < "$F/iso/episodes.txt") 个回合）"
 fi
+if [ -s "$F/robust/episodes.txt" ]; then
+  r=$(start rob . EPISODES_FILE="$F/robust/episodes.txt" EPISODES_SIDE_FILES=1)
+  RB+=("$r"); log "扰动 / 难例批次 $r（$(wc -l < "$F/robust/episodes.txt") 个回合）"
+fi
 while IFS=$'\t' read -r g flt envs; do
   [ -n "$flt" ] || continue
   # shellcheck disable=SC2086
@@ -59,14 +80,17 @@ done < <("$HOST_PY" -c "
 import json,sys
 for g,v in json.load(open(sys.argv[1]))['groups'].items():
     print(g, v['filter'] or '', ' '.join(f'{k}={x}' for k,x in v['env'].items()), sep='\t')" "$F/plan.json")
-"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" <<'PY'
-import json, sys
+"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" <<'PY'
+import json, os, sys
 f, a2a, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
 i = rest.index("--")
+j = rest.index("--", i + 1)
+rp = f + "/robust/robust_plan.json"
 json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/manifest.json", "planner": a2a,
-           "isolation": rest[:i], "diag": rest[i + 1:]}, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
+           "isolation": rest[:i], "diag": rest[i + 1:j], "robust": rest[j + 1:],
+           "robust_plan": rp if os.path.exists(rp) else ""}, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
-ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}")
+ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}")
 [ ${#ALL[@]} = 0 ] && { log "没有要跑的跟进批次"; exit 0; }
 # 等所有跟进批次结束（batch.log 最后有“全部结束”；别的机器 join 时以队列里没有待跑 / 在跑的回合为准）
 for r in "${ALL[@]}"; do
