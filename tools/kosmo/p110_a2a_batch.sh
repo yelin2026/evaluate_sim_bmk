@@ -176,6 +176,8 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
       [ "${used:-99999}" -lt "$MAX_USED_MB" ] || continue
       local extra=()      # 重任务多拿的槽锁（本回合结束才放）
       for k in $(seq 0 $((SLOTS - 1))); do
+        # 这一槽的端口被本机别的服务占着（如报告浏览服务 18765 = GPU 6 槽 5）：跳过这一槽（12-09）
+        case " ${RESERVED_PORTS:-18765} " in *" $((18700 + 10 * g + k)) "*) continue ;; esac
         exec {fd}>"$LOCKD/gpu${g}_slot${k}.lock"
         if flock -n $fd; then
           if [ "$need" -gt 1 ]; then
