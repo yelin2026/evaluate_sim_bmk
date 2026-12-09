@@ -113,10 +113,10 @@ UNTESTED = [k for k in TASKS if not task_rows[k]["n"]]
 # ---------- Subtask 层 ----------
 sub = S.get("subtask_layer", {})
 # ---------- Instruction 层：检查点（单步）按类别，达成过 = 瞬时，回合结束时仍成立 = 稳定 ----------
-inst = defaultdict(lambda: {"n": 0, "ever": 0, "stable": 0})
+inst = defaultdict(lambda: {"n": 0, "ever": 0, "stable": 0, "n_end": 0})
 for e in VALID:
-    cps = ((e.get("online_judge") or {}).get("checkpoints")) or []
     subt = e.get("subtasks") or {}
+    end = e.get("subtasks_end")          # kosmo_metrics.stable_at_end（12-08 起离线重判写）；老数据没有
     for key, t in subt.items():
         cat = CP_CAT.get(key, key)
         if cat.startswith("推车"):
@@ -124,9 +124,10 @@ for e in VALID:
         rec = inst[cat]; rec["n"] += 1
         if t is not None:
             rec["ever"] += 1
-    # 稳定：回合结束时仍满足（kosmo_metrics 的 subtasks 只给首次达成时刻，用 judge 的 checkpoints.ok_at_end，没有时退回“达成过且之后的检查点也达成”）
-for e in VALID:
-    j = e.get("judge_checkpoints") or []
+        if isinstance(end, dict) and key in end:
+            rec["n_end"] += 1
+            rec["stable"] += bool(end.get(key))
+HAS_STABLE = any(r["n_end"] for r in inst.values())
 inst_rows = []
 for cat, r in sorted(inst.items(), key=lambda kv: -kv[1]["n"]):
     inst_rows.append((cat, r["n"], r["ever"] / r["n"] if r["n"] else None))
@@ -451,12 +452,25 @@ w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔
 
 # 05 Instruction
 w(head("instruction"))
-w(f"<p>把本轮 {len(TASKS)} 个任务（{len(TASKS)} 张判定卡）的检查点按动作大类归并，看每一类单步做到的比例。</p>")
-w("<div class='tbl'><table><thead><tr><th>单步类别</th><th>样本（检查点 × 回合）</th><th>达成率</th></tr></thead><tbody>")
+w(f"<p>把本轮 {len(TASKS)} 个任务（{len(TASKS)} 张判定卡）的检查点按动作大类归并，看每一类单步做到的比例。"
+  "<b>瞬时</b> = 回合里达成过；<b>稳定</b> = 达成后没丢，回合结束时仍成立，或者已经交接给下一步（比如抓住后按要求松手不算丢）。"
+  "两者差得多，说明“做到了但没保持住”：抓起来又掉了、门开够又弹回去。</p>")
+w("<div class='tbl'><table><thead><tr><th>单步类别</th><th>样本（检查点 × 回合）</th><th>瞬时达成率</th>"
+  + ("<th>稳定达成率</th><th>做到了但没保持住</th>" if HAS_STABLE else "") + "</tr></thead><tbody>")
 for cat, n, rate in inst_rows:
-    w(f"<tr><td>{E(cat)}</td><td class='num'>{n}</td><td>{bar(rate, color='var(--l-ins)')}<span class='note'>{pct(rate)}</span></td></tr>")
+    r_ = inst[cat]
+    st_ = ""
+    if HAS_STABLE:
+        sr_ = r_["stable"] / r_["n_end"] if r_["n_end"] else None
+        lost_ = (r_["ever"] - r_["stable"]) / r_["ever"] if r_["ever"] and r_["n_end"] else None
+        st_ = (f"<td>{bar(sr_, color='var(--l-ins)')}<span class='note'>{pct(sr_)}</span></td>"
+               f"<td class='num'>{(r_['ever'] - r_['stable']) if r_['n_end'] else '—'} 个" + (f"（达成过的 {pct(lost_)}）" if lost_ else "") + "</td>")
+    w(f"<tr><td>{E(cat)}</td><td class='num'>{n}</td><td>{bar(rate, color='var(--l-ins)')}<span class='note'>{pct(rate)}</span></td>{st_}</tr>")
 w("</tbody></table></div>")
-w("<div class='na-box'>稳定成功率与瞬时成功率的拆分、按语言变体（直接指名 → 有歧义应追问）的分级曲线本轮未测：每个任务只下发了一种指令，也没有单独评原子操作卡。</div></section>")
+if not HAS_STABLE:
+    w("<div class='na-box'>稳定达成率这批没有：回合数据是在“离线重判记录结束时是否仍成立（subtasks_end）”之前汇总的，重出报告（tools/bmk.sh report）就有。</div>")
+import lang_report  # noqa: E402  语言变体分级（instruction.json，lang_followup.py aggregate 写）
+w(lang_report.render(D, TASK_ZH) + "</section>")
 
 def _src_tasks(ts):
     """能力的来源任务：3 个以内直接列；多了按任务类别汇总（“抓取 3、放置 3 … 共 13 个任务”），名单收在可展开处。"""

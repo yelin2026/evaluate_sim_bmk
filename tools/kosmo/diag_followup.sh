@@ -54,9 +54,19 @@ if [ "$RDIMS$RCASES" != -- ]; then
     log "扰动 / 难例规划失败（见 $F/followup.log）"
   fi
 fi
+# 语言变体分级（12-08 用户：Instruction 层“直接指名 → 有歧义应追问”默认要测；tools/kosmo/lang_followup.py）。
+# LANG_LADDER=0 关（不用 LANG：那是系统语言环境变量）；LANG_LAYOUTS（缺省 1）每任务布局数，每变体 1 回合
+if [ "${LANG_LADDER:-1}" != 0 ]; then
+  if site_py "$HERE/lang_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F/lang" \
+       --layouts "${LANG_LAYOUTS:-1}" --cache "$SIM_ROOT/lang_cache/instr_levels.json" >> "$F/followup.log" 2>&1; then
+    log "语言变体规划：$(tail -1 "$F/followup.log")"
+  else
+    log "语言变体规划失败（见 $F/followup.log）"
+  fi
+fi
 DL=${FOLLOWUP_DEADLINE:-$(date -d "+${FOLLOWUP_HOURS:-12} hours" '+%Y-%m-%d %H:%M')}
 short=${RID:0:40}
-ISO=(); DG=(); RB=()
+ISO=(); DG=(); RB=(); LG=()
 start() {   # <标签> <过滤> [环境变量...]：起一个跟进批次，打印 run id
   local tag=$1 flt=$2; shift 2
   env "$@" RUN_PREFIX="fu_${tag}_${short}" AUTO_REPORT=0 DIAG_FOLLOWUP=0 TRACK="$TRACK_C" POLICY=a2a A2A_CONFIG="$A2A" \
@@ -70,6 +80,10 @@ fi
 if [ -s "$F/robust/episodes.txt" ]; then
   r=$(start rob . EPISODES_FILE="$F/robust/episodes.txt" EPISODES_SIDE_FILES=1)
   RB+=("$r"); log "扰动 / 难例批次 $r（$(wc -l < "$F/robust/episodes.txt") 个回合）"
+fi
+if [ -s "$F/lang/episodes.txt" ]; then
+  r=$(start lang . EPISODES_FILE="$F/lang/episodes.txt" EPISODES_SIDE_FILES=1)
+  LG+=("$r"); log "语言变体批次 $r（$(wc -l < "$F/lang/episodes.txt") 个回合）"
 fi
 while IFS=$'\t' read -r g flt envs; do
   [ -n "$flt" ] || continue
@@ -106,17 +120,20 @@ print(api, ep or '-', p.get('reasoning_effort') or '-')" "$REPO/configs/agent2ac
     log "C 轨：出题、作答在后台跑（$CT_API，推理强度 $CT_EFF，日志 $F/ctrack/）"
   fi
 fi
-"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" <<'PY'
+"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" -- "${LG[@]+"${LG[@]}"}" <<'PY'
 import json, os, sys
 f, a2a, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
 i = rest.index("--")
 j = rest.index("--", i + 1)
+k = rest.index("--", j + 1)
 rp = f + "/robust/robust_plan.json"
+lp = f + "/lang/lang_plan.json"
 json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/manifest.json", "planner": a2a,
-           "isolation": rest[:i], "diag": rest[i + 1:j], "robust": rest[j + 1:],
-           "robust_plan": rp if os.path.exists(rp) else ""}, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
+           "isolation": rest[:i], "diag": rest[i + 1:j], "robust": rest[j + 1:k], "lang": rest[k + 1:],
+           "robust_plan": rp if os.path.exists(rp) else "", "lang_plan": lp if os.path.exists(lp) else ""},
+          open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
-ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}")
+ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}" "${LG[@]+"${LG[@]}"}")
 [ ${#ALL[@]} = 0 ] && [ -z "$CT_PID" ] && { log "没有要跑的跟进批次"; exit 0; }
 # 等所有跟进批次结束（batch.log 最后有“全部结束”；别的机器 join 时以队列里没有待跑 / 在跑的回合为准）
 for r in "${ALL[@]}"; do

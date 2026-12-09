@@ -124,6 +124,21 @@ def _k03(j: CompositeJudge, ctx: EvalContext) -> Dict[str, Dict[str, Any]]:
 PARTIAL = {"K01": _k01, "K02": _k02, "K03": _k03}
 
 
+def stable_at_end(cps: List[dict]) -> Dict[str, Optional[bool]]:
+    """稳定 / 瞬时拆分（12-08 用户：评测默认就要有）：{检查点: 是否“稳定”}，没达成过的为 None。
+    瞬时 = 达成过（achieved_t 不为空）；稳定 = 达成过、之后没有“丢了还没恢复”，并且判定结束时仍成立，
+    或者后面的检查点已经达成（中间步骤按任务流程会被后面的动作改掉，比如抓住之后按要求松手，不算没保持住）。"""
+    out: Dict[str, Optional[bool]] = {}
+    for i, c in enumerate(cps):
+        if c.get("achieved_t") is None:
+            out[c["id"]] = None
+            continue
+        still_lost = (c.get("lost") or 0) > (c.get("recovered") or 0)
+        later = any(x.get("achieved_t") is not None for x in cps[i + 1:])
+        out[c["id"]] = (not still_lost) and (bool(c.get("ok_at_end")) or later)
+    return out
+
+
 # ---------------- 主入口 ----------------
 def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldState],
                   contract: Optional[AssetContract] = None, spec: Optional[dict] = None,
@@ -166,6 +181,7 @@ def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldSta
     return {"task": task, "layout": geo.get("layout"), "success": rec["success"], "progress": rec["progress"],
             "end_reason": rec["end_reason"], "end_t": rec["end_t"],
             "subtasks": {c["id"]: c["achieved_t"] for c in rec["checkpoints"]},
+            "subtasks_end": stable_at_end(rec["checkpoints"]),
             "partial": extra["partial"], "penalties": penalties, "push_events": rec["push_events"],
             "metrics": extra["metrics"], "judge": rec}
 

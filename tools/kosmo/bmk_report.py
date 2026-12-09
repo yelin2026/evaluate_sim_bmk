@@ -23,6 +23,8 @@ ap.add_argument("--isolation", nargs="*", default=[], help="子任务隔离批�
 ap.add_argument("--followup-plan", default="", help="诊断跟进的 plan.json（隔离回合 → 检查点的对应、没跑的原因）")
 ap.add_argument("--robust", nargs="*", default=[], help="扰动集 / 难例集批次目录（diag_followup.sh 起的）：出 robustness.json")
 ap.add_argument("--robust-plan", default="", help="扰动 / 难例规划 robust_plan.json（tools/kosmo/robust_followup.py plan 写）")
+ap.add_argument("--lang", nargs="*", default=[], help="语言变体批次目录（diag_followup.sh 起的）：出 instruction.json")
+ap.add_argument("--lang-plan", default="", help="语言变体规划 lang_plan.json（tools/kosmo/lang_followup.py plan 写）")
 ap.add_argument("--no-video", action="store_true")
 ap.add_argument("--video-jobs", type=int, default=int(os.environ.get("BMK_REPORT_VIDEO_JOBS") or 0),
                 help="同时剪几个评测视频（缺省 min(8, CPU 数 / 4)）；12-04：原来一个接一个剪，56 个回合要 1 小时")
@@ -106,6 +108,10 @@ if a.followup_plan:
 # 4c) 扰动集 / 难例集：和同布局的链式回合比成功率（robust_followup.py aggregate）
 if a.robust_plan:
     run([PY, CODE / "tools/kosmo/robust_followup.py", "aggregate", D] + a.robust + ["--plan", a.robust_plan])
+
+# 4d) 语言变体分级：直接指名 → 属性 / 空间指代 → 有歧义应追问（lang_followup.py aggregate）
+if a.lang_plan:
+    run([PY, CODE / "tools/kosmo/lang_followup.py", "aggregate", D, "--plan", a.lang_plan] + a.lang)
 
 # 5) 两份报告
 r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
