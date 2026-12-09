@@ -46,7 +46,7 @@ def load(D):
 
 def summary(C):
     """给其他页面（一屏摘要、诊断结论的事实）用的几个数。"""
-    if not C:
+    if not C or not (C.get("all") or {}).get("n"):
         return None
     a = C["all"]
     bt = C.get("by_type") or {}
@@ -64,6 +64,9 @@ def render(D, task_zh, task_cat, valid):
         o.append("<div class='na-box'>本轮没有 C 轨结果：这批是在“A 轨跑完自动出 C 轨题”之前跑的。12-08 起 A 轨批次跑完会自动出题、作答（CTRACK=0 关）。</div>")
         return "".join(o)
     a = C["all"]
+    if not a.get("n"):
+        o.append(f"<div class='na-box'>本轮 C 轨没有题：{E(C.get('why') or '出题器没出成题')}。</div>")
+        return "".join(o)
     lo, hi = a["wilson95"]
     who = " · ".join(x for x in (C.get("model"), C.get("effort")) if x)
     o.append("<div class='kpis'>"

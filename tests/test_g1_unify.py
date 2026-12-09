@@ -86,3 +86,15 @@ def test_batch_episode_entry(tmp_path):
     out = subprocess.run([sys.executable, "-c", py, str(tmp_path), "g1a2a_open_microwave_l1", "m.json"],
                          capture_output=True, text=True, env=dict(os.environ, ALPHA="")).stdout
     assert "G1_KTASK=open_microwave" in out and "G1_LEVEL=L1" in out and "G1_BASE=fixed" in out and "G1_MAX_S=90" in out
+
+
+def test_ctrack_empty_reason(tmp_path):
+    """C 轨一道题都没出成（G1 头部相机看不到目标）：ctrack.json 只记原因，C 轨页显示原因，摘要不引用。"""
+    env = dict(os.environ, CTRACK_WHY="头部录像里看不到目标物")
+    subprocess.run([sys.executable, str(ROOT / "tools/kosmo/ctrack_summary.py"), str(tmp_path / "bank"), "", str(tmp_path)],
+                   check=True, env=env)
+    C = json.loads((tmp_path / "ctrack.json").read_text())
+    assert C["all"]["n"] == 0 and C["why"] == "头部录像里看不到目标物"
+    sys.path.insert(0, str(ROOT / "tools/kosmo/a2a_report"))
+    import ctrack_report as CR
+    assert "本轮 C 轨没有题：头部录像里看不到目标物" in CR.render(tmp_path, {}, {}, []) and CR.summary(C) is None

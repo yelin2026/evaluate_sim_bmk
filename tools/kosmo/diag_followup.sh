@@ -102,6 +102,12 @@ print(api, ep or '-', p.get('reasoning_effort') or '-')" "$CT_CFG")
     (
       cd "$REPO" || exit 1
       site_py -m bmk.offline_qa.generate --runs "$OUTB" --out "$F/ctrack/bank" --version "$RID" > "$F/ctrack/generate.log" 2>&1 || exit 1
+      # 一道题都没出成（录像里判定相关的物体都不在头部相机画面内）：不调模型，记原因，报告 C 轨页显示
+      if [ "$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['n'])" "$F/ctrack/bank/meta.json" 2>/dev/null || echo 0)" = 0 ]; then
+        why="本批回合的头部录像里，判定相关的物体都不在画面内（或被遮挡 / 在画面边缘），出题器没出成题"
+        [ "$ROBOT_C" = g1 ] && why="$why；G1 头部 D435i 向下倾约 40°，垂直视场 ±22°，走动时画面里多半只有地面，台面 / 货架上的物体要走到跟前低头时才进画面"
+        echo "$why" > "$F/ctrack/why.txt"; : > "$F/ctrack/run_dir.txt"; echo ok > "$F/ctrack/empty"; exit 0
+      fi
       eff=(); [ "$CT_EFF" != - ] && eff=(--effort "$CT_EFF")
       site_py -m bmk.offline_qa.run --bank "$F/ctrack/bank" --api "$CT_API" --endpoint "$CT_EP" "${eff[@]}" \
         --workers "${CTRACK_WORKERS:-4}" --out "$F/ctrack/runs" > "$F/ctrack/run.log" 2>&1 || exit 1
@@ -133,12 +139,16 @@ for r in "${ALL[@]}"; do
   log "跟进批次 $r 结束"
 done
 if [ -n "$CT_PID" ]; then
-  if wait "$CT_PID" && [ -s "$F/ctrack/run_dir.txt" ]; then
+  if wait "$CT_PID" && { [ -s "$F/ctrack/run_dir.txt" ] || [ -f "$F/ctrack/empty" ]; }; then
     "$HOST_PY" - "$F" <<'PY'
 import json, sys
 f = sys.argv[1]
 j = json.load(open(f + "/followups.running.json"))
 j["ctrack"] = {"bank": f + "/ctrack/bank", "run": open(f + "/ctrack/run_dir.txt").read().strip()}
+try:
+    j["ctrack"]["why"] = open(f + "/ctrack/why.txt", encoding="utf-8").read().strip()
+except OSError:
+    pass
 json.dump(j, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
     log "C 轨作答完成：$(cat "$F/ctrack/run_dir.txt")"

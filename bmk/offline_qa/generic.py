@@ -19,7 +19,7 @@ OVERLAY_TOP_PX = 75            # 没有指令文字时的缺省字幕条高度�
 NO_OVERLAY = False             # 录像没有字幕条 / Episode 标签（G1 运行器直接录相机画面，12-09）：generate.py 按回合设
 UPRIGHT_YES_DEG, UPRIGHT_NO_DEG = 10.0, 30.0
 UPRIGHT_MIN_ASPECT = 1.3       # object_upright 只问开局包围盒“高 / 水平最长边”≥ 这个值的物体
-BIND_KEYS = ("obj", "mark", "x1", "x2", "x3", "target", "item")     # 清单绑定里指向物体的键
+BIND_KEYS = ("obj", "mark", "x1", "x2", "x3", "d1", "d2", "d3", "target", "item")     # 清单绑定里指向物体的键（d1–d3：货架 / 购物车类卡的商品，12-09 补）
 
 
 def overlay_top_px(instruction, w=640, h=400):
