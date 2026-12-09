@@ -157,6 +157,8 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
             msg = str(last[-1].get("error", ""))[:120] if last else ""
             return "unfinished_planner", f"桥连续收到 Agent2Act 错误后结束（{dict(codes)}；最后一次：{msg}）"
         m_end = re.search(r"\[g1\] done: ([^,]+)", sl)
+        if m_end and m_end.group(1).strip() == "wall_deadline":
+            return "unfinished_wall", "到回合墙钟上限（BMK_WALL_DEADLINE，运行器正常收尾）"
         return "unfinished_other", f"运行器结束：{m_end.group(1) if m_end else '—'}，判定 {er or '—'}"
     srv = (ep / "server.log").read_text(encoding="utf-8", errors="ignore") if (ep / "server.log").exists() else ""
     if re.search(r"\bplanning_exhausted\b", srv):

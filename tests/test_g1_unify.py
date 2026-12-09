@@ -98,3 +98,19 @@ def test_ctrack_empty_reason(tmp_path):
     sys.path.insert(0, str(ROOT / "tools/kosmo/a2a_report"))
     import ctrack_report as CR
     assert "本轮 C 轨没有题：头部录像里看不到目标物" in CR.render(tmp_path, {}, {}, []) and CR.summary(C) is None
+
+
+def test_d3_start_avoids_furniture(tmp_path):
+    """D3 插值开局落进家具时，沿连线挪到最近的空地。"""
+    src = (ROOT / "tools/g1/a2a/batch_episode.sh").read_text(encoding="utf-8")
+    py = src.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    box = [[0.8, -0.5], [1.2, -0.5], [1.2, 0.5], [0.8, 0.5]]          # 中点 (1, 0) 在桌子里
+    man = [{"task": "t_l0", "scene_usd": "x.usda", "t_max_steps": 250, "control_hz": 25.0, "robot": [0.0, 0.0, 0.0],
+            "stance": [2.0, 0.0, 0.0], "bindings": {"geo": {"furniture": [box]}}}]
+    (tmp_path / "m.json").write_text(json.dumps(man))
+    out = subprocess.run([sys.executable, "-c", py, str(tmp_path), "t_l0", "m.json"], capture_output=True, text=True,
+                         env=dict(os.environ, ALPHA="0.5")).stdout
+    start = [l for l in out.splitlines() if "G1_START=" in l][0]
+    x = float(start.split("=")[1].strip("'").split(",")[0])
+    assert x <= 0.8 - 0.35 + 1e-6 or x >= 1.2 + 0.35 - 1e-6
+    assert "G1_ALPHA_USED" in out

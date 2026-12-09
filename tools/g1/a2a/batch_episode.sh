@@ -40,18 +40,56 @@ a = os.environ.get("ALPHA")
 st = m.get("stance") if isinstance(m.get("stance"), list) else None
 if st is None and isinstance(m.get("stances"), dict) and m["stances"]:
     st = next(iter(m["stances"].values()))
+def _seg_d(p, a, b):
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def _clearance(p, polys):
+    """到家具投影（bindings.geo.furniture 的多边形）的距离；在多边形里面为负。"""
+    best = 1e9
+    for poly in polys:
+        if len(poly) < 3:
+            continue
+        inside = False
+        for i in range(len(poly)):
+            (x1, y1), (x2, y2) = poly[i][:2], poly[i - 1][:2]
+            if (y1 > p[1]) != (y2 > p[1]) and p[0] < (x2 - x1) * (p[1] - y1) / (y2 - y1) + x1:
+                inside = not inside
+        d = min(_seg_d(p, poly[i], poly[i - 1]) for i in range(len(poly)))
+        best = min(best, -d if inside else d)
+    return best
+
+
 if a and st and isinstance(m.get("robot"), list):
+    # D3 开局插值（原始开局 alpha=1 ↔ 参考站位 alpha=0）。G1 浮动底座直线插值可能落进台面 / 货架（12-09 验证：NAV-2 中点在收银台里，
+    # 开局 0.56 s 就撞台跌倒）：离家具投影不到 G1_CLEARANCE_M（缺省 0.35 m，约半身宽）时，沿同一直线找离目标 alpha 最近的空地；
+    # 整条线都没有空地就不开跑，写明原因
     r, al = m["robot"], float(a)
-    y0, y1 = math.radians(st[2]), math.radians(r[2])
-    dy = math.atan2(math.sin(y1 - y0), math.cos(y1 - y0))
-    out["G1_START"] = f"{st[0] + al * (r[0] - st[0]):.4f},{st[1] + al * (r[1] - st[1]):.4f},{math.degrees(y0 + al * dy):.2f}"
+    polys = (((m.get("bindings") or {}).get("geo") or {}).get("furniture")) or []
+    need = float(os.environ.get("G1_CLEARANCE_M") or 0.35)
+    pos = lambda x: (st[0] + x * (r[0] - st[0]), st[1] + x * (r[1] - st[1]))   # noqa: E731
+    cands = sorted((abs(k / 100 - al), k / 100) for k in range(101))
+    use = next((x for _, x in cands if not polys or _clearance(pos(x), polys) >= need), None)
+    if use is None:
+        out["G1_PREFLIGHT"] = f"D3 开局插值：原始开局到参考站位的连线上找不到离家具 ≥ {need} m 的空地"
+    else:
+        y0, y1 = math.radians(st[2]), math.radians(r[2])
+        dy = math.atan2(math.sin(y1 - y0), math.cos(y1 - y0))
+        px, py = pos(use)
+        out["G1_START"] = f"{px:.4f},{py:.4f},{math.degrees(y0 + use * dy):.2f}"
+        out["G1_ALPHA_USED"] = f"{use:.2f}"
 for k, v in (m.get("env") or {}).items():
     out[k] = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in out.items()))
 PY
 ) || { echo "清单查不到：$ENTRY" > "$W/preflight_failed"; exit 3; }
 eval "$ENTRY"
-[ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA" > "$W/sweep_start_alpha"
+[ -n "${SWEEP_START_ALPHA:-}" ] && echo "$SWEEP_START_ALPHA${G1_ALPHA_USED:+ 实际 $G1_ALPHA_USED（避开家具）}" > "$W/sweep_start_alpha"
+[ -n "${G1_PREFLIGHT:-}" ] && { echo "$G1_PREFLIGHT" > "$W/preflight_failed"; exit 6; }
 [ -n "${G1_START:-}" ] && echo "$G1_START" > "$W/robot_start"
 # 跟进 / 条目的钩子环境变量（扰动集 BMK_ROBUST 等）
 ENV_FILE="${BIND_FILE%.bind.json}.env.json"
@@ -72,7 +110,8 @@ LEFT=$(( DEADLINE - $(date +%s) ))
 CODE="$CODE" BASE="$G1_BASE" A2A_CFG="$A2A_CONFIG" LLM_PORT="${G1_LLM_PORT:-${GEMINI_PROXY_PORT:-19800}}" SPEC="$SPEC" \
   MAX_S="$G1_MAX_S" CONTROL_HZ="$G1_HZ" SCENE="$G1_SCENE" BINDINGS_FILE="$BIND_FILE" CONTRACT="$G1_CONTRACT" \
   START_POSE="${G1_START:-${BMK_ROBOT_START:-${G1_START_SRC:-layout}}}" VIDEO="${VIDEO:-1}" \
-  bash "$CODE/tools/g1/a2a/episode.sh" "$G1_KTASK" "$G1_LEVEL" "$W" "$PORT" "$(( DEADLINE - 600 ))"
+  bash "$CODE/tools/g1/a2a/episode.sh" "$G1_KTASK" "$G1_LEVEL" "$W" "$PORT" "$(( DEADLINE - 120 ))"
+# （运行器在 BMK_WALL_DEADLINE = 截止 − 10 分钟正常收尾；外层 timeout 放到截止 − 2 分钟兜底，留出写判定结果和转录像的时间）
 RC=$?
 # 统一流程的录像查找按 video/<录制>/head.*（G2）：G1 的 episode.sh 写 video/<相机>.mp4，补一个 video/g1/ 目录的链接
 if [ -f "$W/video/head.mp4" ] && [ ! -e "$W/video/g1" ]; then

@@ -1460,6 +1460,7 @@ def save_video(frames):
 
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
+WALL_DL = float(os.environ.get("BMK_WALL_DEADLINE") or 0)
 fall_steps = 0
 if FLOATING:
     from tools.g1.base_goal import BaseGoal
@@ -1691,6 +1692,12 @@ try:
                 save_video(render_frames())
             if hook.judge is not None and hook.judge.done:
                 done, end_reason = True, "judge_done"
+                break
+            # 墙钟截止（BMK_WALL_DEADLINE，统一流程的每回合墙钟上限；12-09）：到点正常结束、照常出判定结果（报告记“未完成”），
+            # 不等外层 timeout 杀进程（杀掉就没有 result.json，回合判无效）
+            if WALL_DL and time.time() >= WALL_DL:
+                done, end_reason = True, "wall_deadline"
+                log(f"wall deadline BMK_WALL_DEADLINE reached at t={sim_time:.2f} s: episode ended")
                 break
             if FLOATING:             # fallen (pelvis tilt > 60 deg for 0.4 s): end, do not let the controller flail on
                 _, bq = robot.get_world_pose()
