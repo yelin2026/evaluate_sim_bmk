@@ -432,7 +432,8 @@ if ISO:
         w("<p class='note'>这些任务不跑隔离：</p><div class='tbl'><table><thead><tr><th>原因</th><th>任务</th></tr></thead><tbody>"
           + "".join(f"<tr><td>{E(r_)}</td><td>{E('、'.join(ts_))}</td></tr>" for r_, ts_ in _by.items()) + "</tbody></table></div>")
 else:
-    w("<div class='na-box'>这批只有链式结果：它是在“链式跑完自动接隔离批”之前跑的（12-08 起 A 轨批次跑完自动接着跑隔离，ISOLATION=0 关掉；老批次可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑）。"
+    from followup_status import why_missing as _why
+    w(f"<div class='na-box'>这批只有链式结果。{_why(D, 'ISOLATION')}。"
       "下表是链式：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
   + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
@@ -524,7 +525,8 @@ w(head("diagnosis"))
 D2D3 = json.load(open(D / "diag_d2d3.json")) if (D / "diag_d2d3.json").exists() else None   # 7.7 实测（diag_bench_report.py）
 DCON = json.load(open(D / "diag_conclusion.json", encoding="utf-8")) if (D / "diag_conclusion.json").exists() else None   # 7.8（diag_llm.py）
 import robust_report  # noqa: E402  7.8 抗干扰与难例（robustness.json，扰动 / 难例跟进批次汇总）
-w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3, DCON, robust_report.render(D, TASK_ZH, "7.8")))
+w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3, DCON, robust_report.render(D, TASK_ZH, "7.8"),
+                       d2d3_why=__import__("followup_status").why_missing(D, "DIAG")))
 w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
 w("<p class='note'>整份测评的结论在<a href='index.html'>总览页</a>“本次测评结论”。</p></section>")

@@ -27,8 +27,8 @@ def render(D, task_zh) -> str:
     f = Path(D) / "instruction.json"
     h = "<h3>语言变体分级 <span class='hmean'>——「换一种说法、话说得含糊时还做不做得对」</span></h3>"
     if not f.exists():
-        return h + ("<div class='na-box'>本轮没跑语言变体：这批是在“A 轨跑完自动接语言变体批”之前跑的。12-08 起 A 轨批次跑完会自动跑"
-                    "（LANG_LADDER=0 关）；老批次可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑。</div>")
+        from followup_status import why_missing
+        return h + f"<div class='na-box'>本轮没有语言变体的结果。{why_missing(D, 'LANG_LADDER')}。</div>"
     R = json.loads(f.read_text(encoding="utf-8"))
     zh = R.get("level_zh") or {}
     o = [h, "<p>同一任务、同一批布局，只换指代目标的说法：从直接说名字，到按外观、按位置指代，再到话说得含糊（旁边有一模一样的东西）。"

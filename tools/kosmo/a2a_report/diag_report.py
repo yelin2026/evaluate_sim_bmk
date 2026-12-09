@@ -227,7 +227,7 @@ def door_chart(k01):
     return f"<div class='tl'>{''.join(o)}</div><div class='lg'>{''.join(leg)}</div>"
 
 
-def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None):
+def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None, d2d3_why=None):
     o = []
     w = o.append
     fails = [e for e in valid if not e["success"]]
@@ -432,8 +432,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     if d2d3:
         w(d2d3_html(d2d3, task_zh))
     else:
-        w("<div class='na-box'>本轮没有 D2 / D3 的回合：这批是在“链式跑完自动接诊断批”之前跑的（12-08 起 A 轨批次跑完自动接着跑隔离、真值替换和难度扫描，"
-          "DIAG=0 关掉；老批次可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑）。下表是按本轮溯因结果，每个开关针对哪些失败、能回答什么。</div>")
+        w(f"<div class='na-box'>本轮没有 D2 / D3 的回合。{d2d3_why or '这批没有起自动跟进'}。下表是按本轮溯因结果，每个开关针对哪些失败、能回答什么。</div>")
     _kosmo = any(str(k).startswith("K0") for k in task_zh)
     plan = [
         ("O1 真值目标", "每次决策把目标物体 / 目标点在当前底盘坐标系下的真值坐标接到指令后", f"感知类失败：误判抓空 {perc_n} 次", "成功率涨多少 = 找目标 / 看清相对位置的缺口"),

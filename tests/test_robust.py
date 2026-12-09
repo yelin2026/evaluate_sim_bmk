@@ -107,7 +107,7 @@ def test_aggregate_and_report(tmp_path):
     assert all("similar" in x["episode"] for x in res["invalid"])            # 扰动没加上的回合不算
     html = robust_report.render(data, {"apple": "拿苹果"}, num="5.2")
     assert "5.2 抗干扰与难例" in html and "位姿扰动" in html and "拿苹果" in html
-    assert "本轮没跑" in robust_report.render(tmp_path, {})
+    assert "本轮没有扰动集和难例集的结果" in robust_report.render(tmp_path, {})
 
 
 def test_isolation_perturbed_starts(tmp_path):

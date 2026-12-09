@@ -145,7 +145,9 @@ rp = f + "/robust/robust_plan.json"
 lp = f + "/lang/lang_plan.json"
 json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/manifest.json", "planner": a2a,
            "isolation": rest[:i], "diag": rest[i + 1:j], "robust": rest[j + 1:k], "lang": rest[k + 1:],
-           "robust_plan": rp if os.path.exists(rp) else "", "lang_plan": lp if os.path.exists(lp) else ""},
+           "robust_plan": rp if os.path.exists(rp) else "", "lang_plan": lp if os.path.exists(lp) else "",
+           # 各开关启动时的取值：报告里“没跑”时说清楚是关掉的还是做不了（a2a_report/followup_status.py）
+           "switches": {k: os.environ.get(k, "1") for k in ("ISOLATION", "DIAG", "ROBUST", "CORNER", "CTRACK", "LANG_LADDER")}},
           open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
 ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}" "${LG[@]+"${LG[@]}"}")

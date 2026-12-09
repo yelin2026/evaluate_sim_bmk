@@ -423,4 +423,6 @@ def dut_short_of(eps, default):
             ms.append(model_short(m))
     if not ms:
         return default
-    return " / ".join(ms) + " + Agent2Act" + ("（混合，按回合标）" if len(ms) > 1 else "")
+    agent = "Agent2FootAct" if any(str(e.get("platform") or e.get("robot") or "").startswith("g1") or str(e.get("task", "")).startswith(("g1a2a_", "bmkgen_g1_"))
+                                   for e in eps) else "Agent2Act"     # 12-09：G1 经 Agent2FootAct（G1 版 Agent2Act + 桥）
+    return " / ".join(ms) + f" + {agent}" + ("（混合，按回合标）" if len(ms) > 1 else "")

@@ -68,4 +68,4 @@ def test_aggregate_and_render(tmp_path):
 
 
 def test_render_without_data(tmp_path):
-    assert "本轮没跑语言变体" in LR.render(tmp_path, {})
+    assert "本轮没有语言变体的结果" in LR.render(tmp_path, {})

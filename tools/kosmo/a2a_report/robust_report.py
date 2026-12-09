@@ -44,9 +44,8 @@ def render(D: Path, task_zh: dict, num: str = "") -> str:
     head = (f"<h3>{E(num) + ' ' if num else ''}抗干扰与难例 <span class='hmean'>——「换个说法、加点干扰、碰上难例还靠不靠得住」</span></h3>")
     f = D / "robustness.json"
     if not f.exists():
-        return head + ("<div class='na-box'>本轮没跑扰动集和难例集：这批是在“A 轨批次跑完自动接扰动 / 难例批”之前跑的。"
-                       "12-08 起 A 轨批次跑完会自动跑（ROBUST=0 关扰动集，CORNER=0 关难例集；老批次可用 "
-                       "tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑）。</div>")
+        from followup_status import why_missing
+        return head + f"<div class='na-box'>本轮没有扰动集和难例集的结果。{why_missing(D, 'ROBUST', 'CORNER')}。</div>"
     R = json.load(open(f, encoding="utf-8"))
     tz = lambda k: task_zh.get(k, k)   # noqa: E731
     o = [STYLE, head,

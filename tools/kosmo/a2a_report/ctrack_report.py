@@ -61,7 +61,8 @@ def render(D, task_zh, task_cat, valid):
     o = ["<p>C 轨 = <b>只看图答题、不动手</b>：每题一张头部相机图（取自本批 A 轨回合的录像），问一个问题，标准答案取同一时刻的仿真状态。"
          "它把 A 轨的失败分成两类：C 轨也答错 = <b>看都看不懂</b>（感知是瓶颈）；C 轨答对、A 轨还是失败 = <b>看懂了但做不成</b>（问题在规划、执行或控制）。</p>"]
     if not C:
-        o.append("<div class='na-box'>本轮没有 C 轨结果：这批是在“A 轨跑完自动出 C 轨题”之前跑的。12-08 起 A 轨批次跑完会自动出题、作答（CTRACK=0 关）。</div>")
+        from followup_status import why_missing
+        o.append(f"<div class='na-box'>本轮没有 C 轨结果。{why_missing(D, 'CTRACK')}。</div>")
         return "".join(o)
     a = C["all"]
     if not a.get("n"):

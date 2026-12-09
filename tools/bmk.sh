@@ -330,6 +330,7 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
       esac
     done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan']);c=f.get('ctrack') or {};c and print('ctrack:'+c['bank']+'|'+c['run']+'|'+c.get('why',''));[print('lang:'+r) for r in f.get('lang') or []];f.get('lang_plan') and print('lplan:'+f['lang_plan'])" "$fx/followup/followups.json")
     echo "诊断跟进：$fx 的 ${#iso[@]} 个隔离批次、$(( ${#diag[@]} )) 个 D2/D3 批次一起汇进报告"
+    cp "$fx/followup/followups.json" "$D/followups.json"   # 报告里“没跑”时按开关说明原因（a2a_report/followup_status.py）
   done
   use_bmk || return 1
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
