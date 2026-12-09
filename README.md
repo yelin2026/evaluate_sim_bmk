@@ -138,7 +138,19 @@ bash tools/bmk.sh report round1_diag <对照组 run_id> --diag <诊断批 run_id
 
 每组至少 20 个回合，才能下“瓶颈”结论。
 
-**⑩ 跑 generative-sim-bmk 生成的 BMK**（可选）：在建 BMK 的机器上 `python -m bmkgen.cli export <项目>` 得到 `eval_package_<项目>.tar.gz`，拷到这台机器：
+**⑩ 跑 generative-sim-bmk 生成的 BMK**（可选）：建 BMK 时（验收结束自动 `export`）评测包会放到默认目录
+`<资产根目录>/bmk_packages/<项目>/`（本仓库的 `BMK_PACKAGES`，默认 `$ASSETS_DIR/bmk_packages`，两边是同一个资产目录）。只给项目名就能跑，
+不用自己装包、不用写 `MANIFEST`：
+
+```bash
+bash tools/bmk.sh list-bmk                                           # 默认目录里有哪些 BMK
+BMK=<项目> bash tools/bmk.sh run "2026-12-10 06:00"                  # 找到评测包，没装过先装，再跑（BMK=latest = 最新的一个）
+BMK=<项目> bash tools/bmk.sh report <名字> <run_id>                  # 手动重出报告
+BMK=/path/to/eval_package_<项目>.tar.gz bash tools/bmk.sh run "…"     # 也可以直接给评测包（目录或 .tar.gz）
+bash tools/bmk.sh which-bmk <项目>                                   # 会用哪个包、MANIFEST、装没装
+```
+
+评测包不在共享的资产目录里时（例如在另一台机器上建的），照旧拷过来手动装：
 
 ```bash
 bash tools/bmk.sh install-bmk eval_package_<项目>.tar.gz          # 判定卡、资产契约、manifest 进本仓库，任务文件进 genie_sim，场景 USD 进资产目录

@@ -21,11 +21,19 @@
 #   BMK_SITE=<机器> bash tools/bmk.sh install-bmk <评测包.tar.gz 或目录>
 #                                                              装 generative-sim-bmk 生成的 BMK（manifest + 判定卡 + genie 任务 + 场景 USD），
 #                                                              之后 MANIFEST=configs/bmkgen/<项目>/manifest.json bash tools/bmk.sh run …
+#   BMK=<项目名> bash tools/bmk.sh run "<截止>"             评测 generative-sim-bmk 建好的 BMK，不用自己装包、不用写 MANIFEST：
+#                                                              到默认目录 BMK_PACKAGES（默认 <资产根目录>/bmk_packages，建 BMK 时
+#                                                              export 自动放进去）找 <项目名>/eval_package，没装过就先装；
+#                                                              BMK=latest = 最新的一个；BMK=<评测包目录或 .tar.gz 路径> = 用户指定的包。
+#                                                              report 也认 BMK（不给 MANIFEST 时）
+#   bash tools/bmk.sh list-bmk                                 默认目录里有哪些 BMK（项目名、时间、任务 / layout 数、参考解成功率）
+#   bash tools/bmk.sh which-bmk <项目名|latest|评测包路径>      会用哪个评测包、MANIFEST、装没装（不安装）
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/kosmo/site.sh"
 export SITE_CODE="$REPO"
+BMK_PACKAGES=${BMK_PACKAGES:-$ASSETS_DIR/bmk_packages}   # generative-sim-bmk 的评测包默认目录（它的 export 放进来）
 G2M_MANIFEST=configs/kosmo_g2m/open_microwave.json,configs/kosmo_g2m/move_orange.json,configs/kosmo_g2m/cart_drinks.json
 cmd=${1:-help}; shift || true
 
@@ -202,8 +210,23 @@ do_proxy() {
   echo "Gemini 代理没起来：$(tail -5 "$SIM_ROOT/out/a2a_gemini_proxy/proxy.log")"; return 1
 }
 
+use_bmk() {   # BMK 给了、MANIFEST 没给：找评测包（tools/bmk_resolve.py），没装过就装，设 MANIFEST
+  [ -n "${BMK:-}" ] && [ -z "${MANIFEST:-}" ] || return 0
+  local line pkg man need
+  line=$("$HOST_PY" "$REPO/tools/bmk_resolve.py" resolve "$BMK" --packages "$BMK_PACKAGES" --state "$SIM_ROOT/bmkgen_installed") || return 1
+  read -r pkg man need <<< "$line"
+  if [ "$need" = 1 ]; then
+    echo "安装评测包 $pkg" >&2
+    do_install_bmk "$pkg" >&2 || return 1
+    "$HOST_PY" "$REPO/tools/bmk_resolve.py" mark "$pkg" --state "$SIM_ROOT/bmkgen_installed" || return 1
+  fi
+  export MANIFEST=$man
+  echo "BMK=$BMK -> MANIFEST=$MANIFEST（评测包 $pkg）" >&2
+}
+
 do_run() {   # <截止> <过滤>
   local deadline=${1:?截止时间，如 "2026-11-30 06:00"} filter=${2:-.}
+  use_bmk || return 1
   local rid=${RUN_PREFIX:-${POLICY:-a2a}}_$(date +%Y%m%d_%H%M%S)_$RANDOM
   local ver; ver=$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null)$(cd "$REPO" && git diff --quiet HEAD -- bmk tools configs contracts specs 2>/dev/null || echo +本地改动)
   # 从批次代码快照里再起批（诊断跟进批次）：快照不是 git 仓库，版本沿用快照里记的
@@ -308,6 +331,7 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan']);c=f.get('ctrack') or {};c and print('ctrack:'+c['bank']+'|'+c['run']);[print('lang:'+r) for r in f.get('lang') or []];f.get('lang_plan') and print('lplan:'+f['lang_plan'])" "$fx/followup/followups.json")
     echo "诊断跟进：$fx 的 ${#iso[@]} 个隔离批次、$(( ${#diag[@]} )) 个 D2/D3 批次一起汇进报告"
   done
+  use_bmk || return 1
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
     # generative-sim-bmk 评测包：按在线判定（hook/*/result.json）的成功率汇总照旧出（summary.md / summary.json）；
     # 12-04 起五层报告也出（数据层按每个任务自己的判定卡和契约重判，见 a2a_report_data.py）
@@ -341,6 +365,9 @@ do_install_bmk() {   # <generative-sim-bmk 评测包 .tar.gz 或解开的目录>
 case "$cmd" in
   install) do_install ;;
   install-bmk) do_install_bmk "$@" ;;
+  list-bmk) "$HOST_PY" "$REPO/tools/bmk_resolve.py" list --packages "$BMK_PACKAGES" ;;
+  which-bmk) "$HOST_PY" "$REPO/tools/bmk_resolve.py" resolve "${1:-${BMK:?BMK=<项目名|latest|评测包路径> 或参数}}" --packages "$BMK_PACKAGES" --state "$SIM_ROOT/bmkgen_installed" \
+               | while read -r pkg man need; do echo "评测包   $pkg"; echo "MANIFEST $man"; echo "已安装   $([ "$need" = 0 ] && echo 是 || echo 否，run 时自动装)"; done ;;
   doctor) do_doctor ;;
   proxy) do_proxy ;;
   run) do_run "$@" ;;
