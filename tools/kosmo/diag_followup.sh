@@ -72,14 +72,16 @@ if [ -s "$F/robust/episodes.txt" ]; then
   RB+=("$r"); log "扰动 / 难例批次 $r（$(wc -l < "$F/robust/episodes.txt") 个回合）"
 fi
 while IFS=$'\t' read -r g flt envs; do
-  [ -n "$flt" ] || continue
+  # 空栏用 '-' 占位（12-09：IFS 是制表符时连续的分隔符会合并，过滤为空的组把环境变量读成了过滤正则，起了空批次）
+  [ -n "$flt" ] && [ "$flt" != - ] || continue
+  [ "$envs" = - ] && envs=""
   # shellcheck disable=SC2086
   r=$(start "$(echo "$g" | tr ':.' '__')" "$flt" $envs)
   DG+=("$r"); log "D2/D3 组 $g 批次 $r"
 done < <("$HOST_PY" -c "
 import json,sys
 for g,v in json.load(open(sys.argv[1]))['groups'].items():
-    print(g, v['filter'] or '', ' '.join(f'{k}={x}' for k,x in v['env'].items()), sep='\t')" "$F/plan.json")
+    print(g, v['filter'] or '-', ' '.join(f'{k}={x}' for k,x in v['env'].items()) or '-', sep='\t')" "$F/plan.json")
 # C 轨（离线推理题，12-08 起默认跑，CTRACK=0 关）：用本批链式回合的头部录像出题，用同一个规划模型和推理强度作答。
 # 只调模型、不占 GPU，和跟进批次并行；结果目录记进 followups.json，bmk.sh report 汇成 ctrack.json（报告的 C 轨子页面）
 CT_PID=""
