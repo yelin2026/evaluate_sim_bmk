@@ -714,6 +714,95 @@ def _cloth_world_device(gpu: int):
     cls.__init__ = __init__
 
 
+def _import_cache(path, max_age_s=86400.0):
+    """BMK_IMPORT_CACHE=<本机文件>（12-09 测速）：Kit 启动时 fast_importer 要把所有扩展的 Python 目录走一遍建模块索引
+    （Isaac 装在 CPFS 上，单独启动约 18 s、其中 11 s 在 isdir，并发启动时更慢）。Kit 自带的文件缓存
+    （/app/extensions/fastImporter/fileCache）写在共享的 ${cache}（CPFS 上所有回合共用）、非原子写、读坏了直接抛异常
+    启动失败，不能直接开。这里换掉 fast_importer 的读写（模块已加载就直接改，否则加载时改）并只在补丁里打开文件缓存：存本机文件、写临时文件再 os.replace、
+    读失败 / 版本不对 / 超过 max_age_s 就当没有缓存（照常全量扫描）。缓存里没有的模块 fast_importer 会退回正常的
+    sys.path 查找，新加的模块不受影响。12-09 mm-dev8 实测 refresh_cache 18.2 s → 0.3 s，Kit 建应用 49 → 31 s。"""
+    import pickle
+    import time
+
+    def patch(m):
+        C = m._Cache
+
+        def load():
+            try:
+                if time.time() - os.path.getmtime(path) < max_age_s:
+                    with open(path, "rb") as f:
+                        c = pickle.load(f)
+                    if getattr(c, "version", None) == m.CACHE_VERSION:
+                        return c
+            except Exception:
+                pass
+            return C()
+
+        def save(self):
+            tmp = f"{path}.{os.getpid()}.tmp"
+            try:
+                with open(tmp, "wb") as f:
+                    pickle.dump(self, f, pickle.HIGHEST_PROTOCOL)
+                os.replace(tmp, path)
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+
+        C._get_cache_path = staticmethod(lambda: path)
+        C.load = staticmethod(load)
+        C.save = save
+
+        # 文件缓存只在这里打开（不用 Kit 参数 /app/extensions/fastImporter/fileCache）：补丁没挂上时 Kit 保持原样，
+        # 不会退回到它自己那套共享、非原子的文件缓存
+        def _on(st):
+            try:
+                st.file_cache = True
+                return st
+            except Exception:
+                import dataclasses
+                return dataclasses.replace(st, file_cache=True)
+
+        init0 = m.initialize
+
+        def initialize(settings):
+            return init0(_on(settings))
+
+        m.initialize = initialize
+        if getattr(m, "_settings", None) is not None:
+            m._settings = _on(m._settings)
+        print(f"[bmk] Kit 模块索引缓存 {path}", flush=True)
+
+    class _CbLoader(importlib.abc.Loader):
+        def __init__(self, inner):
+            self.inner = inner
+
+        def create_module(self, spec):
+            return self.inner.create_module(spec)
+
+        def exec_module(self, module):
+            self.inner.exec_module(module)
+            patch(module)
+
+    class _F(importlib.abc.MetaPathFinder):
+        def find_spec(self, name, p, target=None):
+            if name != "omni.ext._impl.fast_importer":
+                return None
+            sys.meta_path.remove(self)
+            spec = importlib.machinery.PathFinder.find_spec(name, p)
+            if spec is not None:
+                spec.loader = _CbLoader(spec.loader)
+            return spec
+
+    # isaacsim 一导入 fast_importer 就已加载（SimulationApp 的 ok_list 里有它）：已加载就直接改，否则等它加载
+    m = sys.modules.get("omni.ext._impl.fast_importer")
+    if m is not None:
+        patch(m)
+    else:
+        sys.meta_path.insert(0, _F())
+
+
 def _kit_args(extra):
     """BMK_KIT_ARGS：追加给 SimulationApp extra_args 的 Kit 设置（空格分隔）。12-03：宿主机模式下所有 Isaac 共用 CPFS 上的
     贴图转换缓存（/workspace/.kit/cache/DerivedDataCache），并发启动时偶发某张贴图 OVTex 永远加载失败、指数退避无限重试，
@@ -745,6 +834,8 @@ def main():
         _pin_gpu(int(os.environ["BMK_GPU"]))
     if os.environ.get("BMK_CLOTH"):
         _cloth_world_device(int(os.environ.get("BMK_GPU") or 0))
+    if os.environ.get("BMK_IMPORT_CACHE"):
+        _import_cache(os.environ["BMK_IMPORT_CACHE"])
     if os.environ.get("BMK_KIT_ARGS", "").split():
         _kit_args(os.environ["BMK_KIT_ARGS"].split())
     runpy.run_path(args[0], run_name="__main__")
