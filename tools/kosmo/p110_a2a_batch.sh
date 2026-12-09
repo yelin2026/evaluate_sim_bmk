@@ -48,7 +48,7 @@ JSON
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
 {"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
- "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "skill_curobo": "${SKILL_CUROBO:-0}", "g2_agent_commit": "$(cat "$CODE_HOST/G2_AGENT_VERSION" 2>/dev/null)", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "rpc_batch": "${BMK_RPC_BATCH-1}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
+ "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "skill_curobo": "${SKILL_CUROBO:-0}", "g2_agent_commit": "$(cat "$CODE_HOST/G2_AGENT_VERSION" 2>/dev/null)", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "rpc_batch": "${BMK_RPC_BATCH-1}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "startup_max_per_host": "${STARTUP_MAX_PER_HOST:-3}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
 
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
@@ -166,6 +166,27 @@ HEAVY_TASK_RE=${HEAVY_TASK_RE-dfm|cloth}
 HEAVY_SLOTS=${HEAVY_SLOTS:-4}
 [ "$HEAVY_SLOTS" -gt "$SLOTS" ] && HEAVY_SLOTS=$SLOTS
 
+# 同一台机器同时“启动中”（起仿真 → 连上策略服务）的回合上限（12-09 测速）：单独启动约 100–130 s，n27 里同机已有 12–24 个
+# 在跑时，同时启动 0–2 个的启动中位 229 s、2–5 个 311 s、5 个以上 433 s（启动时间算进每回合墙钟上限）。每个启动中的回合在
+# host_starting/<机器> 下留一个记号（“进程号 仿真日志”），日志里出现 “Connecting to policy server”、进程不在或超过 15 分钟就不算。
+# 跨 run 算（同 host_running）；STARTUP_MAX_PER_HOST=0 不限
+STARTUP_MAX=${STARTUP_MAX_PER_HOST:-3}
+HS="${OUTB%/out/*}/host_starting/$HOST"; mkdir -p "$HS"
+host_starting() {
+  local c=0 f pid log
+  for f in "$HS"/*; do
+    [ -f "$f" ] || continue
+    read -r pid log < "$f" 2>/dev/null
+    if ! kill -0 "$pid" 2>/dev/null || [ $(( $(date +%s) - $(stat -c %Y "$f" 2>/dev/null || echo 0) )) -gt 900 ] \
+       || grep -q "Connecting to policy server" "$log" 2>/dev/null; then
+      rm -f "$f"
+    else
+      c=$((c + 1))
+    fi
+  done
+  echo $c
+}
+
 run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 本回合截止 epoch [$6 恢复点]
   local task=$1 spec=$2 gf=$3 sc=$4 dl=$5 rs=${6:-}
   local need=1
@@ -197,6 +218,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
           fi
           local port=$((18700 + 10 * g + k))
           echo "[batch] $task → GPU $g 槽 $k 端口 $port $(date +%T)"
+          echo "$BASHPID $OUTB/$task/sim.log" > "$HS/$RUN_ID.$task"
           if [ "$RUNNER" = host ]; then   # 宿主机模式：镜像环境由 HOSTENV 包一层，路径用真实路径
             ( export CODE="$CODE_HOST" OUT="$OUTB" WORKSPACE="$GENIE_SIM_DIR" RUNS_DIR="$SIM/out" P110_GPU="$g" \
                 POLICY="${POLICY:-a2a}" MANIFEST="${MANIFEST:-configs/kosmo_g2/manifest.json}" REF_SERVER="${REF_SERVER:-tools/kosmo/ref_server.py}" \
@@ -226,6 +248,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             > "$OUTB/$task.ctr.log" 2>&1 < /dev/null      # stdin 不给 ctr：否则它把 episodes.txt 余下的行读走，只起第一个回合
           fi
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
+          rm -f "$HS/$RUN_ID.$task"
           exec {fd}>&-
           for fd2 in "${extra[@]}"; do exec {fd2}>&-; done
           return
@@ -298,6 +321,10 @@ host_running() {
 }
 while true; do
   while [ "$(jobs -rp | wc -l)" -ge "$PAR" ] || [ "$(host_running)" -ge "$HOSTMAX" ]; do sleep 15; done
+  if [ "$STARTUP_MAX" -gt 0 ] && [ "$(host_starting)" -ge "$STARTUP_MAX" ]; then
+    echo "[batch] 本机已有 $STARTUP_MAX 个回合在启动，等它们连上策略再起新的 $(date +%T)"
+    while [ "$(host_starting)" -ge "$STARTUP_MAX" ]; do sleep 5; done
+  fi
   [ "$(date +%s)" -lt $((DEADLINE - 600)) ] || { echo "[batch] 离截止不到 10 分钟，不再取新回合"; break; }
   if [ -f "$Q/auth_blocked" ]; then          # 有回合因模型鉴权失败：先探测接口，恢复了再取新回合
     if probe=$("$HOST_PY" "$CODE_HOST/tools/kosmo/model_auth_probe.py" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>&1); then

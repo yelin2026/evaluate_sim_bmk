@@ -232,6 +232,12 @@ if [ -n "$LKC" ]; then
   export BMK_KIT_ARGS="${BMK_KIT_ARGS:-} --/UJITSO/datastore/localCachePath=$LKC/DerivedDataCache --/rtx/shaderDb/driverShaderCachePath=$LKC/nv_shadercache --/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000} --/persistent/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000}"
   echo "$LKC" > "$W/local_kit_cache"
 fi
+# Kit 模块索引缓存（12-09 测速，bmk/adapters/geniesim_launch._import_cache）：存本机 /tmp，启动少走一遍 CPFS 上的扩展目录
+# （单独启动 refresh_cache 18 s → 0.3 s）。BMK_IMPORT_CACHE=0 关；=<文件> 指定位置
+BIC=${BMK_IMPORT_CACHE:-1}
+[ "$BIC" = 1 ] && BIC=${TMPDIR:-/tmp}/bmk_fast_importer_$(id -u).pickle
+[ "$BIC" = 0 ] && BIC=
+export BMK_IMPORT_CACHE="$BIC"
 # 性能剖析：BMK_SAMPLE_PROFILE=1 时仿真主线程调用栈采样写到回合目录 sample_profile.json（bmk/adapters/sample_profiler.py）
 [ "${BMK_SAMPLE_PROFILE:-}" = 1 ] && export BMK_SAMPLE_PROFILE="$W/sample_profile.json"
 # 控制按设计的 30 Hz 仿真时间走（12-07 用户定）：Genie Sim 每个物理 tick 只执行一个物理线程调用，每控制步“写关节 → 设底盘目标
