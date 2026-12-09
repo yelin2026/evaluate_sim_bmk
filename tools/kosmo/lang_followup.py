@@ -80,7 +80,7 @@ def small_objects(st: dict, max_m: float = 0.35) -> list:
     out = []
     for name, o in ((st or {}).get("objects") or {}).items():
         bb = o.get("aabb")
-        if bb and len(bb) == 2 and max(abs(bb[1][i] - bb[0][i]) for i in range(3)) < max_m:
+        if not bb or (len(bb) == 2 and max(abs(bb[1][i] - bb[0][i]) for i in range(3)) < max_m):   # 没有包围盒的按小物件算
             out.append(name)
     return out
 
@@ -316,7 +316,7 @@ def aggregate(data: Path, plan_f: Path, runs: list) -> dict:
             meta = mp.get(ep.name)
             if not meta or not ep.is_dir():
                 continue
-            v = episode_view(ep, meta, {meta["target"]} | _all_objs(ep))
+            v = episode_view(ep, meta, {meta["target"]} | set(small_objects(first_state(ep))))   # 家具 / 台面不算“夹住的物体”
             if v is None:
                 invalid.append({"episode": ep.name, "why": "没有判定结果（仿真没起来或被截断）"})
                 continue
@@ -359,12 +359,6 @@ def aggregate(data: Path, plan_f: Path, runs: list) -> dict:
            "note": "direct = 同一批布局的链式回合；attribute / spatial 按原卡判成功；ambiguous 的成功 = 动手前先追问"}
     (data / "instruction.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
-
-
-def _all_objs(ep: Path) -> set:
-    """回合里出现过的物体 id（开局状态的 objects 键），用来认“夹住的是不是别的物体”。"""
-    st = first_state(ep)
-    return set((st or {}).get("objects") or {})
 
 
 def _w(k, n):

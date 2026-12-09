@@ -111,7 +111,7 @@ if a.robust_plan:
 
 # 4d) 语言变体分级：直接指名 → 属性 / 空间指代 → 有歧义应追问（lang_followup.py aggregate）
 if a.lang_plan:
-    run([PY, CODE / "tools/kosmo/lang_followup.py", "aggregate", D, "--plan", a.lang_plan] + a.lang)
+    run([PY, CODE / "tools/kosmo/lang_followup.py", "aggregate", D] + a.lang + ["--plan", a.lang_plan])   # 批次目录放在 --plan 前（argparse 子命令的位置参数）
 
 # 5) 两份报告
 r = run(["bash", CODE / "tools/kosmo/a2a_report/make_reports.sh", D, D / "report"], env=dict(os.environ, PY=PY))
