@@ -16,6 +16,7 @@ import numpy as np
 
 LIFT_YES_M, LIFT_NO_M = 0.03, 0.01
 OVERLAY_TOP_PX = 75            # 没有指令文字时的缺省字幕条高度；有指令时按 overlay_top_px() 算（录原始画面后可设 0）
+NO_OVERLAY = False             # 录像没有字幕条 / Episode 标签（G1 运行器直接录相机画面，12-09）：generate.py 按回合设
 UPRIGHT_YES_DEG, UPRIGHT_NO_DEG = 10.0, 30.0
 UPRIGHT_MIN_ASPECT = 1.3       # object_upright 只问开局包围盒“高 / 水平最长边”≥ 这个值的物体
 BIND_KEYS = ("obj", "mark", "x1", "x2", "x3", "target", "item")     # 清单绑定里指向物体的键
@@ -25,6 +26,8 @@ def overlay_top_px(instruction, w=640, h=400):
     """评测录像顶部指令字幕条有多高：和 genie_sim plugins/output_system/local_recorder._overlay_instruction_text
     同一算法（按字符数折行，每行字高 + 基线，行距 10，最高图高的 1/3），再加 4 像素余量。
     固定 75 像素只够两行；三行指令（PLC-1 等）字幕条约 97 像素（12-07 抽查）。没有 cv2 时按 SIMPLEX 0.6 的字宽估。"""
+    if NO_OVERLAY:
+        return 0
     if not instruction:
         return OVERLAY_TOP_PX
     try:
@@ -44,7 +47,7 @@ def overlay_top_px(instruction, w=640, h=400):
 
 def hidden_by_overlay(u, v, top, w=640, h=400):
     """像素点被录像上的叠加层挡住：顶部指令字幕条，或右下角 “Episode: N” 标签（约 120×35）。"""
-    return v < top or (u > w - 120 and v > h - 35)
+    return v < top or (not NO_OVERLAY and u > w - 120 and v > h - 35)
 
 
 def readable(oid):

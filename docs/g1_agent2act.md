@@ -37,8 +37,8 @@ run_episode.py ──g1-bmk/0.1 (ws, msgpack)──► g1_a2a_bridge.py ──Co
 | `tools/g1/a2a/g1_a2a_bridge.py` | 协议转换桥（见第 3 节） |
 | `tools/g1/a2a/episode.sh` | 一个回合：起 Agent2Act（端口 PB）、桥（PB+1）、运行器；录像转 mp4 |
 | `tools/g1/a2a/ws_episode.sh` | 工作站：在 geniesim4 容器里跑一回合（套 `gpu_slot`，没有模型桥就先起一个） |
-| `tools/g1/a2a/p110_launch.sh` / `p110_batch.sh` | Mac → P110 并行批跑，做法同 G2 的 `tools/kosmo/p110_a2a_*.sh` |
-| `tools/g1/a2a/p110_report.sh` / `g1_clips.py` | 出五层报告和链路报告（`A2A_ROBOT=g1`）、剪视频 |
+| `tools/g1/a2a/batch_episode.sh` | 统一流程（`tools/bmk.sh run`）里的 G1 回合：按清单条目起 `episode.sh`（12-09 起批跑、跟进、报告和 G2 共用，见 `tools/g1/a2a/README.md`） |
+| `tools/g1/a2a/g1_clips.py` | 报告的 G1 全长视频（第三人称 + 头部），`bmk_report.py` 自动调 |
 | `tools/g1/a2a/fk_check_server.py` | 检查 URDF 的 FK 和仿真是否一致 |
 
 `{side}_ee_link` 是把 `hand_base_link` 的坐标轴换了个名：+z = 手指方向（手系 +y，接近方向），+y = 开合方向（手系 +x），+x = 指垫宽度方向（手系 +z）。这和 Agent2Act 熟悉的 G2 夹爪约定一致（接近 +z、开合 y）。
@@ -85,9 +85,9 @@ K01 layout 里的站位离微波炉中心约 0.88 m（离门面约 0.69 m），�
 bash tools/g1/a2a/ws_episode.sh open_microwave L0 smoke_L0
 # 指标
 python3 -m bmk.kosmo_metrics out/g1_a2a/smoke_L0/hook/<run> <kosmo>/tasks/open_microwave/L0.usda
-# P110 批跑（在 Mac 上跑）：K01 L0–L4 × 2 回合，3 个并行
-bash tools/g1/a2a/p110_launch.sh open_microwave "L0 L1 L2 L3 L4" 2 3
-bash tools/g1/a2a/p110_report.sh <run_id>
+# 批跑（12-09 起和 G2 同一个入口；在跑仿真的机器上）：K01 L0–L4
+BMK_SITE=mm-dev4 ROBOT=g1 MANIFEST=configs/kosmo_g1/a2a_manifest.json bash tools/bmk.sh run "<截止>" "open_microwave"
+BMK_SITE=mm-dev4 bash tools/bmk.sh report <run_id> <run_id>
 ```
 
 速度：每次决策 Opus 用 55–190 s，执行 1.5 s 仿真（45 步）。K01 0.1.2 的 t_max 是 90 s（2700 控制步），约 60 次决策，一个回合约 1.5–2 小时墙钟。回合上限 MAX_S 缺省 95 s，让判定卡自己在 t_max 判超时。

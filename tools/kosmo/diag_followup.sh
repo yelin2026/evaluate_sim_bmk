@@ -25,7 +25,7 @@ CFG=$OUTB/run_config.json
 [ -f "$CFG" ] || { echo "[followup] 没有 $CFG"; exit 2; }
 mkdir -p "$F"
 log() { echo "[followup] $* $(date '+%m-%d %T')" | tee -a "$F/followup.log"; }
-read -r MAN A2A TRACK_C EPW < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['manifest'],c['a2a_config'],c.get('track') or '-',c.get('ep_wall_max_min') or '-')" "$CFG")
+read -r MAN A2A TRACK_C EPW ROBOT_C < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['manifest'],c['a2a_config'],c.get('track') or '-',c.get('ep_wall_max_min') or '-',c.get('robot') or 'g2')" "$CFG")
 [ "$TRACK_C" = - ] && TRACK_C=
 [ "$EPW" = - ] && EPW=
 NOISO=(); [ "${ISOLATION:-1}" = 0 ] && NOISO=(--no-isolation)
@@ -33,7 +33,7 @@ NODIAG=(); [ "${DIAG:-1}" = 0 ] && NODIAG=(--no-diag)
 # 规划在镜像 python 里跑（要 yaml）；链式快照的代码目录里有装好的评测包判定卡
 if ! site_py "$HERE/diag_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F" \
      --groups "${DIAG_GROUPS:-gt_nav gt_reach sweep:0 sweep:0.5}" --layouts "${DIAG_LAYOUTS:-2}" --iso-reps "${ISO_REPS:-2}" \
-     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
+     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" --robot "$ROBOT_C" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
   log "规划失败（见 $F/followup.log）"; exit 1
 fi
 log "规划：$(tail -1 "$F/followup.log")"
@@ -83,13 +83,18 @@ for g,v in json.load(open(sys.argv[1]))['groups'].items():
 # C 轨（离线推理题，12-08 起默认跑，CTRACK=0 关）：用本批链式回合的头部录像出题，用同一个规划模型和推理强度作答。
 # 只调模型、不占 GPU，和跟进批次并行；结果目录记进 followups.json，bmk.sh report 汇成 ctrack.json（报告的 C 轨子页面）
 CT_PID=""
-if [ "${CTRACK:-1}" != 0 ] && [ "$TRACK_C" = A ]; then
-  read -r CT_API CT_EP CT_EFF < <("$HOST_PY" -c "
-import json,sys
+if [ "${CTRACK:-1}" != 0 ] && { [ "$TRACK_C" = A ] || [ "$ROBOT_C" = g1 ]; }; then
+  # 规划器配置：G2 在 configs/agent2act/，G1 是 Agent2FootAct 模板（endpoint 由回合脚本按端口填，这里按类型认：gemini → 本机 Vertex 代理）
+  CT_CFG=$REPO/configs/agent2act/$A2A
+  [ "$ROBOT_C" = g1 ] && CT_CFG=$REPO/third_party/Agent2FootAct/src/agent2footact/robots/g1_dex1/$A2A
+  read -r CT_API CT_EP CT_EFF < <(GP="${GEMINI_PROXY_PORT:-19800}" "$HOST_PY" -c "
+import json,os,sys
 p=json.load(open(sys.argv[1]))['planner']
 ep=p.get('endpoint') or ''
+if p.get('type')=='gemini' and ':generateContent' not in ep:
+    ep='http://127.0.0.1:%s/v1beta/models/%s:generateContent' % (os.environ['GP'], p.get('model') or 'gemini-4-argon')
 api='gemini' if ':generateContent' in ep or p.get('kind')=='gemini' else ('anthropic' if '/v1/messages' in ep else '-')
-print(api, ep or '-', p.get('reasoning_effort') or '-')" "$REPO/configs/agent2act/$A2A")
+print(api, ep or '-', p.get('reasoning_effort') or '-')" "$CT_CFG")
   if [ "$CT_API" = - ]; then
     log "C 轨：规划器接口认不出（只接 Gemini / Claude 桥），不跑"
   else

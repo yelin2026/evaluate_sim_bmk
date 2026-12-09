@@ -194,6 +194,9 @@ if args.init_pose:
     init_deg.update(ARMS_DOWN if args.init_pose == "arms_down" else json.loads(args.init_pose))
 task_info = dict(stage.GetPrimAtPath("/World/Task").GetCustomDataByKey("task") or {}) \
     if stage.GetPrimAtPath("/World/Task").IsValid() else {}
+if os.environ.get("BMK_INSTRUCTION"):     # 指令替换（扰动集的指令改写、语言变体；tools/g1/a2a/batch_episode.sh 设）
+    task_info["instruction_zh"] = task_info["instruction_en"] = os.environ["BMK_INSTRUCTION"]
+    log(f"instruction override: {os.environ['BMK_INSTRUCTION'][:120]}")
 
 # Dex3 -> Dex1: an explicit reference list in the (strongest) session layer replaces the task file's prepend.
 with Usd.EditContext(stage, stage.GetSessionLayer()):
