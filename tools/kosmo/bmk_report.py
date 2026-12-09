@@ -53,6 +53,19 @@ FATAL = []      # 汇总 / 出报告失败 = 这份报告没出成，退出码�
 if run([PY, CODE / "tools/kosmo/a2a_report_data.py", D] + a.runs).returncode:
     FATAL.append("汇总（a2a_report_data.py）")
 
+# 宇树 G1 的批次（12-09 并进统一流程；回合目录里有 episode.json，robot g1_*）：报告的固定说明 / 雷达标题按 G1
+# （meta_static.py 读 A2A_ROBOT / A2A_CFG / A2A_MODEL），没设时从回合和批跑配置补上
+for rd in a.runs:
+    _g1 = [p for p in Path(rd).glob("*/episode.json")
+           if str(json.loads(p.read_text()).get("robot", "")).startswith("g1")]
+    if _g1 and not os.environ.get("A2A_ROBOT"):
+        _e = json.loads(_g1[0].read_text())
+        os.environ["A2A_ROBOT"] = "g1"
+        os.environ.setdefault("A2A_CFG", _e.get("a2a_config") or "g1_dex1_gemini_argon.json")
+        os.environ.setdefault("A2A_MODEL", (_e.get("planner") or {}).get("model") or "gemini-4-argon")
+        print(f"[report] G1 批次：A2A_ROBOT=g1，{os.environ['A2A_CFG']}，{os.environ['A2A_MODEL']}", flush=True)
+        break
+
 # 2) 全长评测视频：每个任务取最后一段有录像的回合
 if not a.no_video:
     eps = {}
@@ -60,9 +73,12 @@ if not a.no_video:
         for ep in Path(rd).iterdir():
             if ep.is_dir() and ep.name in MAN:
                 eps.setdefault(ep.name, []).append(ep)
-    jobs, n_cached = [], 0
+    jobs, n_cached, n_g1 = [], 0, 0
     for task, lst in sorted(eps.items()):
         ep = sorted(lst, key=lambda p: p.stat().st_mtime)[-1]
+        if (ep / "episode.json").exists() and str(json.loads((ep / "episode.json").read_text()).get("robot", "")).startswith("g1"):
+            n_g1 += 1          # G1 回合（tools/g1/a2a/episode.sh 录 video/{third,head}.mp4）：下面用 g1_clips.py 出全长视频
+            continue
         hooks = sorted(ep.glob("hook/*/frames.json"))
         # P110（ctr）录像在 <回合>/video/<录制>/；host 方式（mm-dev4）在 <回合>/geniesim/<场景>/<任务>/<录制>/video/。
         # 原来只认前一种，mm-dev4 的批次全都报“没有录像”（2026-11-30）
@@ -93,6 +109,8 @@ if not a.no_video:
     print(f"[report] 剪 {len(jobs)} 个评测视频，{nj} 路并行" + (f"；{n_cached} 个录像没变，沿用上次的视频" if n_cached else ""), flush=True)
     with ThreadPoolExecutor(nj) as pool:
         list(pool.map(run, jobs))
+    if n_g1:     # G1：第三人称 + 头部拼成全长视频（选片和 G2 一起由下面的 pick_clips.py 做）
+        run([PY, CODE / "tools/g1/a2a/g1_clips.py", D, "--no-pick"])
     # 3) 选片剪片（每种失败模式挑代表回合，剪判失败前 8 s 到后 3 s）
     run([PY, CODE / "tools/kosmo/a2a_report/pick_clips.py", D])
 

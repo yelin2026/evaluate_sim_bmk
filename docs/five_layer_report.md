@@ -236,3 +236,8 @@ similar / occluded / deep；导航任务没有可抓目标；narrow 只对导航
 - 成本：n27 规模（27 个 BMK、每任务 1 个布局）规划出 44 个回合（属性 21、空间 8、追问 15），约为链式 139 回合的 1/3；
   不能做的：导航（目标是地点）、布料任务全部跳过；空间指代多数任务目标台面上只有它一件或挨得太近（19 个任务跳过）；追问跳过铰接 / 液体。
 - 凭据：diag_llm._creds 在镜像环境（HOME 被换成 $SIM/home）里也按账户信息找真实家目录。
+## 12-09 宇树 G1 并进统一流程
+
+- G1 和 G2 同一个入口 `tools/bmk.sh run / join / report`：p110_a2a_batch.sh 按清单 platform（g1_*）或任务名 g1a2a_* 认本体（也可 ROBOT=g1），G1 回合走 `tools/g1/a2a/batch_episode.sh` → `episode.sh`（Agent2FootAct 桥 + GEAR-SONIC + Dex1，`tools/g1/run_episode.py`）；调度、队列、重排、join、墙钟上限（G1 缺省 60 分钟）、跟进、出报告共用。G1 端口对只从 18979–18988 取（最多 5 个回合同时跑）。用法和结构见 `tools/g1/a2a/README.md`。
+- 默认跟进对 G1 批次也起（条件从“TRACK=A”改成“模型规划器批次：A 轨或 G1”）：子任务隔离做不了（G1 运行器不存档）、D2 的 O2 / O3 做不了（A 轨技能参数）——两项都在报告里写明原因；D3、扰动集 / 难例集、C 轨能做（C 轨出题器认 G1 的 video/head.mp4、video/frames.json 和头部 D435i 内参）。
+- 报告：封面按 G1 写（本体、运控、Agent2FootAct、仿真平台、复现命令），全长视频用 `g1_clips.py --no-pick`，选片和 G2 同一个 pick_clips.py。

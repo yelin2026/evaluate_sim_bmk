@@ -78,7 +78,7 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
         "仿真平台": "G1 运行器 tools/g1/run_episode.py（geniesim4 镜像 Isaac Sim 6.2），物理 120 Hz、控制 30 Hz，BMK6 规范物理设置",
         "Agent2Act": "genie_sim a3995e9 source/agent2act，未改代码；配置 configs/agent2act/g1_dex1_opus55.json、G1 URDF g1_dex1_fixed.urdf（由 Dex1 USD 生成，FK 与仿真一致）",
         "推理硬件": "P110：8 × RTX PRO 6000 96 GB，规划器经本机桥调 Claude Code（claude -p）",
-        "复现": "Mac 上：bash tools/g1/a2a/p110_launch.sh open_microwave 'L0 L1 L2 L3 L4' 2 3；跑完 bash tools/g1/a2a/p110_report.sh <run_id>",
+        "复现": "BMK_SITE=<机器> ROBOT=g1 MANIFEST=configs/kosmo_g1/a2a_manifest.json bash tools/bmk.sh run '<截止>' open_microwave（跑完自动出报告）",
     }
     CHAIN = [
         ("G1 运行器", "tools/g1/run_episode.py：kosmo 任务场景 + Dex1 G1 固定基座，g1-bmk/0.1 websocket 协议"),
@@ -89,10 +89,10 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
         ("claude -p", "Opus 5.5，P110 本机登录"),
     ]
     BATCH = [
-        ("p110_launch.sh", "Mac：同步工作站代码（记代码版本）、任务、genie_sim 改动到 P110，起批跑"),
-        ("p110_batch.sh", "按布局交错排回合、限并行、每回合墙钟上限，记批跑配置"),
-        ("episode.sh", "每回合一个 ctr 容器：起 Agent2Act + G1 桥 + G1 运行器，录像转 mp4"),
-        ("收尾", "p110_report.sh：a2a_report_data.py 重判 → make_reports.sh 出两份报告"),
+        ("tools/bmk.sh run / join", "起一批 / 别的机器加入同一批（12-09 起 G1 和 G2 同一个入口）"),
+        ("p110_a2a_batch.sh", "回合队列、GPU 槽、G1 端口对、每回合墙钟上限、基础设施失败重排、跑完自动跟进和出报告"),
+        ("tools/g1/a2a/batch_episode.sh → episode.sh", "每回合：起 Agent2FootAct + G1 桥 + G1 运行器，录像转 mp4"),
+        ("收尾", "bmk_report.py：a2a_report_data.py 重判 → g1_clips.py 全长视频 → make_reports.sh 出两份报告"),
     ]
     _m = _os.environ.get("A2A_MODEL", "claude-opus-5-5")
     if _m.startswith("gemini"):     # G1 + Gemini（2026-11-26 起实验不用 Claude Code token）：规划器经 P110 本机 Vertex 代理
@@ -100,8 +100,7 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
                          "经 G1 桥接入")
         VERSIONS["Agent2Act"] = VERSIONS["Agent2Act"].replace("g1_dex1_opus55.json", _os.environ.get("A2A_CFG", "g1_dex1_gemini_argon.json"))
         VERSIONS["推理硬件"] = f"P110：8 × RTX PRO 6000 96 GB，规划器经本机代理 tools/gemini_vertex_proxy.py 调 Vertex AI {_m}（location global）"
-        VERSIONS["复现"] = ("Mac 上：CODE_FROM=head A2A_CFG=" + _os.environ.get("A2A_CFG", "g1_dex1_gemini_argon.json")
-                          + " bash tools/g1/a2a/p110_launch.sh open_microwave 'L0 L1 L2 L3 L4' 2 3；跑完 bash tools/g1/a2a/p110_report.sh <run_id>")
+        VERSIONS["复现"] = ("A2A_CONFIG=" + _os.environ.get("A2A_CFG", "g1_dex1_gemini_argon.json") + " " + "BMK_SITE=<机器> ROBOT=g1 MANIFEST=configs/kosmo_g1/a2a_manifest.json bash tools/bmk.sh run '<截止>' open_microwave（跑完自动出报告）")
         CHAIN = CHAIN[:-2] + [("Vertex 代理", "tools/gemini_vertex_proxy.py，P110 本机 18990，gcloud ADC 换 token，记每次调用（gemini_calls.jsonl）"),
                               ("Vertex AI", f"{_m}，location global，项目取凭据的 quota_project_id")]
 

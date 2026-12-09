@@ -75,8 +75,12 @@ def overrides(data_dir):
     runner = os.environ.get("RUNNER") or "—"
     gpu = _gpu()
     store = any("sandbox/store" in (s or "") for s in scenes)
+    g1 = str(plat or "").startswith("g1")      # 12-09 G1 并进统一流程：Agent2FootAct 桥 + GEAR-SONIC，不经 genie_sim
 
-    if track_a:
+    if g1:
+        dut = "被测模型（规划）+ Agent2FootAct（G1 版 Agent2Act + 桥）· motion 模式：模型给手的位姿、夹爪和行走目标，GEAR-SONIC 全身控制执行"
+        access = "头部 D435i RGB-D、两腕相机、本体关节和底盘里程计；不给物体真值"
+    elif track_a:
         dut, access = DUT_A, OBS_A
     else:
         dut = "被测模型（规划）+ Agent2Act（genie_sim 自带）· motion 模式：模型直接给末端位姿"
@@ -89,6 +93,9 @@ def overrides(data_dir):
         "本体": robot_long,
         "评测模式": "同步步进：推理期间物理暂停（pause_physics_during_inference）；判定时限按控制步计",
     }
+    if g1:
+        cover["评测模式"] = "同步步进：仿真等规划器给出动作再走（tools/g1/run_episode.py）；判定时限按控制步计（25 Hz）"
+        cover["运控"] = "GEAR-SONIC 全身控制（子模块 unitree_g1_loco），浮动底座行走；Dex1 两指夹爪"
     per = sorted(set(lay.values()))
     versions = {
         "评测集": (f"generative-sim-bmk 评测包 {len(projects)} 个项目（{'、'.join(projects[:6])}{' 等' if len(projects) > 6 else ''}），"
@@ -96,7 +103,8 @@ def overrides(data_dir):
         "判定卡": "评测包自带（configs/bmkgen/<包>/cards/*.yaml），按在线判定钩子同一口径离线重判"
                 + ("；A 轨时限按 BMK_T_MAX_SCALE 放宽（bmk/tmax.py）" if track_a else ""),
         "场景": "、".join(re.sub(r"^.*background/", "", s) for s in scenes[:4]) + (" 等" if len(scenes) > 4 else "") if scenes else "—",
-        "仿真平台": "genie_sim（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 60 Hz、控制 30 Hz",
+        "仿真平台": ("Isaac Sim 6.2（geniesim4 镜像，G1 运行器 tools/g1/run_episode.py，不经 genie_sim），物理 200 Hz、控制 25 Hz" if g1 else
+                 "genie_sim（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 60 Hz、控制 30 Hz"),
         "Agent2Act 配置": "、".join(cfgs) or "—",
         "推理硬件": f"站点 {site}（运行方式 {runner}）" + (f"：{gpu}" if gpu else ""),
         "复现": "BMK_SITE=<机器> bash tools/bmk.sh install-bmk <评测包>；MANIFEST=… [TRACK=A] bash tools/bmk.sh run '<截止>' '<过滤>'；"
@@ -108,10 +116,18 @@ def overrides(data_dir):
         ("Agent2Act", "genie_sim 自带" + ("，A 技能轨服务（原子技能 + 导航技能）" if track_a else "，motion 模式")),
         ("规划模型", "、".join(sorted({(e.get("planner") or {}).get("model") or "—" for e in valid}))),
     ]
+    if g1:
+        chain = [
+            ("G1 运行器", "tools/g1/run_episode.py：直接开评测包的任务 USD，Isaac Sim 6.2，物理 200 Hz / 控制 25 Hz，GEAR-SONIC 行走 + Dex1"),
+            ("判定钩子", "BmkJudgeHook（和 G2 同一个）：按评测包判定卡在线判定、录像、墙钟截止；G1 不存档（隔离做不了）"),
+            ("Agent2FootAct", "G1 版 Agent2Act + 桥（third_party/Agent2FootAct，提交记在 tools/g1/a2a/AGENT2FOOTACT_COMMIT），motion 模式"),
+            ("规划模型", "、".join(sorted({(e.get("planner") or {}).get("model") or "—" for e in valid}))),
+        ]
     batch = [
         ("tools/bmk.sh run / join", "起一批 / 其他机器加入同一批（共享数据目录时从同一个回合队列取活）"),
         ("p110_a2a_batch.sh", "选卡、按 GPU 槽并行、每回合墙钟上限、基础设施失败自动重排、全部跑完自动出报告"),
-        ("p110_a2a_episode.sh", "每回合：起 Agent2Act（A 轨技能服务）+ 仿真；启动卡死看门、超时兜底杀进程组"),
+        (("tools/g1/a2a/batch_episode.sh", "每回合（G1）：按清单条目起 Agent2FootAct + 桥 + G1 运行器（tools/g1/a2a/episode.sh）") if g1 else
+         ("p110_a2a_episode.sh", "每回合：起 Agent2Act（A 轨技能服务）+ 仿真；启动卡死看门、超时兜底杀进程组")),
         ("收尾", "a2a_report_data.py 重判 → 剪评测视频 → make_reports.sh 出五层报告和仿真链路报告"),
     ]
     env = [f"站点 {site}，运行方式 {runner}" + (f"，GPU：{gpu}" if gpu else "") + "。",
@@ -119,5 +135,5 @@ def overrides(data_dir):
     return {
         "ROBOT_SHORT": robot_short, "COVER": cover, "VERSIONS": versions, "CHAIN": chain, "BATCH": batch, "P110_ENV": env,
         "SUITE_SHORT": "商超 BMK" if store else "BMK",
-        "EYEBROW": ("商超具身 BMK · " if store else "具身 BMK · ") + ("A 技能轨" if track_a else "motion 模式"),
+        "EYEBROW": ("商超具身 BMK · " if store else "具身 BMK · ") + ("宇树 G1 · motion 模式" if g1 else "A 技能轨" if track_a else "motion 模式"),
     }

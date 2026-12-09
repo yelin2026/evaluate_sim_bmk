@@ -55,7 +55,7 @@ RUNNER_FILES = {"g1": ["tools/g1/run_episode.py", "bmk/adapters/isaac_g1.py"],
 ROBOT_CFG_REL = "source/geniesim_benchmark/src/geniesim_benchmark/app/robot_cfg"   # genie 机器人配置（GENIE_SIM_DIR 下）
 RUN_HINT = {
     "genie": "MANIFEST={man} bash tools/bmk.sh run \"<截止时间>\" [任务过滤正则]",
-    "g1": "MANIFEST={man} bash tools/g1/a2a/devbox_batch.sh …；单个 layout：BMK_SPEC=<spec> BMK_CONTRACT=<contract> "
+    "g1": "MANIFEST={man} bash tools/bmk.sh run \"<截止时间>\" [任务过滤正则]（G1 自动认，见 tools/g1/a2a/README.md）；单个 layout：BMK_SPEC=<spec> BMK_CONTRACT=<contract> "
           "BMK_BINDINGS='<bindings json>' python3 tools/g1/run_episode.py --task <task> --scene /geniesim_assets/<scene_usd> "
           "--base floating --policy <host:port>（字段见 manifest）",
     "r1pro": "每个 layout：BMK_SPEC=<spec> BMK_CONTRACT=<contract> BMK_BINDINGS='<bindings json>' python3 tools/r1pro/run_episode.py "

@@ -328,7 +328,7 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
         lang:*) lang+=("$SIM_ROOT/out/${_l#lang:}") ;;
         lplan:*) lplan=${_l#lplan:} ;;
       esac
-    done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan']);c=f.get('ctrack') or {};c and print('ctrack:'+c['bank']+'|'+c['run']);[print('lang:'+r) for r in f.get('lang') or []];f.get('lang_plan') and print('lplan:'+f['lang_plan'])" "$fx/followup/followups.json")
+    done < <("$HOST_PY" -c "import json,sys;f=json.load(open(sys.argv[1]));print('plan:'+f['plan']);print('man:'+f['manifest']);print('planner:'+f['planner']);[print('iso:'+r) for r in f['isolation']];[print('diag:'+r) for r in f['diag']];[print('rob:'+r) for r in f.get('robust') or []];f.get('robust_plan') and print('rplan:'+f['robust_plan']);c=f.get('ctrack') or {};c and print('ctrack:'+c['bank']+'|'+c['run']+'|'+c.get('why',''));[print('lang:'+r) for r in f.get('lang') or []];f.get('lang_plan') and print('lplan:'+f['lang_plan'])" "$fx/followup/followups.json")
     echo "诊断跟进：$fx 的 ${#iso[@]} 个隔离批次、$(( ${#diag[@]} )) 个 D2/D3 批次一起汇进报告"
   done
   use_bmk || return 1
@@ -338,7 +338,11 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     "$HOST_PY" "$REPO/tools/bmk_package.py" summary "${args[@]}" --manifest "$MANIFEST" --code "$REPO" --out "$D"
   fi
   # C 轨：题库 + 作答 → <数据目录>/ctrack.json（报告的 C 轨子页面、一屏摘要、诊断结论用）
-  if [ -n "$ctrack" ]; then "$HOST_PY" "$REPO/tools/kosmo/ctrack_summary.py" "${ctrack%%|*}" "${ctrack#*|}" "$D" || echo "C 轨汇总失败（报告照出）"; fi
+  if [ -n "$ctrack" ]; then
+    local ct_bank=${ctrack%%|*} ct_rest=${ctrack#*|}
+    local ct_why=""; [ "${ct_rest#*|}" != "$ct_rest" ] && ct_why=${ct_rest#*|}   # 手动 CTRACK_RUN 只给两段时没有原因
+    CTRACK_WHY="$ct_why" "$HOST_PY" "$REPO/tools/kosmo/ctrack_summary.py" "$ct_bank" "${ct_rest%%|*}" "$D" || echo "C 轨汇总失败（报告照出）"
+  fi
   MANIFEST=${MANIFEST:-$G2M_MANIFEST} BMK_FONT=$(find_font) site_py "$REPO/tools/kosmo/bmk_report.py" "$D" "${args[@]}" \
     ${diag[@]:+--diag "${diag[@]}"} ${iso[@]:+--isolation "${iso[@]}"} ${fplan:+--followup-plan "$fplan"} \
     ${rplan:+--robust-plan "$rplan"} ${rob[@]:+--robust "${rob[@]}"} ${lplan:+--lang-plan "$lplan"} ${lang[@]:+--lang "${lang[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }

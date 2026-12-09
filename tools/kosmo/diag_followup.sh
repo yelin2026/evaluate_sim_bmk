@@ -25,7 +25,7 @@ CFG=$OUTB/run_config.json
 [ -f "$CFG" ] || { echo "[followup] 没有 $CFG"; exit 2; }
 mkdir -p "$F"
 log() { echo "[followup] $* $(date '+%m-%d %T')" | tee -a "$F/followup.log"; }
-read -r MAN A2A TRACK_C EPW < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['manifest'],c['a2a_config'],c.get('track') or '-',c.get('ep_wall_max_min') or '-')" "$CFG")
+read -r MAN A2A TRACK_C EPW ROBOT_C < <("$HOST_PY" -c "import json,sys;c=json.load(open(sys.argv[1]));print(c['manifest'],c['a2a_config'],c.get('track') or '-',c.get('ep_wall_max_min') or '-',c.get('robot') or 'g2')" "$CFG")
 [ "$TRACK_C" = - ] && TRACK_C=
 [ "$EPW" = - ] && EPW=
 NOISO=(); [ "${ISOLATION:-1}" = 0 ] && NOISO=(--no-isolation)
@@ -33,7 +33,7 @@ NODIAG=(); [ "${DIAG:-1}" = 0 ] && NODIAG=(--no-diag)
 # 规划在镜像 python 里跑（要 yaml）；链式快照的代码目录里有装好的评测包判定卡
 if ! site_py "$HERE/diag_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F" \
      --groups "${DIAG_GROUPS:-gt_nav gt_reach sweep:0 sweep:0.5}" --layouts "${DIAG_LAYOUTS:-2}" --iso-reps "${ISO_REPS:-2}" \
-     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
+     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" --robot "$ROBOT_C" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
   log "规划失败（见 $F/followup.log）"; exit 1
 fi
 log "规划：$(tail -1 "$F/followup.log")"
@@ -88,24 +88,31 @@ if [ -s "$F/lang/episodes.txt" ]; then
   LG+=("$r"); log "语言变体批次 $r（$(wc -l < "$F/lang/episodes.txt") 个回合）"
 fi
 while IFS=$'\t' read -r g flt envs; do
-  [ -n "$flt" ] || continue
+  # 空栏用 '-' 占位（12-09：IFS 是制表符时连续的分隔符会合并，过滤为空的组把环境变量读成了过滤正则，起了空批次）
+  [ -n "$flt" ] && [ "$flt" != - ] || continue
+  [ "$envs" = - ] && envs=""
   # shellcheck disable=SC2086
   r=$(start "$(echo "$g" | tr ':.' '__')" "$flt" $envs)
   DG+=("$r"); log "D2/D3 组 $g 批次 $r"
 done < <("$HOST_PY" -c "
 import json,sys
 for g,v in json.load(open(sys.argv[1]))['groups'].items():
-    print(g, v['filter'] or '', ' '.join(f'{k}={x}' for k,x in v['env'].items()), sep='\t')" "$F/plan.json")
+    print(g, v['filter'] or '-', ' '.join(f'{k}={x}' for k,x in v['env'].items()) or '-', sep='\t')" "$F/plan.json")
 # C 轨（离线推理题，12-08 起默认跑，CTRACK=0 关）：用本批链式回合的头部录像出题，用同一个规划模型和推理强度作答。
 # 只调模型、不占 GPU，和跟进批次并行；结果目录记进 followups.json，bmk.sh report 汇成 ctrack.json（报告的 C 轨子页面）
 CT_PID=""
-if [ "${CTRACK:-1}" != 0 ] && [ "$TRACK_C" = A ]; then
-  read -r CT_API CT_EP CT_EFF < <("$HOST_PY" -c "
-import json,sys
+if [ "${CTRACK:-1}" != 0 ] && { [ "$TRACK_C" = A ] || [ "$ROBOT_C" = g1 ]; }; then
+  # 规划器配置：G2 在 configs/agent2act/，G1 是 Agent2FootAct 模板（endpoint 由回合脚本按端口填，这里按类型认：gemini → 本机 Vertex 代理）
+  CT_CFG=$REPO/configs/agent2act/$A2A
+  [ "$ROBOT_C" = g1 ] && CT_CFG=$REPO/third_party/Agent2FootAct/src/agent2footact/robots/g1_dex1/$A2A
+  read -r CT_API CT_EP CT_EFF < <(GP="${GEMINI_PROXY_PORT:-19800}" "$HOST_PY" -c "
+import json,os,sys
 p=json.load(open(sys.argv[1]))['planner']
 ep=p.get('endpoint') or ''
+if p.get('type')=='gemini' and ':generateContent' not in ep:
+    ep='http://127.0.0.1:%s/v1beta/models/%s:generateContent' % (os.environ['GP'], p.get('model') or 'gemini-4-argon')
 api='gemini' if ':generateContent' in ep or p.get('kind')=='gemini' else ('anthropic' if '/v1/messages' in ep else '-')
-print(api, ep or '-', p.get('reasoning_effort') or '-')" "$REPO/configs/agent2act/$A2A")
+print(api, ep or '-', p.get('reasoning_effort') or '-')" "$CT_CFG")
   if [ "$CT_API" = - ]; then
     log "C 轨：规划器接口认不出（只接 Gemini / Claude 桥），不跑"
   else
@@ -113,6 +120,12 @@ print(api, ep or '-', p.get('reasoning_effort') or '-')" "$REPO/configs/agent2ac
     (
       cd "$REPO" || exit 1
       site_py -m bmk.offline_qa.generate --runs "$OUTB" --out "$F/ctrack/bank" --version "$RID" > "$F/ctrack/generate.log" 2>&1 || exit 1
+      # 一道题都没出成（录像里判定相关的物体都不在头部相机画面内）：不调模型，记原因，报告 C 轨页显示
+      if [ "$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['n'])" "$F/ctrack/bank/meta.json" 2>/dev/null || echo 0)" = 0 ]; then
+        why="本批回合的头部录像里，判定相关的物体都不在画面内（或被遮挡 / 在画面边缘），出题器没出成题"
+        [ "$ROBOT_C" = g1 ] && why="$why；G1 头部 D435i 向下倾约 40°，垂直视场 ±22°，走动时画面里多半只有地面，台面 / 货架上的物体要走到跟前低头时才进画面"
+        echo "$why" > "$F/ctrack/why.txt"; : > "$F/ctrack/run_dir.txt"; echo ok > "$F/ctrack/empty"; exit 0
+      fi
       eff=(); [ "$CT_EFF" != - ] && eff=(--effort "$CT_EFF")
       site_py -m bmk.offline_qa.run --bank "$F/ctrack/bank" --api "$CT_API" --endpoint "$CT_EP" "${eff[@]}" \
         --workers "${CTRACK_WORKERS:-4}" --out "$F/ctrack/runs" > "$F/ctrack/run.log" 2>&1 || exit 1
@@ -147,12 +160,16 @@ for r in "${ALL[@]}"; do
   log "跟进批次 $r 结束"
 done
 if [ -n "$CT_PID" ]; then
-  if wait "$CT_PID" && [ -s "$F/ctrack/run_dir.txt" ]; then
+  if wait "$CT_PID" && { [ -s "$F/ctrack/run_dir.txt" ] || [ -f "$F/ctrack/empty" ]; }; then
     "$HOST_PY" - "$F" <<'PY'
 import json, sys
 f = sys.argv[1]
 j = json.load(open(f + "/followups.running.json"))
 j["ctrack"] = {"bank": f + "/ctrack/bank", "run": open(f + "/ctrack/run_dir.txt").read().strip()}
+try:
+    j["ctrack"]["why"] = open(f + "/ctrack/why.txt", encoding="utf-8").read().strip()
+except OSError:
+    pass
 json.dump(j, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
     log "C 轨作答完成：$(cat "$F/ctrack/run_dir.txt")"

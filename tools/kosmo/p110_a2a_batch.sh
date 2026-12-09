@@ -26,6 +26,28 @@ SIM=$SIM_ROOT
 CODE_HOST=$SIM/runs/$RUN_ID/code
 OUTB=$SIM/out/$RUN_ID
 A2A_CONFIG=${A2A_CONFIG:-g2_opus55_v2.json}   # Agent2Act 配置（configs/agent2act/ 下）；low = 规划器推理强度 low
+# 本体（12-09 G1 并进统一流程）：ROBOT=g1 / g2；不给时看清单条目的 platform（g1_dex1 → g1）。G1 回合走 tools/g1/a2a/batch_episode.sh
+# （Agent2FootAct 桥 + GEAR-SONIC + Dex1，tools/g1/run_episode.py），批跑调度、队列、重排、join、墙钟上限、跟进、报告和 G2 共用这一份
+if [ -z "${ROBOT:-}" ]; then
+  ROBOT=$("$HOST_PY" -c "
+import json,os,sys
+code,mans=sys.argv[1],sys.argv[2]
+ms=[m for f in mans.split(',') if f for m in json.load(open(os.path.join(code,f)))]
+print('g1' if ms and all(str(m.get('platform') or '').startswith('g1') or m['task'].startswith('g1a2a_') for m in ms) else 'g2')" "$CODE_HOST" "${MANIFEST:-configs/kosmo_g2/manifest.json}" 2>/dev/null || echo g2)
+fi
+export ROBOT
+A2F_ROBOTS=$CODE_HOST/third_party/Agent2FootAct/src/agent2footact/robots/g1_dex1
+if [ "$ROBOT" = g1 ]; then
+  # G1 的 Agent2Act 配置是 Agent2FootAct 里的模板（robots/g1_dex1/*.json），不是 configs/agent2act/ 下的 G2 配置
+  [ -f "$A2F_ROBOTS/$A2A_CONFIG" ] || A2A_CONFIG=${G1_A2A_CONFIG:-g1_dex1_gemini_argon.json}
+  [ -f "$A2F_ROBOTS/$A2A_CONFIG" ] || { echo "[batch] G1：Agent2FootAct 不在 $CODE_HOST/third_party/Agent2FootAct（先 tools/g1/a2a/fetch_agent2footact.sh）或没有模板 $A2A_CONFIG"; exit 3; }
+  # G1 每回合墙钟上限缺省 60 分钟（行走 + SONIC，仿真比 G2 慢）；同时跑的回合数受 Agent2FootAct 端口限制：
+  # 只能用 18979–18988（5 对端口，18975–18978 是别的运控窗口的），所以本机最多 5 个
+  EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-60}
+  G1_PORTS=(${G1_PORTS:-18979 18981 18983 18985 18987})
+  MAX_PARALLEL=${MAX_PARALLEL:-${#G1_PORTS[@]}}
+  [ "$MAX_PARALLEL" -gt ${#G1_PORTS[@]} ] && MAX_PARALLEL=${#G1_PORTS[@]}
+fi
 SLOTS=$SLOTS_PER_GPU
 # ROS 域号 1 + SLOTS×GPU + 槽（12-05 修：原来写死 1 + 3×GPU + 槽，每卡超过 3 槽时 GPU0 槽3 和 GPU1 槽0 撞同一个域）；
 # 端口 18700 + 10×GPU + 槽，所以每卡最多 10 槽
@@ -46,7 +68,7 @@ cat > "$OUTB/hosts/$HOST.json" <<JSON
 JSON
 # 批跑配置写进 run 目录：汇总 / 报告从这里读被测配置，不靠人记
 [ $CREATOR = 1 ] && cat > "$OUTB/run_config.json" <<JSON
-{"run_id": "$RUN_ID", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
+{"run_id": "$RUN_ID", "robot": "$ROBOT", "policy": "${POLICY:-a2a}", "manifest": "${MANIFEST:-configs/kosmo_g2/manifest.json}", "deadline": "$DEADLINE_STR", "a2a_config": "$A2A_CONFIG", "gpus": "$GPUS", "slots_per_gpu": $SLOTS,
  "max_parallel": "${MAX_PARALLEL:-}", "site": "$SITE_NAME", "runner": "$RUNNER", "genie_sim_dir": "$GENIE_SIM_DIR",
  "genie_sim_commit": "$(git -c safe.directory="*" -C "$GENIE_SIM_DIR" rev-parse HEAD 2>/dev/null)", "genie_sim_pkg":"$(head -1 "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"')$(sed -n 2p "$GENIE_SIM_DIR/GENIE_SIM_VERSION.txt" 2>/dev/null | tr -d '"' | sed 's/^/ /')", "a2a_dir": "${A2A_DIR:-}", "oracle": "${ORACLE:-}", "track": "${TRACK:-}", "skill_gt": "${SKILL_GT:-}", "skill_gt_noise": "${SKILL_GT_NOISE:-}", "skill_curobo": "${SKILL_CUROBO:-0}", "g2_agent_commit": "$(cat "$CODE_HOST/G2_AGENT_VERSION" 2>/dev/null)", "ep_wall_max_min": "${EP_WALL_MAX_MIN:-}", "rpc_batch": "${BMK_RPC_BATCH-1}", "host_max_episodes": "${HOST_MAX_EPISODES:-12}", "startup_max_per_host": "${STARTUP_MAX_PER_HOST:-3}", "sweep_start_alpha": "${SWEEP_START_ALPHA:-}", "ref_server": "${REF_SERVER:-}", "started": $(date +%s)}
 JSON
@@ -54,13 +76,21 @@ JSON
 # 本机桥：一个，所有回合共用（线程化，每个请求单独起 claude -p）。POLICY=ref（参考解可行性检查）不用
 # A2A 配置里规划器 endpoint 的端口：18996 = Claude Read 桥（缺省），18995 = Claude 内联桥，19800 = Vertex Gemini 代理（工作站，经隧道）
 # 脚本规划器（planner.type=scripted，如 A 轨技能参考解 configs/agent2act/*_skill_ref_*.json）也不调模型：不起桥、不查代理
-PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
+A2A_CFG_PATH=$CODE_HOST/configs/agent2act/$A2A_CONFIG
+[ "$ROBOT" = g1 ] && A2A_CFG_PATH=$A2F_ROBOTS/$A2A_CONFIG
+PTYPE=$("$HOST_PY" -c "import json,sys;print(json.load(open(sys.argv[1]))['planner'].get('type') or '')" "$A2A_CFG_PATH" 2>/dev/null)
 NOLLM=0; { [ "${POLICY:-a2a}" = ref ] || [ "$PTYPE" = scripted ]; } && NOLLM=1
 EP_PORT=$("$HOST_PY" -c "import json,re,sys;e=json.load(open(sys.argv[1]))['planner'].get('endpoint') or '';m=re.search(r':(\d+)/',e);print(m.group(1) if m else '')" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
 # Gemini 规划器（endpoint 是 …:generateContent）走 Vertex 代理，端口按配置（19800 缺省，19801 = 长超时 t600 配置）；
 # 12-08：原来只认 19800，19801 被当成 Claude 桥、去找 Claude 令牌而起不来
 IS_GEM=$("$HOST_PY" -c "import json,sys;p=json.load(open(sys.argv[1]))['planner'];print(1 if p.get('kind')=='gemini' or ':generateContent' in (p.get('endpoint') or '') else 0)" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>/dev/null)
-[ "${IS_GEM:-0}" = 1 ] && [ -n "$EP_PORT" ] && GEMINI_PROXY_PORT=$EP_PORT
+# G1：endpoint 端口由回合脚本按 --llm-port 填（agent2footact.config），用站点的 Vertex 代理端口；configs/agent2act/ 下同名的旧 G1 配置
+# 写的 18990（工作站时代）不算数
+if [ "$ROBOT" = g1 ]; then
+  EP_PORT=""; [ "$PTYPE" = gemini ] && { EP_PORT=$GEMINI_PROXY_PORT; export G1_LLM_PORT=$GEMINI_PROXY_PORT; }
+else
+  [ "${IS_GEM:-0}" = 1 ] && [ -n "$EP_PORT" ] && GEMINI_PROXY_PORT=$EP_PORT
+fi
 if [ "$NOLLM" != 1 ] && [ "$EP_PORT" = "$GEMINI_PROXY_PORT" ]; then
   (exec 3<>/dev/tcp/127.0.0.1/"$GEMINI_PROXY_PORT") 2>/dev/null || { echo "[batch] Gemini 代理 127.0.0.1:$GEMINI_PROXY_PORT 不通（先 bash tools/bmk.sh proxy）"; exit 3; }
 elif [ "$NOLLM" != 1 ] && ! (exec 3<>/dev/tcp/127.0.0.1/18996) 2>/dev/null; then
@@ -108,7 +138,8 @@ for m in man:
     if not re.search(flt, m["task"]):
         continue
     gcfg = os.path.join(genie, "source/geniesim_benchmark/src/geniesim_benchmark/config", m["task"] + ".yaml")
-    if m.get("source") == "generative-sim-bmk" and not os.path.isfile(gcfg):     # 评测包没装到这台机器的 genie_sim
+    g1 = str(m.get("platform") or "").startswith("g1")      # G1 回合不走 genie_sim（tools/g1/run_episode.py 直接开任务 USD）
+    if m.get("source") == "generative-sim-bmk" and not g1 and not os.path.isfile(gcfg):     # 评测包没装到这台机器的 genie_sim
         print(f"[batch] 跳过 {m['task']}：{gcfg} 不存在，先 bash tools/bmk.sh install-bmk <评测包>", file=sys.stderr)
         continue
     json.dump(m["bindings"], open(f"{outb}/{m['task']}.bind.json", "w"), ensure_ascii=False)
@@ -131,7 +162,10 @@ fi
 "$HOST_PY" - "$CODE_HOST" "$A2A_CONFIG" "$OUTB" "${SEC_PER_DECISION:-25}" "${POLICY:-a2a}" <<'PY'
 import json, os, re, sys
 code, cfg, outb, spd, pol = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), sys.argv[5]
-ex = json.load(open(f"{code}/configs/agent2act/{cfg}"))["execution"]["execute_steps"] if pol != "ref" else None
+try:      # G1 的配置模板不在 configs/agent2act/（Agent2FootAct），没有 execute_steps：不估
+    ex = json.load(open(f"{code}/configs/agent2act/{cfg}"))["execution"]["execute_steps"] if pol != "ref" else None
+except (OSError, KeyError):
+    ex = None
 need = {}
 for line in open(f"{outb}/episodes.txt"):
     if not line.strip():
@@ -216,7 +250,19 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
             fi
             echo "[batch] $task 是重任务，占 GPU $g 的 $need 个槽"
           fi
-          local port=$((18700 + 10 * g + k))
+          local port=$((18700 + 10 * g + k)) epsh=tools/kosmo/p110_a2a_episode.sh lfd=""
+          if [ "$ROBOT" = g1 ]; then   # G1：Agent2FootAct 端口对（p, p+1）从 G1_PORTS 里取一对空的（锁按机器分）
+            local li got=""
+            for li in "${!G1_PORTS[@]}"; do
+              exec {lfd}>"$LOCKD/g1port${G1_PORTS[$li]}.lock"
+              if flock -n $lfd; then got=${G1_PORTS[$li]}; break; fi
+              exec {lfd}>&-; lfd=""
+            done
+            if [ -z "$got" ]; then      # 端口对都占着：放掉 GPU 槽，过会儿再来
+              exec {fd}>&-; for fd2 in "${extra[@]}"; do exec {fd2}>&-; done; extra=(); break
+            fi
+            port=$got; epsh=tools/g1/a2a/batch_episode.sh
+          fi
           echo "[batch] $task → GPU $g 槽 $k 端口 $port $(date +%T)"
           echo "$BASHPID $OUTB/$task/sim.log" > "$HS/$RUN_ID.$task"
           if [ "$RUNNER" = host ]; then   # 宿主机模式：镜像环境由 HOSTENV 包一层，路径用真实路径
@@ -226,7 +272,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
                 KOSMO="$ASSETS_DIR/background/kosmo_appliances" ROS_DOMAIN_ID=$((1 + SLOTS * g + k))
               export BMK_LD_EXTRA="${HOST_LD_EXTRA:-}"   # 回合脚本在包装脚本之后补进 LD_LIBRARY_PATH
               [ "$PIN_GPU" = 1 ] && export BMK_GPU="$g"
-              cd /tmp && ${HOSTENV:+$HOSTENV} bash "$CODE_HOST/tools/kosmo/p110_a2a_episode.sh" $task $spec "$OUTB/$task.bind.json" $port $gf $dl $sc $A2A_CONFIG $rs
+              cd /tmp && ${HOSTENV:+$HOSTENV} bash "$CODE_HOST/$epsh" $task $spec "$OUTB/$task.bind.json" $port $gf $dl $sc $A2A_CONFIG $rs
             ) > "$OUTB/$task.ctr.log" 2>&1 < /dev/null
           else
           ENVS=()
@@ -249,6 +295,7 @@ run_one() {   # $1 任务 $2 判定卡 $3 夹爪力 $4 StepOut 放大倍数 $5 �
           fi
           echo "[batch] $task 结束（退出码 $?）$(date +%T)"
           rm -f "$HS/$RUN_ID.$task"
+          [ -n "$lfd" ] && exec {lfd}>&-
           exec {fd}>&-
           for fd2 in "${extra[@]}"; do exec {fd2}>&-; done
           return
@@ -327,7 +374,7 @@ while true; do
   fi
   [ "$(date +%s)" -lt $((DEADLINE - 600)) ] || { echo "[batch] 离截止不到 10 分钟，不再取新回合"; break; }
   if [ -f "$Q/auth_blocked" ]; then          # 有回合因模型鉴权失败：先探测接口，恢复了再取新回合
-    if probe=$("$HOST_PY" "$CODE_HOST/tools/kosmo/model_auth_probe.py" "$CODE_HOST/configs/agent2act/$A2A_CONFIG" 2>&1); then
+    if probe=$("$HOST_PY" "$CODE_HOST/tools/kosmo/model_auth_probe.py" "$A2A_CFG_PATH" 2>&1); then
       rm -f "$Q/auth_blocked"; echo "[batch] 模型接口恢复（$probe），继续取回合 $(date +%T)"
     else
       [ "${AUTH_WARNED:-0}" = 1 ] || { echo "[batch] 模型鉴权失败，暂停取新回合，每 5 分钟探测一次（$probe）；重新登录 / 更新令牌后自动继续 $(date +%T)"; AUTH_WARNED=1; }
@@ -371,7 +418,8 @@ echo "[batch] 全部结束 $(date +%T)（$HOST：完成 $(ls "$Q/done" | wc -l)�
 FU=${DIAG_FOLLOWUP:-auto}
 if [ "$FU" = auto ]; then
   FU=0
-  [ "${TRACK:-}" = A ] && [ "${POLICY:-a2a}" = a2a ] && [ "$NOLLM" != 1 ] && [ -z "${EPISODES_FILE:-}${ORACLE:-}${SKILL_GT:-}${SWEEP_START_ALPHA:-}" ] && FU=1
+  # 模型规划器批次就起（12-09：原来只看 TRACK=A；G1 是 motion 模式 + 桥，没有 A 轨，也要起）：A 轨或 G1，规划器不是脚本
+  { [ "${TRACK:-}" = A ] || [ "$ROBOT" = g1 ]; } && [ "${POLICY:-a2a}" = a2a ] && [ "$NOLLM" != 1 ] && [ -z "${EPISODES_FILE:-}${ORACLE:-}${SKILL_GT:-}${SWEEP_START_ALPHA:-}" ] && FU=1
 fi
 if [ "$FU" = 1 ] && ! compgen -G "$Q/running/*" >/dev/null && mkdir "$OUTB/.followup_lock" 2>/dev/null; then
   echo "[batch] 起诊断跟进（隔离 + D2 / D3）$(date +%T)，日志 $OUTB/followup/followup.log"

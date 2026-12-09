@@ -55,6 +55,24 @@ def head_intrinsics():
     return cfg["planner"]["rgb_camera_calibration"]["head"]["intrinsics"]
 
 
+def g1_head_intrinsics():
+    """宇树 G1 头部 D435i（configs/g1_interface.yaml cameras.head，运行器按这份设相机；12-09 G1 并进统一流程）。"""
+    import yaml
+    c = yaml.safe_load(open(CODE / "configs/g1_interface.yaml"))["cameras"]["head"]
+    K = c["K"]
+    return {"fx": float(K[0][0]), "fy": float(K[1][1]), "cx": float(K[0][2]), "cy": float(K[1][2]),
+            "width": int(c["width"]), "height": int(c["height"])}
+
+
+def is_g1_episode(ep_dir) -> bool:
+    """G1 回合（tools/g1/a2a/episode.sh 写 episode.json，robot g1_dex1_*）。"""
+    f = Path(ep_dir) / "episode.json"
+    try:
+        return f.exists() and str(json.load(open(f)).get("robot", "")).startswith("g1")
+    except Exception:          # noqa: BLE001
+        return False
+
+
 class HeadCam:
     """世界系 → 像素（无畸变针孔；头部相机畸变很小，k1 -0.03）。"""
 
@@ -260,6 +278,14 @@ def episode_items(ep_dir, out_dir, per_episode, K):
     st_f = glob.glob(f"{ep_dir}/hook/*/states.jsonl")
     fr_f = glob.glob(f"{ep_dir}/hook/*/frames.json")
     vid = glob.glob(f"{ep_dir}/video/*/head.webm") + glob.glob(f"{ep_dir}/video/*/head.mp4")
+    g1 = is_g1_episode(ep_dir)
+    generic.NO_OVERLAY = g1
+    if g1:   # G1：录像 video/head.mp4，帧时间 video/frames.json {t: [...]}，内参是 G1 头部 D435i，录像不带字幕条
+        K = g1_head_intrinsics()
+        vid = vid or glob.glob(f"{ep_dir}/video/head.mp4")
+        vf = Path(ep_dir) / "video" / "frames.json"
+        if not fr_f and vf.exists():
+            fr_f = [str(vf)]
     if not (st_f and fr_f and vid):
         return []
     m = manifest_entry(task)
@@ -273,7 +299,8 @@ def episode_items(ep_dir, out_dir, per_episode, K):
         truth = card_truth(st_f[0], states, m)
     res = glob.glob(f"{ep_dir}/hook/*/result.json")
     result = json.load(open(res[0])).get("result") if res else None
-    frames = json.load(open(fr_f[0]))["head"]
+    fr = json.load(open(fr_f[0]))
+    frames = fr["head"] if "head" in fr else fr.get("t") or []      # G1：video/frames.json 只有一条时间轴 t
     valid = [(i, t) for i, t in enumerate(frames) if t is not None]
     run = Path(ep_dir).parent.name
     items, need, seen = [], {}, set()

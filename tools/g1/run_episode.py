@@ -194,6 +194,9 @@ if args.init_pose:
     init_deg.update(ARMS_DOWN if args.init_pose == "arms_down" else json.loads(args.init_pose))
 task_info = dict(stage.GetPrimAtPath("/World/Task").GetCustomDataByKey("task") or {}) \
     if stage.GetPrimAtPath("/World/Task").IsValid() else {}
+if os.environ.get("BMK_INSTRUCTION"):     # 指令替换（扰动集的指令改写、语言变体；tools/g1/a2a/batch_episode.sh 设）
+    task_info["instruction_zh"] = task_info["instruction_en"] = os.environ["BMK_INSTRUCTION"]
+    log(f"instruction override: {os.environ['BMK_INSTRUCTION'][:120]}")
 
 # Dex3 -> Dex1: an explicit reference list in the (strongest) session layer replaces the task file's prepend.
 with Usd.EditContext(stage, stage.GetSessionLayer()):
@@ -1457,6 +1460,7 @@ def save_video(frames):
 
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
+WALL_DL = float(os.environ.get("BMK_WALL_DEADLINE") or 0)
 fall_steps = 0
 if FLOATING:
     from tools.g1.base_goal import BaseGoal
@@ -1688,6 +1692,12 @@ try:
                 save_video(render_frames())
             if hook.judge is not None and hook.judge.done:
                 done, end_reason = True, "judge_done"
+                break
+            # 墙钟截止（BMK_WALL_DEADLINE，统一流程的每回合墙钟上限；12-09）：到点正常结束、照常出判定结果（报告记“未完成”），
+            # 不等外层 timeout 杀进程（杀掉就没有 result.json，回合判无效）
+            if WALL_DL and time.time() >= WALL_DL:
+                done, end_reason = True, "wall_deadline"
+                log(f"wall deadline BMK_WALL_DEADLINE reached at t={sim_time:.2f} s: episode ended")
                 break
             if FLOATING:             # fallen (pelvis tilt > 60 deg for 0.4 s): end, do not let the controller flail on
                 _, bq = robot.get_world_pose()

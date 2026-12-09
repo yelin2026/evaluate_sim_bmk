@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -17,7 +18,16 @@ from bmk.offline_qa.score import judge, wilson  # noqa: E402
 
 
 def main(bank_dir, run_dir, out_dir):
-    bank, run, out = Path(bank_dir), Path(run_dir), Path(out_dir)
+    bank, out = Path(bank_dir), Path(out_dir)
+    if not run_dir or not (Path(run_dir) / "answers.jsonl").exists():      # 没出成题 / 没作答：只记原因（报告 C 轨页显示）
+        why = os.environ.get("CTRACK_WHY") or "C 轨没有作答结果"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "ctrack.json").write_text(json.dumps({"bank": str(bank), "run_dir": run_dir or "", "why": why,
+                                                     "all": {"n": 0, "correct": 0, "accuracy": None, "wilson95": [None, None]},
+                                                     "by_type": {}, "by_task": {}}, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"[ctrack] 没有题 / 作答：{why}")
+        return
+    run = Path(run_dir)
     items = {}
     for ln in open(bank / "bank.jsonl", encoding="utf-8"):
         it = json.loads(ln)
