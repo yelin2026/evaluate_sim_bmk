@@ -220,3 +220,19 @@ similar / occluded / deep；导航任务没有可抓目标；narrow 只对导航
 - 数据：`tools/kosmo/ctrack_summary.py <题库> <作答目录> <数据目录>` → ctrack.json（逐题用 bmk.offline_qa.score.judge 判分）。
 - 默认跑：A 轨链式跑完，diag_followup.sh 在后台用本批回合录像出题（bmk.offline_qa.generate）、用同一规划模型和推理强度作答（bmk.offline_qa.run），记进 followups.json 的 ctrack；bmk.sh report 自动汇总。CTRACK=0 关；老批次可 `CTRACK_RUN=<题库>|<作答目录> bash tools/bmk.sh report …`。
 - Diagnosis 再分一级：主页 = 读图总图 + 7.9 诊断结论，7.1–7.8 各一页（diagnosis-7-N.html）。报告服务 tools/report_http.py：文本 gzip、视频 Range。
+
+## 12-08 Instruction 层默认测：稳定 / 瞬时拆分、语言变体分级
+
+- 稳定 / 瞬时（不加跑）：离线重判（a2a_report_data.py → bmk/kosmo_metrics.score_episode）每回合写 `subtasks_end`（`stable_at_end`）：
+  瞬时 = 检查点达成过；稳定 = 达成后没“丢了还没恢复”（判定卡 keep 跟踪），且判定结束时仍成立或后面的检查点已达成
+  （抓住后按要求松手不算丢）。Instruction 页按动作大类列瞬时 / 稳定达成率和“做到了但没保持住”的个数。老数据没有该字段时页面写明，重出报告即有。
+- 语言变体分级（加跑，`tools/kosmo/lang_followup.py`，A 轨链式跑完由 diag_followup.sh 自动规划、起批，bmk_report.py 汇总成 instruction.json，
+  报告 lang_report.py）：direct（链式本身）→ attribute（不说名字按外观说，大模型离线改写）→ spatial（开局状态里同一台面上小物件的左右顺序，
+  规则算位置、大模型写进指令）→ ambiguous（旁边复制一个一样的物体、指令不变，应先追问：作答键 clarify；追问前已有检查点达成 = 猜）。
+  superlative / read_text / exclusion 需要同类多件和契约 attrs，九类 BMK 没有，写原因不跑。指标：分级曲线（Wilson 区间，attribute / spatial 与
+  direct 比 Newcombe 差值）、指代正确率 / 错物率（第一次夹住的物体，连续 3 帧）、澄清率、误拒率；改写一致性看 7.8 扰动集“指令改写”。
+- 开关：`LANG_LADDER=0` 关（不用 LANG：那是系统语言环境变量）；`LANG_LAYOUTS` 每任务布局数（缺省 1，每变体 1 回合）。改写缓存
+  `$SIM_ROOT/lang_cache/instr_levels.json`，仓库 `configs/lang/instr_levels.json` 存一份 n27 的（没有凭据时用它）。
+- 成本：n27 规模（27 个 BMK、每任务 1 个布局）规划出 44 个回合（属性 21、空间 8、追问 15），约为链式 139 回合的 1/3；
+  不能做的：导航（目标是地点）、布料任务全部跳过；空间指代多数任务目标台面上只有它一件或挨得太近（19 个任务跳过）；追问跳过铰接 / 液体。
+- 凭据：diag_llm._creds 在镜像环境（HOME 被换成 $SIM/home）里也按账户信息找真实家目录。

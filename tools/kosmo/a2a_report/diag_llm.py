@@ -161,10 +161,20 @@ def build_facts(D: Path) -> dict:
 
 def _creds():
     home = Path.home()
+    # 镜像环境（site_py）会把 HOME 换掉：再按账户信息找真实家目录（12-08：语言变体的指令改写在镜像环境里找不到凭据）
+    homes = [home]
+    try:
+        import pwd
+        real = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        if real != home:
+            homes.append(real)
+    except Exception:
+        pass
     cands = []
     if os.environ.get("DIAG_LLM_KEY_FILE"):
         cands.append(Path(os.environ["DIAG_LLM_KEY_FILE"]))
-    cands += [home / ".config/vertex/api_key", home / ".config/gemini/api_key"]
+    for h in homes:
+        cands += [h / ".config/vertex/api_key", h / ".config/gemini/api_key"]
     for k in cands:
         if k.is_file() and k.read_text().strip():
             proj = os.environ.get("DIAG_LLM_PROJECT")
@@ -172,7 +182,7 @@ def _creds():
                 if not proj and pf.is_file():
                     proj = pf.read_text().strip()
             if not proj:
-                adc = home / ".config/gcloud/application_default_credentials.json"
+                adc = k.parent.parent / "gcloud/application_default_credentials.json"
                 if adc.is_file():
                     proj = json.loads(adc.read_text()).get("quota_project_id")
             if proj:

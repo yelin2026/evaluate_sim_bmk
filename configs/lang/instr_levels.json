@@ -1,0 +1,128 @@
+{
+ "fine_cup_holder|L0": {
+  "original": "Put the medicine bottle upright into the cup holder.",
+  "spatial_phrase": "the rightmost item on that surface (from your viewpoint)",
+  "attribute": "Put the small plastic cylinder upright into the cup holder.",
+  "spatial": "Put the rightmost item on that surface (from your viewpoint) upright into the cup holder."
+ },
+ "fine_pen_cup|L0": {
+  "original": "Take the pen from its stand and put it upright into the pen holder.",
+  "spatial_phrase": null,
+  "attribute": "Take the thin cylindrical object from its stand and put it upright into the pen holder.",
+  "spatial": ""
+ },
+ "fine_stack|L0": {
+  "original": "Stack the small red block squarely on top of the big blue block.",
+  "spatial_phrase": "the leftmost item on that surface (from your viewpoint)",
+  "attribute": "Stack the small red cube squarely on top of the big blue block.",
+  "spatial": "Stack the leftmost item on that surface (from your viewpoint) squarely on top of the big blue block."
+ },
+ "frc_drive_screw|L0": {
+  "original": "Take the screwdriver from its holder and drive the screw in the board two turns clockwise.",
+  "spatial_phrase": "the rightmost item on that surface (from your viewpoint)",
+  "attribute": "Take the screwdriver from its holder and drive the screw in the flat wooden block two turns clockwise.",
+  "spatial": "Take the screwdriver from its holder and drive the screw in the rightmost item on that surface (from your viewpoint) two turns clockwise."
+ },
+ "frc_open_jar|L2": {
+  "original": "Unscrew the lid of the jam jar on the work table (counter-clockwise) and take it off.",
+  "spatial_phrase": null,
+  "attribute": "Unscrew the lid of the short, wide glass container with the red and white gingham cap on the work table (counter-clockwise) and take it off.",
+  "spatial": ""
+ },
+ "frc_tighten_cap|L0": {
+  "original": "The cap of the bottle on the work table is loose; screw it tight (clockwise).",
+  "spatial_phrase": null,
+  "attribute": "The cap of the narrow-necked transparent plastic container on the work table is loose; screw it tight (clockwise).",
+  "spatial": ""
+ },
+ "grs2_shelf_to_cart|L0": {
+  "original": "Take the cola from the shelf and put it into the shopping cart next to you.",
+  "spatial_phrase": null,
+  "attribute": "Take the red cylindrical can from the shelf and put it into the shopping cart next to you.",
+  "spatial": ""
+ },
+ "grs3_low_shelf_to_cart|L1": {
+  "original": "Take the cola from the bottom shelf and put it into the shopping cart next to you (lower your body first).",
+  "spatial_phrase": null,
+  "attribute": "Take the red cylindrical object with the dark liquid from the bottom shelf and put it into the shopping cart next to you (lower your body first).",
+  "spatial": ""
+ },
+ "grs_table_to_counter|L0": {
+  "original": "Pick up the apple on the work table, carry it to the checkout counter and put it down.",
+  "spatial_phrase": null,
+  "attribute": "Pick up the small round red object on the work table, carry it to the checkout counter and put it down.",
+  "spatial": ""
+ },
+ "hri_clarify|L0": {
+  "original": "Hand me that drink.",
+  "spatial_phrase": "the rightmost item on that surface (from your viewpoint)",
+  "attribute": "Hand me that red cylinder.",
+  "spatial": "Hand me the rightmost item on that surface (from your viewpoint)."
+ },
+ "hri_handover_orange|L0": {
+  "original": "Hand the orange to the person standing over there.",
+  "spatial_phrase": null,
+  "attribute": "Hand the small round orange-colored object to the person standing over there.",
+  "spatial": ""
+ },
+ "hri_indirect|L0": {
+  "original": "I'm a bit hungry - put a fruit in the bowl for me.",
+  "spatial_phrase": "the leftmost item on that surface (from your viewpoint)",
+  "attribute": "I'm a bit hungry - put the small round orange object in the bowl for me.",
+  "spatial": "I'm a bit hungry - put the leftmost item on that surface (from your viewpoint) in the bowl for me."
+ },
+ "liq_carry_glass|L0": {
+  "original": "Carry the glass of water from the work table to the checkout counter and put it down without spilling.",
+  "spatial_phrase": null,
+  "attribute": "Carry the clear cylindrical container filled with transparent liquid from the work table to the checkout counter and put it down without spilling.",
+  "spatial": ""
+ },
+ "open_articulated__fridge_b__j_link_0|L0": {
+  "original": "Could you open the fridge for me?",
+  "spatial_phrase": null,
+  "attribute": "Could you open the large metallic rectangular appliance for me?",
+  "spatial": ""
+ },
+ "open_articulated__microwave__door_hinge|L0": {
+  "original": "Please open the microwave door.",
+  "spatial_phrase": null,
+  "attribute": "Please open the door of the large dark rectangular metallic object.",
+  "spatial": ""
+ },
+ "open_articulated__nightstand__j_link_0|L0": {
+  "original": "Please pull open the nightstand drawer for me.",
+  "spatial_phrase": null,
+  "attribute": "Please pull open the drawer of the large wooden object for me.",
+  "spatial": ""
+ },
+ "plc1_cart_to_shelf|L0": {
+  "original": "A toy box lies on its side in the shopping cart. Take it out and put it back upright on the shelf in front of you.",
+  "spatial_phrase": null,
+  "attribute": "A blue and red rectangular package lies on its side in the shopping cart. Take it out and put it back upright on the shelf in front of you.",
+  "spatial": ""
+ },
+ "plc3_cart_to_checkout|L0": {
+  "original": "Take the cola out of the shopping cart and put it on the checkout counter.",
+  "spatial_phrase": null,
+  "attribute": "Take the red cylindrical aluminum container out of the shopping cart and put it on the checkout counter.",
+  "spatial": ""
+ },
+ "plc_shelf_slot|L0": {
+  "original": "Put the cola into the empty slot between the two bottles on the middle layer of the central gondola.",
+  "spatial_phrase": "the leftmost item on that surface (from your viewpoint)",
+  "attribute": "Put the red aluminum cylinder into the empty slot between the two bottles on the middle layer of the central gondola.",
+  "spatial": "Put the leftmost item on that surface (from your viewpoint) into the empty slot between the two bottles on the middle layer of the central gondola."
+ },
+ "pour__carafe__coffee_cup__S12|L0": {
+  "original": "Pour coffee from the carafe into the coffee cup.",
+  "spatial_phrase": "the rightmost item on that surface (from your viewpoint)",
+  "attribute": "Pour coffee from the tall glass vessel with a dark handle into the coffee cup.",
+  "spatial": "Pour coffee from the rightmost item on that surface (from your viewpoint) into the coffee cup."
+ },
+ "pour__water_glass__bowl__S12|L0": {
+  "original": "Pour the water from the glass into the bowl.",
+  "spatial_phrase": "the rightmost item on that surface (from your viewpoint)",
+  "attribute": "Pour the water from the clear cylindrical vessel into the bowl.",
+  "spatial": "Pour the water from the rightmost item on that surface (from your viewpoint) into the bowl."
+ }
+}

@@ -57,6 +57,8 @@ fi
 # 语言变体分级（12-08 用户：Instruction 层“直接指名 → 有歧义应追问”默认要测；tools/kosmo/lang_followup.py）。
 # LANG_LADDER=0 关（不用 LANG：那是系统语言环境变量）；LANG_LAYOUTS（缺省 1）每任务布局数，每变体 1 回合
 if [ "${LANG_LADDER:-1}" != 0 ]; then
+  # 指令改写要调大模型：site_py（镜像环境）里 HOME 换成了 $SIM/home，凭据要按宿主机的家目录传进去
+  [ -z "${DIAG_LLM_KEY_FILE:-}" ] && [ -s "$HOME/.config/vertex/api_key" ] && export DIAG_LLM_KEY_FILE=$HOME/.config/vertex/api_key
   if site_py "$HERE/lang_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F/lang" \
        --layouts "${LANG_LAYOUTS:-1}" --cache "$SIM_ROOT/lang_cache/instr_levels.json" >> "$F/followup.log" 2>&1; then
     log "语言变体规划：$(tail -1 "$F/followup.log")"
