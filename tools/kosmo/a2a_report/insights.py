@@ -143,7 +143,7 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
          "<p class='gl-h'>各类别成功率</p><div class='gl-chips'>"]
     for c, r, es in crow:
         o.append(f"<a href='{page_task}' class='chip' style='--a:{12 + 60 * r:.0f}%'><b>{E(c)}</b><span>{sum(x['success'] for x in es)}/{len(es)} · {_pct(r)}</span></a>")
-    o.append("</div><p class='note'>点类别看 Task 页按类别 / 场景的明细；为什么失败见 Diagnosis 页，下一次迭代先改什么见 Diagnosis 7.8。</p></div>")
+    o.append("</div><p class='note'>点类别看 Task 页按类别 / 场景的明细；为什么失败见 Diagnosis 页，下一次迭代先改什么见 Diagnosis 7.9。</p></div>")
     return "".join(o)
 
 
