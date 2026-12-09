@@ -31,7 +31,7 @@ hz = float(m.get("control_hz") or 25.0)
 scale = float(os.environ.get("BMK_T_MAX_SCALE") or 1)
 out = {"G1_SCENE": os.path.join(os.environ.get("G1_ASSETS", "/geniesim_assets"), m["scene_usd"]) if m.get("scene_usd") else "",
        "G1_CONTRACT": cp(m.get("contract") or ""), "G1_MAX_S": str(int(round(float(m.get("t_max_steps") or 0) / hz * scale)) or 95),
-       "G1_BASE": m.get("base") or "floating", "G1_HZ": str(int(hz)), "G1_KTASK": task, "G1_LEVEL": task.rsplit("_", 1)[-1]}
+       "G1_BASE": m.get("base") or "floating", "G1_HZ": str(int(hz)), "G1_KTASK": task, "G1_LEVEL": m.get("layout") or task.rsplit("_", 1)[-1].upper()}
 if m.get("kosmo_task"):      # 茶水间 K01–K03 的 G1 清单（configs/kosmo_g1/）：开 kosmo 任务文件，固定底座 + BMK2 参考解站位（同旧流程）
     out.update(G1_KTASK=m["kosmo_task"], G1_LEVEL=m.get("layout") or "L0", G1_BASE=m.get("base") or "fixed",
                G1_HZ=str(int(m.get("control_hz") or 30)), G1_START_SRC="oracle",
