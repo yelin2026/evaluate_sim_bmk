@@ -113,12 +113,17 @@ UNTESTED = [k for k in TASKS if not task_rows[k]["n"]]
 # ---------- Subtask 层 ----------
 sub = S.get("subtask_layer", {})
 # ---------- Instruction 层：检查点（单步）按类别，达成过 = 瞬时，回合结束时仍成立 = 稳定 ----------
+INST_KIND_ZH = {"grasp": "抓取", "reach": "接触 / 靠近", "lift": "抬起", "articulate": "铰接开合", "twist": "旋拧", "pour": "倒液体",
+                "nav": "导航", "dialog": "对话 / 追问", "handover": "递交", "place": "放置"}
 inst = defaultdict(lambda: {"n": 0, "ever": 0, "stable": 0, "n_end": 0})
 for e in VALID:
     subt = e.get("subtasks") or {}
     end = e.get("subtasks_end")          # kosmo_metrics.stable_at_end（12-08 起离线重判写）；老数据没有
     for key, t in subt.items():
         cat = CP_CAT.get(key, key)
+        if cat in ("其他", key) and e.get("cp_zh"):   # 判定卡检查点 id（done、in_1…）认不出类别：按判定条件归动作类别（同诊断页）
+            from diag_data import _cp_kind
+            cat = INST_KIND_ZH.get(_cp_kind(key, e["cp_zh"].get(key, "")), cat)
         if cat.startswith("推车"):
             continue
         rec = inst[cat]; rec["n"] += 1
