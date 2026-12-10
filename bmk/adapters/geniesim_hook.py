@@ -155,6 +155,41 @@ def latch_held(prev: Set[str], closed: bool, contacts, held: Optional[Set[str]])
     return {o for o in prev if o in touching} | set(held)
 
 
+# 手部接触的几何兜底：夹爪中心离物体包围盒超过这么远，指面不可能还碰着它
+HAND_CONTACT_MAX_M = float(os.environ.get("BMK_HAND_CONTACT_MAX_M", "0.08"))
+
+
+def _aabb_dist(p, box) -> float:
+    """点到轴对齐包围盒的距离（在盒内为 0）"""
+    return math.sqrt(sum(max(l - v, 0.0, v - h) ** 2 for v, l, h in zip(p, box.lo, box.hi)))
+
+
+def drop_far_hand_contacts(state, max_m: float = HAND_CONTACT_MAX_M) -> int:
+    """去掉夹爪中心离物体包围盒超过 max_m 的手部接触（及 held 里的同一物体），返回去掉的个数。
+
+    接触只靠 PhysX 的 FOUND / LOST 事件维护（ContactCollector），按刚体对记。凸分解的物体有多个碰撞形状，
+    松手后指面拖着物体离开时 LOST 偶尔收不到，接触就一直挂着：手已抬高 10 cm，released 仍为假，
+    放进去了也判不了（2026-12-10 RoboDojo 酸奶入筐 L1/L2/L3/L6/L7，夹爪 z 0.697→0.797 仍报接触酸奶）。
+    指面接触点离夹爪中心只有 2–3 cm，8 cm 以外的接触必定是残留。max_m <= 0 关掉。"""
+    if max_m <= 0:
+        return 0
+    n = 0
+    for g in (state.grippers or {}).values():
+        if g.pos is None or not g.contacts:
+            continue
+        far = set()
+        for c in g.contacts:
+            o = state.objects.get(str(c).split(".")[0])
+            if o is not None and o.aabb is not None and _aabb_dist(g.pos, o.aabb) > max_m:
+                far.add(c)
+        if far:
+            g.contacts = set(g.contacts) - far
+            if g.held:
+                g.held = {h for h in g.held if h not in far and str(h).split(".")[0] not in {str(x).split(".")[0] for x in far}}
+            n += len(far)
+    return n
+
+
 class ContactCollector:
     """PhysX 接触报告：维护“当前接触中的刚体对”，以及两次采样之间每对的峰值冲量。
 
@@ -568,6 +603,7 @@ class StateReader:
                        joints=joints, contact_force=force, robot=robot, robot_fallen=fallen, robot_contacts=body_contacts,
                        robot_scene_impulse=scene_imp)
         self.signals.augment(s)
+        drop_far_hand_contacts(s)      # 残留的手部接触（LOST 事件漏收），要在 augment 给出夹爪位置之后
         return s
 
 
