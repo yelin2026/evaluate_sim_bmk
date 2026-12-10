@@ -1,0 +1,40 @@
+{
+ "robot": "franka_panda_omron",
+ "ee_link": "panda_hand",
+ "base_link": "base_link",
+ "arm": [
+  "panda_joint1",
+  "panda_joint2",
+  "panda_joint3",
+  "panda_joint4",
+  "panda_joint5",
+  "panda_joint6",
+  "panda_joint7"
+ ],
+ "torso": [
+  "torso_lift_joint"
+ ],
+ "base_joints": {
+  "x": "base_x_joint",
+  "y": "base_y_joint",
+  "yaw": "base_yaw_joint"
+ },
+ "grip_joint": "panda_finger_joint1",
+ "grip_delta": 0.003,
+ "grip_open": "upper",
+ "default_type": "power",
+ "end_effector": "franka_hand",
+ "types": {
+  "power": {
+   "open": {
+    "panda_finger_joint1": 0.04,
+    "panda_finger_joint2": 0.04
+   },
+   "closed": {
+    "panda_finger_joint1": 0.0,
+    "panda_finger_joint2": 0.0
+   }
+  }
+ },
+ "note": "PandaOmron: Omron base on virtual x / y / yaw joints + torso lift + Panda + Franka Hand (preset panda_omron); written from bmk-robot-franka-panda panda.py runner_cfg"
+}

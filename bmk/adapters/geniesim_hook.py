@@ -31,6 +31,8 @@
   BMK_CONTACTS   1（默认）= 给物体和机器人连杆开 PhysX 接触报告；0 = 不开（诊断用，接触 / 抓持 / 碰撞类信号都会缺失）
   BMK_STAIN_VISUAL 1（默认）= 有污渍场时在台面上画可见贴片（深 / 中 / 浅三档，擦掉的格子消失），见 geniesim_stain_visual.py；0 = 只判定、画面上看不到
   BMK_NAV_ACTORS 导航测评台道具（目标点标记 nav_goal、临时障碍、走动的人体替身），JSON，见 geniesim_nav_actors.py
+  BMK_HAND_SIDE      单臂机器人：所有手部连杆都算这一侧（right / left）。不设时按连杆名里的 left / right / l / r 判
+                     （Franka Panda 的 panda_leftfinger / panda_rightfinger 是同一只手的两指，tools/panda/run_episode.py 设 right）
   BMK_SCENE_IMPULSE  1 = 机身（不含轮子）与场景 / 无关物体 / 道具的碰撞冲量写进 robot_scene_impulse（collision_scene 用）；
                  缺省 0：原有任务的判定不变（夹爪碰台面等不会突然算成碰撞）
   BMK_SELFTEST   自检（只用于验证状态读取和判定链路，不要在正式评测里设），两种写法：
@@ -109,6 +111,9 @@ def _side_of(link_path: str) -> Optional[str]:
     name = link_path.rsplit("/", 1)[-1]
     if not re.search(r"gripper|hand|finger", link_path, re.I):
         return None
+    forced = os.environ.get("BMK_HAND_SIDE")      # one-arm robots: every hand link is this side (Franka Panda: the
+    if forced:                                    # finger links are panda_leftfinger / panda_rightfinger of ONE hand)
+        return forced
     m = _SIDE_RE.search(name) or _SIDE_RE.search(link_path)
     if not m:
         return None

@@ -1,0 +1,34 @@
+{
+ "robot": "franka_panda",
+ "ee_link": "panda_hand",
+ "base_link": "panda_link0",
+ "arm": [
+  "panda_joint1",
+  "panda_joint2",
+  "panda_joint3",
+  "panda_joint4",
+  "panda_joint5",
+  "panda_joint6",
+  "panda_joint7"
+ ],
+ "torso": [],
+ "base_joints": null,
+ "grip_joint": "panda_finger_joint1",
+ "grip_delta": 0.003,
+ "grip_open": "upper",
+ "default_type": "power",
+ "end_effector": "franka_hand",
+ "types": {
+  "power": {
+   "open": {
+    "panda_finger_joint1": 0.04,
+    "panda_finger_joint2": 0.04
+   },
+   "closed": {
+    "panda_finger_joint1": 0.0,
+    "panda_finger_joint2": 0.0
+   }
+  }
+ },
+ "note": "Franka Panda + Franka Hand, fixed base (create_bmk presets panda_table / panda_floor); written from bmk-robot-franka-panda panda.py runner_cfg"
+}
