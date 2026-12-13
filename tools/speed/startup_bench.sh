@@ -4,6 +4,7 @@
 #
 #   tools/speed/startup_bench.sh <臂名> <并发数> [GPU 列表] [每回合分钟]
 #   BMK_LOCAL_KIT_CACHE=1 tools/speed/startup_bench.sh local 4 2        # 本机 Kit 缓存对照臂
+#   SLOTS=6 tools/speed/startup_bench.sh full24 24 "0 1 2 3"            # 每卡 6 槽，复现生产形态
 #
 # 参考解用 --task idle（站着不动）：generative-sim-bmk 生成的任务没有 kosmo 几何，参考解也只支持 idle；
 # 启动段的耗时和策略无关，站着不动正好只量启动。
@@ -50,7 +51,7 @@ trap 'kill $SAMPLER 2>/dev/null' EXIT
 DEADLINE=$(date -d "+$(( MINS + 25 )) minutes" "+%Y-%m-%d %H:%M")
 ( cd "$SIM/runs/$RUN_ID/code" && \
   TRACK=A POLICY=ref MANIFEST="$MANIFEST_IN" REF_ARGS="${REF_ARGS:---task idle}" \
-  GPUS="$GPUS_IN" SLOTS_PER_GPU="$N" MAX_PARALLEL="$N" \
+  GPUS="$GPUS_IN" SLOTS_PER_GPU="${SLOTS:-$N}" MAX_PARALLEL="$N" \
   EP_WALL_MAX_MIN="$MINS" STARTUP_MAX_PER_HOST=${STARTUP_MAX_PER_HOST:-0} \
   bash tools/kosmo/p110_a2a_batch.sh "$RUN_ID" "$DEADLINE" "$FILTER" ) > "$OUT/bench.log" 2>&1
 
