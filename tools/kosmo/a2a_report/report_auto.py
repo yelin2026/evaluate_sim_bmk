@@ -422,7 +422,10 @@ def dut_short_of(eps, default):
         if m and model_short(m) not in ms:
             ms.append(model_short(m))
     if not ms:
-        return default
+        # 评测包自带运行器跑的批次：没有模型，被测方就是回合写的那一套，别退回静态默认值
+        # （不然标题和封面会写成 Opus 5.5 + Agent2Act，一个没跑过的系统，12-14）
+        stacks = sorted({re.sub(r"（.*", "", e["planner_stack"]) for e in eps if e.get("planner_stack")})
+        return " / ".join(stacks) if stacks else default
     agent = "Agent2FootAct" if any(str(e.get("platform") or e.get("robot") or "").startswith("g1") or str(e.get("task", "")).startswith(("g1a2a_", "bmkgen_g1_"))
                                    for e in eps) else "Agent2Act"     # 12-09：G1 经 Agent2FootAct（G1 版 Agent2Act + 桥）
     return " / ".join(ms) + f" + {agent}" + ("（混合，按回合标）" if len(ms) > 1 else "")

@@ -411,12 +411,44 @@ w("</section>")
 # 04 Subtask
 w(head("subtask"))
 ISO = json.load(open(D / "isolation.json")) if (D / "isolation.json").exists() else None   # 隔离批（bmk.sh run 链式后自动接）
-_iso = {}
+# 一个检查点可能有几组隔离回合：被测方、参考解（专家验收）、空动作对照。按被测方分开存，
+# 否则后一组会把前一组顶掉（12-14：hold 和 reference 同一个键，页面上只剩一组）
+BASELINE_DEC = {"scripted", "hold", "null"}
+DEC_ZH = {"reference": "参考解", "hold": "空动作对照", "scripted": "脚本", "model": "被测方", "?": "被测方"}
+_iso, _iso_order = {}, {}
 for k, rep_ in ((ISO or {}).get("tasks") or {}).items():
     for key, v in (rep_.get("steps") or {}).items():
         cid, dec = (key.split("|") + ["?"])[:2]
-        if dec != "scripted":
-            _iso[(k, cid)] = v
+        _iso.setdefault((k, cid), {})[dec] = v
+        if cid not in _iso_order.setdefault(k, []):
+            _iso_order[k].append(cid)
+
+
+def _iso_main(per):
+    """主口径：被测方优先，没有就拿参考解等非对照组；全是对照组时拿第一个"""
+    if not per:
+        return None, None
+    for d in list(per):
+        if d not in BASELINE_DEC and d != "scripted":
+            return d, per[d]
+    d = next(iter(per))
+    return d, per[d]
+
+
+def _iso_cell(per):
+    """隔离格子：主口径一行，其余被测方（对照组）各一行"""
+    dec, iv = _iso_main(per)
+    if iv is None:
+        return None, None
+    def one(d, v):
+        bv = v.get("by_variant") or {}
+        parts = [f" <span class='note'>{E(k_)} {sum(map(bool, v_))}/{len(v_)}</span>" for k_, v_ in bv.items() if v_]
+        sub_ = "".join(parts) if len(parts) > 1 else ""
+        return (f"<div>{E(DEC_ZH.get(d, d))} {v['success']}/{v['n']} = {pct(v['sr'])}"
+                f"（{pct(v['ci95'][0])}–{pct(v['ci95'][1])}）{sub_}</div>")
+
+    rows_ = one(dec, iv) + "".join(one(d, v) for d, v in per.items() if d != dec)
+    return iv, f"<td class='num'>{rows_}</td>"
 if ISO:
     w("<p>两种模式：<b>链式</b> = 整个任务从头跑，统计每个检查点在“前一个检查点达成”的回合里的达成率；"
       "<b>隔离</b> = 从该检查点的起始快照（本批链式回合存档里、前一个检查点刚达成时的状态）单独开跑，只判这一步；有“扰动”的检查点同时从原样和小扰动（物体移 1–2 cm、转 ±5°）的起点各跑，格子里分开列出。"
@@ -438,15 +470,15 @@ else:
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
   + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
 for k in TASKS:
+    done_cps = set()
     for _ri, r in enumerate(sub.get(k, [])):
         if r["checkpoint"] in ("cart_held", "cart_at_counter"):
             continue
-        iv = _iso.get((k, r["checkpoint"]))
+        done_cps.add(r["checkpoint"])
+        iv, cell = _iso_cell(_iso.get((k, r["checkpoint"])) or {})
         isoc = ""
         if ISO:
-            _bv = iv.get("by_variant") or {} if iv else {}
-            _vt = "".join(f"<br><span class='note'>{E(k_)} {sum(map(bool, v_))}/{len(v_)}</span>" for k_, v_ in _bv.items() if v_) if len([v_ for v_ in _bv.values() if v_]) > 1 else ""
-            isoc = ((f"<td class='num'>{iv['success']}/{iv['n']} = {pct(iv['sr'])}（{pct(iv['ci95'][0])}–{pct(iv['ci95'][1])}）{_vt}</td>"
+            isoc = ((cell
                      + (f"<td class='num'>{100 * iv['error_accumulation']:+.0f} 点（{100 * iv['error_accumulation_ci95'][0]:+.0f}…{100 * iv['error_accumulation_ci95'][1]:+.0f}）</td>"
                         if iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
                     if iv else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
@@ -454,7 +486,22 @@ for k in TASKS:
                                 else "<td class='note'>未跑</td><td class='note'>—</td>"))
         w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
           f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td>{isoc}</tr>")
-w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>") + "</section>")
+    # 只有隔离、链式里没有对应检查点的步：判定卡是一张原子卡时链式一个检查点都没有，隔离却是按任务
+    # 自己的里程碑切的，照样列出来，否则整张表只剩表头（12-14）
+    for cid in (_iso_order.get(k, []) if ISO else []):
+        if cid in done_cps:
+            continue
+        iv, cell = _iso_cell(_iso.get((k, cid)) or {})
+        if iv is None:
+            continue
+        w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, cid))}</td>"
+          f"<td class='note'>—</td><td class='note'>链式判定卡没有这个检查点</td><td class='note'>—</td>"
+          f"{cell}<td class='note'>—</td></tr>")
+w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>"))
+if not any(sub.get(k) for k in TASKS):
+    w("<p class='note'>链式那几列是空的：本轮的判定卡是单张原子卡（整件事成 / 不成），没有分步检查点，"
+      "所以算不出链式达成率、条件成功率和误差累积；隔离那列的步是按任务自己的里程碑切的。</p>")
+w("</section>")
 
 # 05 Instruction
 w(head("instruction"))
@@ -561,7 +608,10 @@ if succ:
             w(f"<tr>{first}<td>{E(e['layout'])}</td><td class='num'>{used}</td>"
               f"<td class='num'>{(su / hz if su else 0):.1f} s / {('—' if lim is None else f'{float(lim):.0f} s')}</td>"
               f"<td class='num'>{e['sim_s']:.1f} s</td></tr>")
-    w("</tbody></table></div><p class='note'>时限按控制步计（30 Hz）。仿真时钟更长，因为每次规划时物理暂停、执行时实测控制频率低于 30 Hz。</p>")
+    _hzs = sorted({e.get("control_hz") for e in VALID if e.get("control_hz")}) or [30]
+    _hz_txt = "、".join(f"{x:g}" for x in _hzs)
+    w(f"</tbody></table></div><p class='note'>时限按控制步计（{_hz_txt} Hz）。仿真时钟更长，"
+      f"因为每次规划时物理暂停、执行时实测控制频率低于 {_hz_txt} Hz。</p>")
 else:
     w("<div class='na-box'>本轮没有成功回合，任务用时对比无数据。遥操作人类基线本轮也没有。</div>")
 w("</section>")
@@ -569,6 +619,14 @@ w("</section>")
 # 09 出错视频
 w(head("videos"))
 clips = META.get("clips", [])
+if not clips:
+    # 以前这里什么都不写，页面空一片，看不出是没录像还是出报告时出错了（12-14）
+    _n_vid = sum(1 for e in VALID if e.get("has_video"))
+    w("<div class='na-box'>这批没有可放的片段："
+      + ("没有一个回合带录像（回合目录里没有 video/*/head.webm + hook/*/frames.json）：运行器没开录像，"
+         "或者出报告时加了 --no-video。要看录像得重跑回合并开录制，再重出报告。"
+         if not _n_vid else f"{_n_vid} 个回合有录像，但没剪出片段，原因见 clips/clips_plan.json。")
+      + "</div>")
 if clips:
     # 默认按 BMK 分组（静态页面就是这个样子）；切到“按错误类型”时脚本把同一批视频重新归组，不重复加载视频
     w("<div class='seg' role='group' aria-label='视频分组'><button type='button' class='on' data-by='bmk'>按 BMK</button>"

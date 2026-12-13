@@ -294,6 +294,11 @@ for task, plist in sorted(parts.items()):
             continue
         kid = Path(m["spec"]).stem
         meta = json.load(open(hd / "meta.json")) if (hd / "meta.json").exists() else {}
+        epj = json.load(open(ep / "episode.json")) if (ep / "episode.json").exists() else {}
+        # 钩子写 meta.json，评测包自带的运行器不写：退回回合自己的 episode.json，再退回清单里这个任务的
+        # control_hz。都没有时 gen_report 会按 30 Hz 折算用时，240 Hz 的包会差 8 倍（12-14）
+        if not meta.get("control_hz"):
+            meta = {**meta, "control_hz": epj.get("control_hz") or m.get("control_hz")}
         # 时限按控制步计（meta.json 的 control_hz），与在线钩子、bmk.kosmo_metrics 命令行同一口径；
         # 不给时按仿真秒，开微波炉 L0/L3 会出现在线判 timeout、离线却判 episode_ended 的不一致
         spec_d, contract = None, CONTRACT
@@ -349,6 +354,8 @@ for task, plist in sorted(parts.items()):
             "violations": judge.get("violations"), "safety_event": judge.get("safety_event"),
             "steps_used": judge.get("steps_used"), "t_max_steps": judge.get("t_max_steps"),
             "sim_s": round(states[-1].t, 2), "frames": len(states), "control_hz": meta.get("control_hz"),
+            "physics_hz": epj.get("physics_hz") or m.get("physics_hz"), "policy": epj.get("policy"),
+            "planner_stack": epj.get("planner_stack"), "start_perturb": epj.get("start_perturb"),
             "wall_s": wall or None, "windows": windows, "hard_stops": hard_stops, "sim_rc": rc,
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),

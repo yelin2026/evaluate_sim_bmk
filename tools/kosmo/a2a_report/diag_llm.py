@@ -91,6 +91,12 @@ def build_facts(D: Path) -> dict:
     if spd:
         beh["每次决策平均推进控制步"] = f"{sum(spd) / len(spd):.1f}"
     beh["执行器拒绝的主要原因（原文前 90 字）"] = [f"{k}（{n} 次）" for k, n in rej_kinds.most_common(4)]
+    # 评测包自带运行器跑的批次不经 Agent2Act，这些计数本来就该是 0：不说清楚的话，
+    # 模型会把“全 0”写成埋点坏了，当成下一次迭代的首要事项（12-14）
+    stacks = sorted({e.get("planner_stack") for e in V if e.get("planner_stack")})
+    if stacks and not any((e.get("planner") or {}).get("model") for e in V):
+        f["被测方"] = "、".join(stacks) + "（不经 Agent2Act、没有大模型规划）"
+        beh = {"说明": "这批不经 Agent2Act，没有规划请求和技能调用，下面这些计数本来就是 0，不是埋点坏了", **beh}
     f["跨回合行为（全部回合）"] = beh
     # 违规
     viol = Counter((v.get("type") if isinstance(v, dict) else str(v)) for e in V for v in e.get("violations") or [])
@@ -103,7 +109,14 @@ def build_facts(D: Path) -> dict:
         rows = []
         for k, rep in (ij.get("tasks") or {}).items():
             for key, v in (rep.get("steps") or {}).items():
-                rows.append(f"{name(k)} 第“{key.split('|')[0]}”步：隔离 {v['success']}/{v['n']}"
+                # 带上这一组是谁跑的：同一步可能有被测方、参考解（专家验收）、空动作对照三组，
+                # 只给步名的话模型会把对照组的 0/3 当成“隔离初始化异常”（12-14）
+                cid, dec = (key.split("|") + ["?"])[:2]
+                lab = {"reference": "参考解开环重放", "hold": "空动作对照组", "scripted": "脚本", "model": "被测方", "?": "被测方"}.get(dec, dec)
+                # 原样起点和扰动起点要分开给：只给合计的话，“原样 1/1、扰动 0/2”会被读成整步都不稳（12-14）
+                bv = "；".join(f"{kk} {sum(map(bool, vv))}/{len(vv)}" for kk, vv in (v.get("by_variant") or {}).items() if vv)
+                rows.append(f"{name(k)} 第“{cid}”步（{lab}）：隔离 {v['success']}/{v['n']}"
+                            + (f"（按起点分：{bv}）" if bv else "")
                             + (f"，误差累积 {100 * v['error_accumulation']:+.0f} 点" if v.get("error_accumulation") is not None else ""))
         f["子任务隔离"] = rows[:30]
     else:
