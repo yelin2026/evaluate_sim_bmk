@@ -197,7 +197,9 @@ wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
 WD_EVENTS = (json.load(open(wd)).get("events") or []) if wd and wd.exists() else []
 parts = defaultdict(list)
 for run in RUNS:
-    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_"))):
+    # 回合目录：老批次按前缀认，带 episode.json 的一律认（评测包自带运行器的任务名不一定有这些前缀，12-13）
+    for ep in sorted(p for p in run.iterdir() if p.is_dir() and (
+            p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_")) or (p / "episode.json").exists())):
         st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
         parts[ep.name].append((st0, run, ep))
 
