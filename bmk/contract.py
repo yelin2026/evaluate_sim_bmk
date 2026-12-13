@@ -140,6 +140,14 @@ class AssetContract:
                 # 缩小后的包围盒顶面，被算成“不在碗里”，于是放了 3 块也判“恰好 2 块”，放多了查不出来
                 box = AABB(box.lo, (box.hi[0], box.hi[1], obj_aabb.hi[2] + up))
             return box
+        if kind == "aabb_frac":
+            # 部位按物体自身包围盒的比例给（挂钩任务里杯把的那一圈：既不在顶也不在底）。随物体移动，
+            # top_band 只能取顶上一段，够不到杯身中部的把手孔。
+            lof = rule.get("lo_frac", (0.0, 0.0, 0.0))
+            hif = rule.get("hi_frac", (1.0, 1.0, 1.0))
+            d = [obj_aabb.hi[i] - obj_aabb.lo[i] for i in range(3)]
+            return AABB(tuple(obj_aabb.lo[i] + d[i] * float(lof[i]) for i in range(3)),
+                        tuple(obj_aabb.lo[i] + d[i] * float(hif[i]) for i in range(3)))
         if kind == "aabb_top_band":
             h = float(rule.get("height_m", 0.02))
             lo, hi = obj_aabb.lo, obj_aabb.hi
