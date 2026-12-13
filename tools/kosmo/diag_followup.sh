@@ -33,7 +33,7 @@ NODIAG=(); [ "${DIAG:-1}" = 0 ] && NODIAG=(--no-diag)
 # 规划在镜像 python 里跑（要 yaml）；链式快照的代码目录里有装好的评测包判定卡
 if ! site_py "$HERE/diag_followup.py" plan "$OUTB" --code "$REPO" --manifest "$MAN" --out "$F" \
      --groups "${DIAG_GROUPS:-gt_nav gt_reach sweep:0 sweep:0.5}" --layouts "${DIAG_LAYOUTS:-2}" --iso-reps "${ISO_REPS:-2}" \
-     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" --robot "$ROBOT_C" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
+     --sim-out "$SIM_ROOT/out" --runner "$RUNNER" --iso-perturb "${ISO_PERTURB:-1}" --robot "$ROBOT_C" --track "$TRACK_C" "${NOISO[@]}" "${NODIAG[@]}" >> "$F/followup.log" 2>&1; then
   log "规划失败（见 $F/followup.log）"; exit 1
 fi
 log "规划：$(tail -1 "$F/followup.log")"

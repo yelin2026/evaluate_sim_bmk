@@ -213,11 +213,12 @@ def snapshot_at(snap: Path, t: float):
 
 def plan(chain: Path, code: Path, manifest: str, out: Path, groups: str = DEFAULT_GROUPS, layouts: int = 2,
          iso_reps: int = 2, isolation: bool = True, diag: bool = True, sim_out: str = "", runner: str = "host",
-         iso_perturb: int = 1, robot: str = "") -> dict:
+         iso_perturb: int = 1, robot: str = "", track: str = "") -> dict:
     man = load_manifest(code, manifest)
     by_task = {m["task"]: m for m in man}
     # 本体（12-09 G1 并进统一流程）：G1 回合没有存档（tools/g1/run_episode.py 的 BMK_SNAPSHOT=0，存档 / 恢复走 Genie Sim 的
-    # 机器人接口），隔离做不了；D2 的 O2 / O3 是 A 轨技能参数的真值替换（SKILL_GT），G1 是 motion 模式 + 桥，没有可替换的技能参数
+    # 机器人接口），隔离做不了；D2 的 O2 / O3 是 A 轨技能参数的真值替换（SKILL_GT）：G1 跑 A 轨（12-09 起 g2_agent 的技能经
+    # tools/g1/a2a/g1_skill_serve.py 接到 G1）时照做，G1 跑 motion 模式（TRACK 不是 A）时没有可替换的技能参数
     robot = robot or ("g1" if man and all(str(m.get("platform") or "").startswith("g1") or m["task"].startswith("g1a2a_") for m in man) else "g2")
     eps = defaultdict(list)                                  # task → [info]
     for ep in sorted(chain.iterdir()):
@@ -395,8 +396,8 @@ def plan(chain: Path, code: Path, manifest: str, out: Path, groups: str = DEFAUL
             card = cards[sp] or {}
             chosen = sorted(ts)[:layouts]
             why = None
-            if robot == "g1" and g in GROUP_ENV:
-                why = "A 轨技能参数的真值替换（SKILL_GT）；G1 是 motion 模式 + 桥，没有 navigate_to / reach 这类技能参数可替换"
+            if robot == "g1" and g in GROUP_ENV and track != "A":
+                why = "A 轨技能参数的真值替换（SKILL_GT）；这批 G1 跑的是 motion 模式（不是 A 轨技能），没有 navigate_to / reach 这类技能参数可替换"
             elif g == "gt_reach":
                 b = (by_task[chosen[0]].get("bindings") or {})
                 if not any(isinstance(b.get(k), str) for k in PICK_KEYS) or "holding" not in preds([x.get("expr") for x in card.get("steps") or []]):
@@ -505,6 +506,7 @@ def main(argv=None):
     p.add_argument("--runner", default="host")
     p.add_argument("--iso-perturb", type=int, default=1, help="每个检查点再跑几个扰动起点（0 = 不跑）")
     p.add_argument("--robot", default="", help="g1 / g2；不给按清单 platform 认")
+    p.add_argument("--track", default="", help="链式批次的轨道（A = 技能轨）")
     q = sub.add_parser("isolation")
     q.add_argument("data")
     q.add_argument("runs", nargs="*")
@@ -512,7 +514,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "plan":
         r = plan(Path(a.chain), Path(a.code), a.manifest, Path(a.out), a.groups, a.layouts, a.iso_reps,
-                 not a.no_isolation, not a.no_diag, a.sim_out, a.runner, a.iso_perturb, a.robot)
+                 not a.no_isolation, not a.no_diag, a.sim_out, a.runner, a.iso_perturb, a.robot, a.track)
         print(json.dumps({"isolation_episodes": r["isolation"]["episodes"], "isolation_skipped": len(r["isolation"]["skipped"]),
                           "groups": {g: len(v["tasks"]) for g, v in r["groups"].items()},
                           "stances": len(r["stances"])}, ensure_ascii=False))

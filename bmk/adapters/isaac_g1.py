@@ -78,6 +78,12 @@ class G1Api:
         from isaacsim.core.prims import SingleArticulation, SingleRigidPrim
         self.stage = stage
         self.robot_prim_path = robot_root
+        # 钩子写真值 / 定位文件（BMK_TARGET_FILE，geniesim_hook.StateReader.write_targets）用：底座 = 骨盆（Agent2FootAct 的
+        # base_link），夹爪中心 = hand_base_link 沿 +y（手指方向）0.12 m（Dex1 指垫中心，Agent2FootAct g1_dex1_embodiment.json）；
+        # 夹爪系 = Agent2FootAct 的 ee 系（+z 手指方向 = hand +y，+y 开合 = hand +x，+x = hand +z）
+        self.target_base_link = "pelvis"
+        self.target_gripper_centers = {s: (f"{s}_hand_base_link", [0.0, 0.12, 0.0],
+                                           [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]) for s in ("left", "right")}
         self.robot = robot                                   # initialized SingleArticulation of the robot
         from pxr import UsdPhysics
         if stage.GetPrimAtPath(f"{robot_root}/pelvis").HasAPI(UsdPhysics.ArticulationRootAPI):

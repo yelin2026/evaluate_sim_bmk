@@ -368,16 +368,25 @@ class StateReader:
         import numpy as np
         from isaacsim.core.utils.xforms import get_world_pose
         from scipy.spatial.transform import Rotation as R
-        bp, bq = get_world_pose(self.robot_root + "/base_link")
+        # 底座连杆和夹爪中心按机型（12-09 G1 A 轨）：G2 = base_link + gripper_*_center_link；仿真接口（G1 是 bmk/adapters/isaac_g1.G1Api）
+        # 可以给 target_base_link（G1：pelvis，和 Agent2FootAct 的 base_link 同一个系）和 target_gripper_centers
+        # {side: (连杆, 连杆系里的偏移, 连杆系 → 夹爪系（+z 接近方向）的旋转)}
+        base_link = getattr(self.api, "target_base_link", None) or "base_link"
+        centers = getattr(self.api, "target_gripper_centers", None) or {
+            "left": ("gripper_l_center_link", None, None), "right": ("gripper_r_center_link", None, None)}
+        bp, bq = get_world_pose(f"{self.robot_root}/{base_link}")
         rot = R.from_quat([bq[1], bq[2], bq[3], bq[0]]).as_matrix()
         to_base = lambda p: (rot.T @ (np.asarray(p, dtype=float) - np.asarray(bp, dtype=float))).tolist()
         rot_to_base = lambda q: (rot.T @ R.from_quat([q[1], q[2], q[3], q[0]]).as_matrix()).tolist()
         hands, hands_rot = {}, {}
-        for side, link in (("left", "gripper_l_center_link"), ("right", "gripper_r_center_link")):
+        for side, (link, off, rfix) in centers.items():
             try:
                 hp, hq = get_world_pose(f"{self.robot_root}/{link}")
-                hands[side] = to_base(hp)
-                hands_rot[side] = rot_to_base(hq)
+                Rl = R.from_quat([hq[1], hq[2], hq[3], hq[0]]).as_matrix()
+                p = np.asarray(hp, dtype=float) + (Rl @ np.asarray(off, dtype=float) if off is not None else 0.0)
+                hands[side] = to_base(p)
+                Rg = Rl @ np.asarray(rfix, dtype=float) if rfix is not None else Rl
+                hands_rot[side] = (rot.T @ Rg).tolist()
             except Exception:
                 pass
         data = {"t": t, "objects": {k: to_base(o.aabb.center()) for k, o in objects.items()},

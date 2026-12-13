@@ -57,7 +57,7 @@ elif [ "$START_POSE" != layout ]; then
   SP=$START_POSE
 fi
 cat > "$W/episode.json" <<JSON
-{"task": "$TASK", "level": "$LEVEL", "robot": "$([ "$BASE" = floating ] && echo g1_dex1_floating || echo g1_dex1_base_fix)",
+{"task": "$TASK", "level": "$LEVEL", "track": "${TRACK:-}", "robot": "$([ "$BASE" = floating ] && echo g1_dex1_floating || echo g1_dex1_base_fix)",
  "policy": "agent2footact", "planner_stack": "Agent2FootAct", "agent2footact_commit": "$A2F_COMMIT", "a2a_config": "$A2A_CFG",
  "base": "$BASE", "control_hz": $CONTROL_HZ, "pre_run": $([ "$BASE" = fixed ] && echo true || echo false),
  "planner": $(python3 -c "import json;p=json.load(open('$W/a2a_config.json'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','endpoint','reasoning_effort')}))"),
@@ -65,8 +65,28 @@ cat > "$W/episode.json" <<JSON
  "scene": "$SCENE", "contract": "$CONTRACT",
  "port_base": $PB, "host": "$(hostname)", "gpu": "${P110_GPU:-}"}
 JSON
+# A 轨（技能轨，12-09）：TRACK=A 时 Agent2Act 换成 tools/g1/a2a/g1_skill_serve.py（Agent2FootAct 的腿式底盘 + g2_agent 的技能，
+# SKILL_ROBOT=g1_dex1），环境变量同 G2 的 tools/kosmo/p110_a2a_episode.sh；钩子写定位 / 真值文件（骨盆位姿、夹爪中心），
+# 模型宣布完成 / 放弃或技能调用用完时写 POLICY_DONE_FILE，运行器再等 5 仿真秒判定。没有 SKILL_FAST / NAV_FAST（G1 运行器不跳过取图）
+SERVE=(-m agent2footact.serve)
+if [ "${TRACK:-}" = A ]; then
+  SERVE=("$CODE/tools/tracks/a2a_usage_serve.py" "$CODE/tools/g1/a2a/g1_skill_serve.py")
+  export SKILL_ROBOT=g1_dex1 SKILL_URDF="$A2F/src/agent2footact/robots/g1_dex1/g1_dex1_fixed.urdf" \
+    SKILL_EVAL_PLUGIN=skill_eval BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" \
+    SKILL_HOOK_DIR="$W/hook" SKILL_MANIFEST="${MANIFEST_ABS:-}" SKILL_GT="${SKILL_GT:-}" SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" \
+    SKILL_MAX_CALLS=${SKILL_MAX_CALLS:-20} LLM_USAGE_LOG="$W/llm_usage.jsonl" NAV_LOG="$W/nav_log.jsonl" \
+    NAV_PLACES=${NAV_PLACES:--} NAV_GOAL_POINT="${NAV_GOAL_POINT:-}"
+  if [ "${POLICY_DONE:-1}" = 1 ]; then
+    export POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_FILE="$W/policy_done" BMK_POLICY_DONE_GRACE_S=${POLICY_DONE_GRACE:-5}
+    rm -f "$W/policy_done"
+  fi
+  # 技能轨不用五候选排序（同 G2 的 *_skill.json）
+  python3 -c "import json,sys;p=sys.argv[1];c=json.load(open(p));c['ranked_motion_candidates']=False;json.dump(c,open(p,'w'),indent=1)" "$W/a2a_config.json"
+  echo "A ${SKILL_GT:--}${SKILL_GT_NOISE:+ noise=$SKILL_GT_NOISE}" > "$W/track"
+  echo "- ${NAV_PLACES:--} ${NAV_GOAL_POINT:-} tmax_scale=${BMK_T_MAX_SCALE:-1}" > "$W/nav_scene"
+fi
 cd "$A2A_DIR"
-PYTHONPATH="$A2F_PY${PYTHONPATH:+:$PYTHONPATH}" A2A_DIR="$A2A_DIR" nohup /usr/bin/python3.12 -m agent2footact.serve --config "$W/a2a_config.json" --port "$PB" \
+PYTHONPATH="$A2F_PY:$CODE${PYTHONPATH:+:$PYTHONPATH}" A2A_DIR="$A2A_DIR" nohup /usr/bin/python3.12 "${SERVE[@]}" --config "$W/a2a_config.json" --port "$PB" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 A2A=$!
 for _ in $(seq 120); do (exec 3<>/dev/tcp/127.0.0.1/"$PB") 2>/dev/null && break; sleep 1; done

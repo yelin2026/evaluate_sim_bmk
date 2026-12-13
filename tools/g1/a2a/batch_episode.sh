@@ -13,6 +13,8 @@ CODE=${CODE:?}; OUT=${OUT:?}
 EPTAG=$TASK; TASK=${TASK%%__ISO_*}; TASK=${TASK%%__ROB_*}; TASK=${TASK%%__LNG_*}
 W=$OUT/$EPTAG
 mkdir -p "$W"
+# A 轨的 bmkgen 卡 t_max 按脚本参考解定，技能太紧：缺省放宽 3 倍（同 G2 的 p110_a2a_episode.sh；BMK_T_MAX_SCALE=1 恢复原卡）
+[ "${TRACK:-}" = A ] && case "$TASK" in bmkgen_*) export BMK_T_MAX_SCALE=${BMK_T_MAX_SCALE:-3} ;; esac
 if [ -n "$RESTORE" ]; then
   echo "$RESTORE" > "$W/restore_from"
   echo "G1 不支持从存档恢复（run_episode.py 不做存档 / 恢复：那套走 Genie Sim 的机器人接口）" > "$W/preflight_failed"
@@ -100,6 +102,14 @@ fi
 # 指令替换（扰动集的指令改写、语言变体）：run_episode.py 读 BMK_INSTRUCTION 代替任务 USD 里的指令
 if [ -f "${BIND_FILE%.bind.json}.instr.txt" ]; then
   export BMK_INSTRUCTION="$(cat "${BIND_FILE%.bind.json}.instr.txt")"; cp "${BIND_FILE%.bind.json}.instr.txt" "$W/instruction_override.txt"
+fi
+# A 轨（TRACK=A）：清单绝对路径给技能的真值插件（D2 / 参考解），指令说“走到地图上给出的目标点”时把这个点交给 navigate_to
+# （同 G2 的 p110_a2a_episode.sh，tools/kosmo/bmkgen_task_info.py）
+if [ "${TRACK:-}" = A ]; then
+  MANIFEST_ABS=""; for f in ${MANIFEST//,/ }; do case "$f" in /*) ;; *) f="$CODE/$f" ;; esac; MANIFEST_ABS="$MANIFEST_ABS${MANIFEST_ABS:+,}$f"; done
+  export MANIFEST_ABS
+  _ML=$(python3 "$CODE/tools/kosmo/bmkgen_task_info.py" "${MANIFEST:-}" "$TASK" "$CODE" 2>/dev/null); _GP=${_ML##* }
+  [ -n "$_GP" ] && [ "$_GP" != - ] && export NAV_GOAL_POINT=$_GP
 fi
 # 宿主机模式：SONIC 的 onnxruntime、镜像 ffmpeg 要的库（同 tools/g1/a2a/devbox_batch.sh）
 export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/workspace/output/pylibs_sonic"

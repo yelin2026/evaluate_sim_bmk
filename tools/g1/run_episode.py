@@ -1461,6 +1461,32 @@ def save_video(frames):
 target = ctrl["target"].copy() if FLOATING else robot.get_joint_positions().copy()
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 WALL_DL = float(os.environ.get("BMK_WALL_DEADLINE") or 0)
+# 被测方宣布完成 / 放弃（12-09 G1 A 轨；同 G2 的 bmk/adapters/geniesim_launch._policy_done）：技能服务写 BMK_POLICY_DONE_FILE
+# （JSON，status = complete / abandon）后再给判定 BMK_POLICY_DONE_GRACE_S 仿真秒（缺省 5）；到点还没判成功就判失败、结束回合，
+# end_reason = policy_complete_unverified / policy_abandon，不空转到 t_max
+POLICY_DONE = {"path": os.environ.get("BMK_POLICY_DONE_FILE") or "", "grace": float(os.environ.get("BMK_POLICY_DONE_GRACE_S") or 5),
+               "t0": None, "status": None}
+
+
+def policy_done_check(now):
+    """返回结束原因（到点没判成功）或 None。"""
+    pd = POLICY_DONE
+    if not pd["path"] or hook.judge is None or hook.judge.done or not os.path.exists(pd["path"]):
+        return None
+    if pd["t0"] is None:
+        try:
+            pd["status"] = json.load(open(pd["path"])).get("status") or "complete"
+        except Exception:
+            pd["status"] = "complete"
+        pd["t0"] = now
+        log(f"policy declared {pd['status']} at t={now:.1f} s; judging for {pd['grace']} more s")
+        return None
+    if now - pd["t0"] >= pd["grace"]:
+        reason = "policy_abandon" if pd["status"] == "abandon" else "policy_complete_unverified"
+        hook.judge._finish(False, reason)
+        log(f"judge not passed {pd['grace']} s after the policy declared {pd['status']}: {reason}, episode ended")
+        return reason
+    return None
 fall_steps = 0
 if FLOATING:
     from tools.g1.base_goal import BaseGoal
@@ -1695,6 +1721,10 @@ try:
                 break
             # 墙钟截止（BMK_WALL_DEADLINE，统一流程的每回合墙钟上限；12-09）：到点正常结束、照常出判定结果（报告记“未完成”），
             # 不等外层 timeout 杀进程（杀掉就没有 result.json，回合判无效）
+            pd_end = policy_done_check(hook._t_now or sim_time)
+            if pd_end:
+                done, end_reason = True, pd_end
+                break
             if WALL_DL and time.time() >= WALL_DL:
                 done, end_reason = True, "wall_deadline"
                 log(f"wall deadline BMK_WALL_DEADLINE reached at t={sim_time:.2f} s: episode ended")
