@@ -18,6 +18,7 @@ RUN_ID=$1; DEADLINE_STR=$2; FILTER=${3:-.}
 . "$(dirname "$0")/site.sh"
 # A 轨每回合墙钟上限缺省 30 分钟（12-04 用户定，原 40）：12-03/04 三轮 46 个成功回合中位 8.8 分钟、90% 在 23 分钟内；
 # 降到 30 分钟丢 3 个成功回合，失败回合少跑约 300 分钟。EP_WALL_MAX_MIN 可改；不是 A 轨时不设上限（照旧按截止时间分）
+EP_WALL_USER=${EP_WALL_MAX_MIN:-}   # 用户给的（G1 的缺省 60 分钟不被 A 轨的 30 分钟盖掉）
 [ "${TRACK:-}" = A ] && EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-30}
 # A 轨（技能 + Gemini，不用 Claude Code 额度）本机缺省同时跑 24 个回合（12-05 用户定；= 4 卡 × 每卡 6 槽，线程补丁 +
 # 渲染超时下限之后两台各 24 个实测零重排队）。其它轨道仍按 11-24 的 3 个（下面 PAR）。A_MAX_PARALLEL 改 A 轨缺省
@@ -43,7 +44,7 @@ if [ "$ROBOT" = g1 ]; then
   [ -f "$A2F_ROBOTS/$A2A_CONFIG" ] || { echo "[batch] G1：Agent2FootAct 不在 $CODE_HOST/third_party/Agent2FootAct（先 tools/g1/a2a/fetch_agent2footact.sh）或没有模板 $A2A_CONFIG"; exit 3; }
   # G1 每回合墙钟上限缺省 60 分钟（行走 + SONIC，仿真比 G2 慢）；同时跑的回合数受 Agent2FootAct 端口限制：
   # 只能用 18979–18988（5 对端口，18975–18978 是别的运控窗口的），所以本机最多 5 个
-  EP_WALL_MAX_MIN=${EP_WALL_MAX_MIN:-60}
+  EP_WALL_MAX_MIN=${EP_WALL_USER:-60}
   G1_PORTS=(${G1_PORTS:-18979 18981 18983 18985 18987})
   MAX_PARALLEL=${MAX_PARALLEL:-${#G1_PORTS[@]}}
   [ "$MAX_PARALLEL" -gt ${#G1_PORTS[@]} ] && MAX_PARALLEL=${#G1_PORTS[@]}

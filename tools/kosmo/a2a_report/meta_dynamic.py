@@ -77,7 +77,10 @@ def overrides(data_dir):
     store = any("sandbox/store" in (s or "") for s in scenes)
     g1 = str(plat or "").startswith("g1")      # 12-09 G1 并进统一流程：Agent2FootAct 桥 + GEAR-SONIC，不经 genie_sim
 
-    if g1:
+    if g1 and track_a:     # 12-09：G1 也跑 A 轨（g2_agent 的技能经 tools/g1/a2a/g1_skill_serve.py 接到 Agent2FootAct）
+        dut = "被测模型（规划）+ Agent2FootAct（G1 版 Agent2Act + 桥）· A 技能轨：模型调原子技能和导航技能（同 G2 的技能代码，G1 参数），GEAR-SONIC 全身控制执行"
+        access = "头部 D435i RGB-D、两腕相机、本体关节和底盘定位；不给物体真值"
+    elif g1:
         dut = "被测模型（规划）+ Agent2FootAct（G1 版 Agent2Act + 桥）· motion 模式：模型给手的位姿、夹爪和行走目标，GEAR-SONIC 全身控制执行"
         access = "头部 D435i RGB-D、两腕相机、本体关节和底盘里程计；不给物体真值"
     elif track_a:
@@ -120,7 +123,8 @@ def overrides(data_dir):
         chain = [
             ("G1 运行器", "tools/g1/run_episode.py：直接开评测包的任务 USD，Isaac Sim 6.2，物理 200 Hz / 控制 25 Hz，GEAR-SONIC 行走 + Dex1"),
             ("判定钩子", "BmkJudgeHook（和 G2 同一个）：按评测包判定卡在线判定、录像、墙钟截止；G1 不存档（隔离做不了）"),
-            ("Agent2FootAct", "G1 版 Agent2Act + 桥（third_party/Agent2FootAct，提交记在 tools/g1/a2a/AGENT2FOOTACT_COMMIT），motion 模式"),
+            ("Agent2FootAct", "G1 版 Agent2Act + 桥（third_party/Agent2FootAct，提交记在 tools/g1/a2a/AGENT2FOOTACT_COMMIT），"
+                              + ("A 技能轨服务（g2_agent 的原子技能 + 导航技能，SKILL_ROBOT=g1_dex1）" if track_a else "motion 模式")),
             ("规划模型", "、".join(sorted({(e.get("planner") or {}).get("model") or "—" for e in valid}))),
         ]
     batch = [
@@ -135,5 +139,5 @@ def overrides(data_dir):
     return {
         "ROBOT_SHORT": robot_short, "COVER": cover, "VERSIONS": versions, "CHAIN": chain, "BATCH": batch, "P110_ENV": env,
         "SUITE_SHORT": "商超 BMK" if store else "BMK",
-        "EYEBROW": ("商超具身 BMK · " if store else "具身 BMK · ") + ("宇树 G1 · motion 模式" if g1 else "A 技能轨" if track_a else "motion 模式"),
+        "EYEBROW": ("商超具身 BMK · " if store else "具身 BMK · ") + ("宇树 G1 · " + ("A 技能轨" if track_a else "motion 模式") if g1 else "A 技能轨" if track_a else "motion 模式"),
     }
