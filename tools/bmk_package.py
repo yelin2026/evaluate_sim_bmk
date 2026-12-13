@@ -9,6 +9,9 @@
   bmkgen-eval-r1pro/1  星海图 R1 Pro：自带夹爪（默认，configs/r1pro_gripper.json，robot/galaxea_r1pro/r1pro_gripper.usda）
                        或 Wuji 灵巧手（configs/r1pro_hand.json，r1pro_wuji.usda）；tools/r1pro/run_episode.py --hand-cfg +
                        bmk/adapters/isaac_r1pro.py；机器人 USD 由 bmk-robot-galaxea-r1pro tools/build_r1pro_wuji.py [--ee gripper] 生成
+  bmkgen-eval-arx_x5/1 ARX X5 双臂（桌沿固定，RoboDojo dual_x5）：tools/arx_x5/run_episode.py + bmk/adapters/isaac_arx_x5.py
+                       + configs/arx_x5_gripper.json；机器人 USD robot/arx_x5/arx_x5_dual.usd 由 bmk-robot-arx-x5
+                       tools/build_arx_x5.py 生成
 
 
 generative-sim-bmk（https://github.com/yelin2026/generative-sim-bmk）的 `python -m bmkgen.cli export <项目>` 产出一个评测包：
@@ -47,11 +50,13 @@ import time
 from collections import Counter, defaultdict
 
 FORMAT = "bmkgen-eval/1"
-FORMATS = {"bmkgen-eval/1": "genie", "bmkgen-eval-g1/1": "g1", "bmkgen-eval-r1pro/1": "r1pro"}   # 格式 -> 怎么跑
+FORMATS = {"bmkgen-eval/1": "genie", "bmkgen-eval-g1/1": "g1", "bmkgen-eval-r1pro/1": "r1pro",
+           "bmkgen-eval-arx_x5/1": "arx_x5"}   # 格式 -> 怎么跑
 PARTS = (("repo", "repo"), ("genie_sim", "genie_sim"), ("genie_sim_assets", "assets"))   # 包里的目录 -> 装到哪
 # 本仓库里要有的 runner 文件（G1 / R1 Pro 的回合不走 genie_sim）
 RUNNER_FILES = {"g1": ["tools/g1/run_episode.py", "bmk/adapters/isaac_g1.py"],
-                "r1pro": ["tools/r1pro/run_episode.py", "bmk/adapters/isaac_r1pro.py"]}   # + the manifest's hand_cfg
+                "r1pro": ["tools/r1pro/run_episode.py", "bmk/adapters/isaac_r1pro.py"],   # + the manifest's hand_cfg
+                "arx_x5": ["tools/arx_x5/run_episode.py", "bmk/adapters/isaac_arx_x5.py", "configs/arx_x5_gripper.json"]}
 ROBOT_CFG_REL = "source/geniesim_benchmark/src/geniesim_benchmark/app/robot_cfg"   # genie 机器人配置（GENIE_SIM_DIR 下）
 RUN_HINT = {
     "genie": "MANIFEST={man} bash tools/bmk.sh run \"<截止时间>\" [任务过滤正则]",
@@ -61,6 +66,9 @@ RUN_HINT = {
     "r1pro": "每个 layout：BMK_SPEC=<spec> BMK_CONTRACT=<contract> BMK_BINDINGS='<bindings json>' python3 tools/r1pro/run_episode.py "
              "--task <task> --scene /geniesim_assets/<scene_usd> --hand-cfg <hand_cfg> --policy <host:port> --max-s <t_max_steps / control_hz>"
              "（字段见 manifest {man}；参考解：bmk-robot-galaxea-r1pro tools/r1pro_episode.sh）",
+    "arx_x5": "每个 layout：BMK_SPEC=<spec> BMK_CONTRACT=<contract> BMK_BINDINGS='<bindings json>' python3 tools/arx_x5/run_episode.py "
+              "--task <task> --scene /geniesim_assets/<scene_usd> --policy <host:port> --max-s <t_max_steps / control_hz>"
+              "（字段见 manifest {man}；参考解：bmk-robot-arx-x5 tools/x5_episode.sh）",
 }
 
 
