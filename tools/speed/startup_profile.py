@@ -22,14 +22,19 @@ import statistics
 import sys
 
 EXT_RE = re.compile(r"^\[(\d+\.\d+)s\] \[ext: ")
+PAYLOAD_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+.*Sending payload to server")
 CARB_RE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \[Info\] \[carb\] Logging to file")
 GAP_RE = re.compile(r"^\[(\d+\.\d+)s\] (.*)")
 
 
-def sim_log_marks(path: str) -> tuple[float | None, float | None, list[tuple[float, str]]]:
-    """返回 (Kit 日志起始的绝对时间, 最后一条 ext 的相对秒, 全部带时刻的行)。"""
+def sim_log_marks(path: str):
+    """返回 (Kit 日志起始的绝对时间, 最后一条 ext 的相对秒, 带时刻的行, 第一次向策略服务发观测的时间)。
+
+    最后一项当作"仿真起来了"的时刻：和 agent2act 的 connection open 在 139 个历史回合上差 ±1 s，
+    而且参考解回合没有 agent2act.jsonl，只有这个标记两种策略都有。"""
     carb = None
     last_ext = None
+    payload = None
     rows: list[tuple[float, str]] = []
     try:
         with open(path, errors="replace") as fh:
@@ -46,9 +51,15 @@ def sim_log_marks(path: str) -> tuple[float | None, float | None, list[tuple[flo
                     rows.append((float(m.group(1)), m.group(2)[:90]))
                     if EXT_RE.match(line):
                         last_ext = float(m.group(1))
+                elif payload is None:
+                    m = PAYLOAD_RE.match(line)
+                    if m:
+                        payload = datetime.datetime.strptime(
+                            m.group(1), "%Y-%m-%d %H:%M:%S"
+                        ).replace(tzinfo=datetime.timezone.utc).timestamp()
     except FileNotFoundError:
-        return None, None, []
-    return carb, last_ext, rows
+        return None, None, [], None
+    return carb, last_ext, rows, payload
 
 
 def episode(ep_dir: str) -> dict | None:
@@ -65,9 +76,12 @@ def episode(ep_dir: str) -> dict | None:
     start = float(start)
     end = float(end) if end else None
 
-    ready = None
+    carb, last_ext, rows, payload = sim_log_marks(os.path.join(ep_dir, "sim.log"))
+    ready = payload
     a2a = os.path.join(ep_dir, "agent2act.jsonl")
-    if os.path.exists(a2a):
+    if ready is not None:
+        a2a = ""
+    if a2a and os.path.exists(a2a):
         with open(a2a, errors="replace") as fh:
             for line in fh:
                 if '"connection open"' not in line:
@@ -83,7 +97,6 @@ def episode(ep_dir: str) -> dict | None:
     if ready is None:
         return None
 
-    carb, last_ext, rows = sim_log_marks(os.path.join(ep_dir, "sim.log"))
     pre = (carb - start) if carb else None
     kit = last_ext
     scene = (ready - (carb + kit)) if (carb and kit is not None) else None
