@@ -17,6 +17,7 @@ CODE=${CODE:?}
 A2A_CFG=${A2A_CFG:-r1pro_wuji_gemini_argon.json}; LLM_PORT=${LLM_PORT:-}
 CONTROL_HZ=${CONTROL_HZ:-30}; CAMS=${CAMS:-head,left_wrist,right_wrist}; MAX_S=${MAX_S:-180}
 GRASP=${GRASP:-power}; HAND_CFG=${HAND_CFG:-$CODE/configs/r1pro_dual_wuji.json}
+ROBOT_USD=${ROBOT_USD:-}      # two-hand build for a task file written for one hand
 SPEC=${SPEC:-}; BINDINGS_FILE=${BINDINGS_FILE:-}; CONTRACT=${CONTRACT:-}
 A2A_DIR=${A2A_DIR:-/workspace/source/agent2act}
 A2A=$CODE/tools/r1pro/a2a
@@ -59,12 +60,13 @@ busy $((PB + 1)) || { echo "bridge not listening" > "$W/preflight_failed"; tail 
 LEFT=86400; [ "$DEADLINE" -gt 0 ] && LEFT=$(( DEADLINE - $(date +%s) ))
 cd "$CODE"
 VID=(); [ "${VIDEO:-1}" = 1 ] && VID=(--video "$W/video")
+RU=(); [ -n "$ROBOT_USD" ] && RU=(--robot-usd "$ROBOT_USD")
 [ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
 [ -n "$BINDINGS_FILE" ] && export BMK_BINDINGS="$(cat "$BINDINGS_FILE")"
 [ -n "$SPEC" ] && export BMK_SPEC="$SPEC"
 BMK_OUT="$W/hook" timeout "$LEFT" python3 "$CODE/tools/r1pro/run_episode.py" --task "$TASK" --scene "$SCENE" \
   --policy "127.0.0.1:$((PB + 1))" --control-hz "$CONTROL_HZ" --cams "$CAMS" --depth --max-s "$MAX_S" \
-  --hand-cfg "$HAND_CFG" "${VID[@]}" > "$W/sim.log" 2>&1
+  --hand-cfg "$HAND_CFG" "${RU[@]}" "${VID[@]}" > "$W/sim.log" 2>&1
 echo $? > "$W/sim_rc"
 date +%s > "$W/end_epoch"
 kill $BR $SRV 2>/dev/null

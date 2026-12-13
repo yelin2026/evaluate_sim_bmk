@@ -42,6 +42,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True)
 ap.add_argument("--level", default="L0")
 ap.add_argument("--scene", required=True, help="task USD (bmkgen robots/r1pro_task.py)")
+ap.add_argument("--robot-usd", default="", help="replace /World/Robot's reference, e.g. the two-hand build "
+                                                "r1pro_wuji_dual.usda in a task file written for one hand")
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
 ap.add_argument("--max-s", type=float, default=60.0)
 ap.add_argument("--physics-hz", type=float, default=120.0)
@@ -125,6 +127,16 @@ omni.usd.get_context().open_stage(str(usd))
 for _ in range(10):
     app.update()
 stage = omni.usd.get_context().get_stage()
+if args.robot_usd:        # swap the robot build (one hand / two hands / gripper) without rewriting the task file
+    _rp = stage.GetPrimAtPath(ROBOT_ROOT)
+    _refs = _rp.GetMetadata("references")
+    _old = [r.assetPath for r in (_refs.prependedItems if _refs else [])] + \
+           [r.assetPath for r in (_refs.explicitItems if _refs else [])]
+    _rp.GetReferences().ClearReferences()
+    _rp.GetReferences().AddReference(str(Path(args.robot_usd).resolve()))
+    for _ in range(5):
+        app.update()
+    log(f"robot USD {_old} -> {args.robot_usd}")
 layer_data = stage.GetRootLayer().customLayerData
 init_deg = dict(layer_data.get("init_joint_positions_deg", {}))
 if args.init_arms == "tucked":

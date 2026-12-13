@@ -33,11 +33,11 @@ cameras:
     focal_length_mm: 15.06                # = fx * aperture / width
     clipping_m: [0.05, 20.0]
     # mount frame = parent_link; the camera looks from mount_pos towards look_at (pxr SetLookAt), both in that frame.
-    # PROVISIONAL: zed_link's own axes have not been checked against the USD; the first smoke run must show the
-    # scene in front of the robot in video/head (tools/r1pro/a2a/README.md).
+    # zed_link is already an optical frame (measured on r1pro_wuji_dual.usda, 12-13: its +z is forward and 20 deg
+    # down in base_link, +y is down, +x is to the robot's right), so the camera looks along +z with up = -y.
     mount_pos: [0.0, 0.0, 0.0]
-    look_at: [1.0, 0.0, -0.25]
-    up: [0.0, 0.0, 1.0]
+    look_at: [0.0, 0.0, 1.0]
+    up: [0.0, -1.0, 0.0]
     rgb: true
     depth: true                           # uint16 millimetres, distance to image plane, 0 = no return
     default_on: true
@@ -50,10 +50,11 @@ cameras:
     horizontal_aperture_mm: 20.955
     focal_length_mm: 15.06
     clipping_m: [0.01, 5.0]
-    # link7 frame: the hand is bolted at (-0.0295, 0, -0.03), fingers point -z, palm normal +y (right hand; the left
-    # hand is mirrored, so its palm normal is -y). The camera sits behind the hand and looks along the fingers.
-    mount_pos: [0.0, -0.06, 0.02]
-    look_at: [0.0, 0.0, -0.22]
+    # link7 frame: the hand is bolted at (-0.0295, 0, -0.03) and the power-grasp TCP sits at (-0.03, -0.056, -0.13)
+    # on the left (+y on the right). The camera sits on the back of the hand and looks at that TCP, image up = +z
+    # (towards the forearm).
+    mount_pos: [-0.03, 0.124, -0.01]
+    look_at: [-0.03, -0.056, -0.13]
     up: [0.0, 0.0, 1.0]
     rgb: true
     depth: false
@@ -61,5 +62,5 @@ cameras:
   right_wrist:
     parent_link: right_arm_link7
     same_as: left_wrist
-    mount_pos: [0.0, 0.06, 0.02]
-    look_at: [0.0, 0.0, -0.22]
+    mount_pos: [-0.03, -0.124, -0.01]
+    look_at: [-0.03, 0.056, -0.13]
