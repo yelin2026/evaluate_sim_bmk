@@ -104,7 +104,7 @@ SPA=(); [ -n "$SP" ] && SPA=("--start-pose=$SP")
 [ -n "$SCENE" ] && SPA+=(--scene "$SCENE")
 [ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
 # 本机 Kit 缓存（12-14 起宿主机模式缺省打开，同 G2；BMK_LOCAL_KIT_CACHE=0 关）：tools/kosmo/local_kit_cache.sh；run_episode.py 读 BMK_KIT_ARGS
-. "$CODE/tools/kosmo/local_kit_cache.sh"
+BMK_KIT_CACHE_TAG=g1 . "$CODE/tools/kosmo/local_kit_cache.sh"
 BMK_OUT="$W/hook" BMK_SPEC="$CODE/$SPEC" BMK_BINDINGS="$(cat "$W/bindings.json")" \
   timeout "$LEFT" python3 "$CODE/tools/g1/run_episode.py" --task "$TASK" --level "$LEVEL" --policy "127.0.0.1:$((PB + 1))" \
   --base "$BASE" --control-hz "$CONTROL_HZ" --cams "$CAMS" --depth --max-s "$MAX_S" "${SPA[@]}" "${VID[@]}" > "$W/sim.log" 2>&1

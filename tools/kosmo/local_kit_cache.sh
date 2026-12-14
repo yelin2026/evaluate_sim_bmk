@@ -12,7 +12,10 @@
 # =<目录> 指定位置。驱动缓存上限 BMK_SHADER_CACHE_MB（缺省 20000）。
 LKC=${BMK_LOCAL_KIT_CACHE:-}
 [ -z "$LKC" ] && { [ -n "${RUNS_DIR:-}" ] && LKC=1 || LKC=0; }
-[ "$LKC" = 1 ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
+# 按 Kit 配置分开放：G1（tools/g1/run_episode.py）和 G2（genie_sim）启动参数不同（G2 关了 UJITSO 贴图转换、渲染设置也不同），
+# 12-14 mm-dev8 实测两者同时用同一份本机缓存时 RTX 初始化卡 140 s 左右（2 次里 2 次；两个 G2 同时用没卡，关掉本机缓存也没卡）。
+# 回合脚本 source 前设 BMK_KIT_CACHE_TAG（G1 = g1，缺省 g2）。
+[ "$LKC" = 1 ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)_${BMK_KIT_CACHE_TAG:-g2}
 [ "$LKC" = 0 ] && LKC=
 if [ -n "$LKC" ]; then
   mkdir -p "$LKC/DerivedDataCache" "$LKC/nv_shadercache"
