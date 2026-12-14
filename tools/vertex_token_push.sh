@@ -14,11 +14,17 @@ r=json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token",data=u
 print(r["access_token"]); print(d.get("quota_project_id",""))'
 while true; do
   fail=0
+  # 先换令牌（只在内存里），换不到就整轮不推：12-14 换令牌 400 时 python 不输出，远端 read 读到空串照样写文件、
+  # 照样回 ok —— 好令牌被空文件盖掉，日志还记“已推送”
+  if ! minted=$(python3 -c "$MINT" 2>&1) || [ "$(printf '%s\n' "$minted" | head -1 | wc -c)" -lt 20 ]; then
+    echo "[token] $(date '+%F %T') 换令牌失败，本轮不推（${minted:0:160}）"
+    sleep 60; continue
+  fi
   for t in "$@"; do
     host=${t%%:*}; path=${t#*:}
-    # 远端：第一行令牌写 <path>，第二行项目写 <path>.project；先写临时文件再改名，代理读不到半截
-    if out=$(python3 -c "$MINT" | ssh -T -o BatchMode=yes -o ConnectTimeout=20 "$host" \
-        "umask 077; mkdir -p \"\$(dirname '$path')\"; { read -r tok; read -r prj; printf %s \"\$tok\" > '$path.new' && mv '$path.new' '$path'; printf '%s\n' \"\$prj\" > '$path.project'; echo ok; }" 2>&1) && [ "$out" = ok ]; then
+    # 远端：第一行令牌写 <path>，第二行项目写 <path>.project；先写临时文件再改名，代理读不到半截；令牌为空不写
+    if out=$(printf '%s\n' "$minted" | ssh -T -o BatchMode=yes -o ConnectTimeout=20 "$host" \
+        "umask 077; mkdir -p \"\$(dirname '$path')\"; { read -r tok && [ -n \"\$tok\" ] || { echo empty; exit 1; }; read -r prj; printf %s \"\$tok\" > '$path.new' && mv '$path.new' '$path'; printf '%s\n' \"\$prj\" > '$path.project'; echo ok; }" 2>&1) && [ "$out" = ok ]; then
       echo "[token] $(date '+%F %T') → $host 已推送"
     else
       echo "[token] $(date '+%F %T') → $host 推送失败（${out:0:120}）"; fail=1

@@ -468,6 +468,32 @@ def _welded_chassis_noop():
     P._bmkgen_welded = True
 
 
+def _fill_missing(reader, s) -> None:
+    """No node positions this frame (the deformable view is not ready for the first ~0.3 s, or a read error). The judge
+    must not see the keys missing: coverage_le reads a missing region as 1.0, so the negated steps -- grasp
+    `not coverage_le(cloth.pinned, 0.5)` and lift -- passed in those frames (12-14: every DFM episode of the 12-07 eval
+    with progress 0.5 / 0.67 had 5-7 such frames at the start, every one with progress 0 had none). Hold the last
+    reading; before the first one the cloth is at rest: nothing pinned, nothing lifted. out / uncover / corner_d / area
+    stay missing = 1.0, which is their at-rest value (outside the container, uncovered, unfolded, full area)."""
+    last = getattr(reader, "_cloth_last", None)
+    s.coverage.update(last if last else {"cloth.pinned": 0.0, "cloth.lift": 0.0})
+
+
+def fill_missing_states(states) -> int:
+    """Offline counterpart of _fill_missing for recorded states (reports re-judge states.jsonl; episodes recorded before
+    12-14 have the gap). No-op when no frame carries cloth signals. Returns the number of frames filled."""
+    if not any("cloth.pinned" in (s.coverage or {}) for s in states):
+        return 0
+    last, n = None, 0
+    for s in states:
+        if "cloth.pinned" in s.coverage:
+            last = {k: v for k, v in s.coverage.items() if k.startswith("cloth.")}
+        else:
+            s.coverage.update(last if last else {"cloth.pinned": 0.0, "cloth.lift": 0.0})
+            n += 1
+    return n
+
+
 def install(cfg_json: Optional[str] = None) -> None:
     """StateReader.read appends the cloth signals (WorldState.coverage); pin device fix; welded-base chassis no-op"""
     cfg = json.loads(cfg_json or os.environ.get("BMK_CLOTH") or "{}")
@@ -495,10 +521,13 @@ def install(cfg_json: Optional[str] = None) -> None:
             cp = getattr(self.api, "cloth_pin", None)
             pos = cp._get_cloth_nodal_positions() if cp is not None else None
             if pos is None:
+                _fill_missing(self, s)
                 return s
             P = pos.detach().cpu().numpy()
             pinned = sum(1 for a in ("left", "right") if cp._arm_state[a]["idx"] is not None)
-            s.coverage.update(sig[1].compute(P, s.objects, pinned))
+            cur = sig[1].compute(P, s.objects, pinned)
+            s.coverage.update(cur)
+            self._cloth_last = cur
             out = _REC.get("out")
             if out is not None and REC_HZ > 0:
                 rec = _REC.get("rec")
@@ -513,7 +542,9 @@ def install(cfg_json: Optional[str] = None) -> None:
                 os.makedirs(dump, exist_ok=True)
                 np.save(os.path.join(dump, f"nodes_{t:07.2f}.npy"), P)
                 self._cloth_dump_t = t + 2.0
-        except Exception as e:  # noqa: BLE001 - never break the judge; the signal is then missing (reads as failing)
+        except Exception as e:  # noqa: BLE001 - never break the judge; hold the last reading (see _fill_missing)
+            if "cloth.pinned" not in s.coverage:
+                _fill_missing(self, s)
             n = getattr(self, "_cloth_err", 0)
             if n < 5:
                 print(f"[bmkgen] cloth signals t={t:.2f}: {type(e).__name__}: {e}", flush=True)
