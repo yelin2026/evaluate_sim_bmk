@@ -34,6 +34,8 @@ def why_missing(D, *switches) -> str:
     off = [s for s in switches if str(sw.get(s, "")) == "0"]
     if off:
         return f"这批跑的时候关掉了：{'、'.join(f'{s}=0（{NAMES.get(s, s)}）' for s in off)}"
+    if "CTRACK" in switches and (fu.get("ctrack_skip") or "").strip():
+        return f"这批开了 C 轨，但没跑成：{fu['ctrack_skip'].strip()}"
     if not sw:
         return f"这批的自动跟进里没有{what}：跟进时用的评测代码还没有这一项。可用 tools/kosmo/diag_followup.sh launch &lt;批次&gt; 补跑"
     return f"这批的自动跟进开了{what}，但没有产出结果，看 &lt;链式输出&gt;/followup/followup.log"
