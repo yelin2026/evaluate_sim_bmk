@@ -216,22 +216,8 @@ export BMK_OUT="$W/hook" BMK_SPEC="$(cpath "$SPEC")" BMK_BINDINGS="$(cat "$BIND_
 export BMK_SETTLE_TIMEOUT=${BMK_SETTLE_TIMEOUT-1.0}
 # 宿主机模式：共享 CPFS 贴图转换缓存并发偶发卡死（见 bmk/adapters/geniesim_launch._kit_args），缺省绕开 OVTex；BMK_KIT_ARGS= 恢复原行为
 [ -n "${RUNS_DIR:-}" ] && export BMK_KIT_ARGS=${BMK_KIT_ARGS-"--/UJITSO/textures=false"}
-# 本机 Kit 缓存（12-07 测速）：宿主机模式下 Kit 的两份启动缓存都在 CPFS 上、三台开发机所有回合共用 ——
-#   驱动着色器缓存（/isaac-sim/kit/cache/nv_shadercache，上限 4000 MB，三台机器的条目互相挤掉，日志“95 percent of the
-#   driver's shadercache size limit”，n27 那轮 mm-dev8 渲染初始化 + 首帧平均约 110 s，mm-dev4 低并发时约 6 s）；
-#   UJITSO 派生数据缓存（DerivedDataCache，含 PhysX 碰撞网格 cook 结果）。
-# BMK_LOCAL_KIT_CACHE=<本机目录> 把两者放到本机盘（缺省不开 = 原来的 CPFS 共享缓存；=1 用 /tmp/bmk_kitcache_<uid>）。
-# 每台机器每个场景第一次起会冷编一遍（12-07 实测冷启动 228 s / 热 120 s）。mm-dev4b 单独起时 CPFS 缓存本来就热，本机缓存
-# 没有差别（120 s 对 119 s）；只对 mm-dev8 那种三台机器互相挤缓存的情况有用，还没在 mm-dev8 上验证，所以不缺省打开
-LKC=${BMK_LOCAL_KIT_CACHE:-}
-[ "$LKC" = 1 ] && LKC=${TMPDIR:-/tmp}/bmk_kitcache_$(id -u)
-[ "$LKC" = 0 ] && LKC=
-if [ -n "$LKC" ]; then
-  mkdir -p "$LKC/DerivedDataCache" "$LKC/nv_shadercache"
-  # Kit 自己设驱动缓存路径（__GL_SHADER_DISK_CACHE_PATH 会被它覆盖），要用 /rtx/shaderDb/driverShaderCachePath 指过去
-  export BMK_KIT_ARGS="${BMK_KIT_ARGS:-} --/UJITSO/datastore/localCachePath=$LKC/DerivedDataCache --/rtx/shaderDb/driverShaderCachePath=$LKC/nv_shadercache --/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000} --/persistent/renderer/shadercache/driverDiskCache/sizeInMB=${BMK_SHADER_CACHE_MB:-20000}"
-  echo "$LKC" > "$W/local_kit_cache"
-fi
+# 本机 Kit 缓存（12-07 测速，12-14 起宿主机模式缺省打开；BMK_LOCAL_KIT_CACHE=0 关）：见 tools/kosmo/local_kit_cache.sh
+. "$CODE/tools/kosmo/local_kit_cache.sh"
 # Kit 模块索引缓存（12-09 测速，bmk/adapters/geniesim_launch._import_cache）：存本机 /tmp，启动少走一遍 CPFS 上的扩展目录
 # （单独启动 refresh_cache 18 s → 0.3 s）。BMK_IMPORT_CACHE=0 关；=<文件> 指定位置
 BIC=${BMK_IMPORT_CACHE:-1}
