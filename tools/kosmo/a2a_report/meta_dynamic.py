@@ -97,8 +97,11 @@ def overrides(data_dir):
         dut = "被测模型（规划）+ Agent2Act（genie_sim 自带）· motion 模式：模型直接给末端位姿"
         access = "头部 / 两腕 RGB-D；不给物体真值"
     # 评测包自带运行器跑的批次：没有模型也没有 Agent2Act，被测方就是回合自己写的那一套（12-14）
-    stacks = sorted({e.get("planner_stack") for e in valid if e.get("planner_stack")})
-    pkg_runner = bool(stacks) and not any((e.get("planner") or {}).get("model") for e in valid)
+    # 正向识别（回合写明 runner=package 或 planner_stack 是评测包运行器），不按「没解析出模型名」反推（12-14 复查）
+    _pkg = [e for e in valid if e.get("runner") == "package"
+            or str(e.get("planner_stack") or "").startswith(("评测包自带运行器", "package runner"))]
+    stacks = sorted({e.get("planner_stack") for e in _pkg if e.get("planner_stack")})
+    pkg_runner = bool(valid) and len(_pkg) == len(valid)
     if pkg_runner:
         dut = "、".join(stacks)
         access = "按回合运行器给的观测（这批不经 Agent2Act）"

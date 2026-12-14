@@ -414,6 +414,16 @@ def planner_tag(e):
     return f"{model_short(pl.get('model'))} · {pl.get('effort') or '—'}" if pl.get("model") else ""
 
 
+PKG_RUNNER_PREFIX = ("评测包自带运行器", "package runner")
+
+
+def is_package_runner(e) -> bool:
+    """这一局是评测包自带的运行器跑的（不经 Agent2Act、没有规划模型）。
+    12-14 复查：原来按「解析不出模型名」反推，正常 A2A 批次只要模型名没解析出来就会被误标成评测包；
+    现在只认回合自己写明的：episode.json 的 runner == "package"，或 planner_stack 以上面的前缀开头"""
+    return e.get("runner") == "package" or str(e.get("planner_stack") or "").startswith(PKG_RUNNER_PREFIX)
+
+
 def dut_short_of(eps, default):
     """被测方短名：各回合用到的模型（多个时并列，说明是混合批次）。"""
     ms = []
@@ -424,7 +434,7 @@ def dut_short_of(eps, default):
     if not ms:
         # 评测包自带运行器跑的批次：没有模型，被测方就是回合写的那一套，别退回静态默认值
         # （不然标题和封面会写成 Opus 5.5 + Agent2Act，一个没跑过的系统，12-14）
-        stacks = sorted({re.sub(r"（.*", "", e["planner_stack"]) for e in eps if e.get("planner_stack")})
+        stacks = sorted({re.sub(r"（.*", "", e["planner_stack"]) for e in eps if is_package_runner(e)})
         return " / ".join(stacks) if stacks else default
     agent = "Agent2FootAct" if any(str(e.get("platform") or e.get("robot") or "").startswith("g1") or str(e.get("task", "")).startswith(("g1a2a_", "bmkgen_g1_"))
                                    for e in eps) else "Agent2Act"     # 12-09：G1 经 Agent2FootAct（G1 版 Agent2Act + 桥）

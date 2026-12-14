@@ -10,6 +10,7 @@
 """
 import argparse
 import json
+import re
 import sys
 import time
 import traceback
@@ -20,6 +21,38 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from package_sim import PackageEpisode, load_policy, perturb_start  # noqa: E402
+
+# 手指连杆的碰撞路径：/World/Robot/<left|right>_hand/<l|r>_<手指>_<节段>/...（Wuji 手；12-14 从场景 USD 列出来的）
+FINGER_RE = re.compile(r"/World/Robot/(left|right)_hand/[lr]_(thumb|index_finger|middle_finger|ring_finger|pinky)_")
+LIFT_M = 0.03       # 和 C 轨 object_lifted 的「抬起来了」同一阈值（bmk/offline_qa/generic.py LIFT_YES_M）
+
+
+def held_objects(touched, lifted):
+    """每只手真拿着哪些物体：{"left": {...}, "right": {...}}。
+
+    touched：{物体: 这一步和它接触的碰撞体路径集合}；lifted(物体) -> 物体底面比开局高出 LIFT_M 以上。
+    算「拿着」的两种情况：
+      - 同一只手拇指 + 至少一根别的手指都碰到它（对握）；
+      - 两只手的手指都碰到它，并且它已经离开台面（双手端）。
+    只算手指：手臂、手腕、手掌外壳蹭到不算；单手推、双手在台面上推也不算。
+    12-14 复查：原来按路径里有没有 left / right 分手，手臂连杆 left_arm_link7 也会被算成左手拿着，
+    推托盘的那段 C 轨「手里拿着吗」都标成了 yes。
+    """
+    per = {}
+    for name, paths in touched.items():
+        for p in paths:
+            m = FINGER_RE.match(p)
+            if m:
+                per.setdefault(name, {}).setdefault(m.group(1), set()).add(m.group(2))
+    held = {"left": set(), "right": set()}
+    for name, sides in per.items():
+        for side, fingers in sides.items():
+            if "thumb" in fingers and len(fingers) >= 2:
+                held[side].add(name)
+        if len(sides) == 2 and lifted(name):
+            for side in sides:
+                held[side].add(name)
+    return held
 
 
 def ffmpeg_cmd():
@@ -60,7 +93,7 @@ def run(args, app):
     hd.mkdir(parents=True, exist_ok=True)
     every = max(1, round(ep.hz / args.record_hz))
     fh = open(hd / "states.jsonl", "w", encoding="utf-8")
-    cam_K, frames, roll_max = None, [], 0.0
+    cam_K, frames, roll_max, z0 = None, [], 0.0, {}
     png_dir = args.out / "video" / "head" / "png"
     if args.video:
         cam_K = ep.enable_camera(args.video_width, args.video_height)
@@ -78,14 +111,12 @@ def run(args, app):
             # 相机带横滚（R1 Pro 的 ZED 在躯干上，随躯干转）：出题投影要按真实右轴，不能假设无横滚
             state.robot.head_right = tuple(right)
             roll_max = max(roll_max, abs(roll))
-        hands = {}
-        for name, paths in ep.touched.items():
-            for p in paths:
-                if not p.startswith("/World/Robot/"):
-                    continue
-                side = "left" if "left" in p else ("right" if "right" in p else "body")
-                hands.setdefault(side, set()).add(name)
-        state.grippers = {k: GripperState(closed=True, contacts=v, held=set(v)) for k, v in hands.items()}
+        for name, o in state.objects.items():           # 开局底面高度：判「双手端起来了」用
+            z0.setdefault(name, float(o.aabb.lo[2]))
+        held = held_objects(ep.touched,
+                            lambda n: n in state.objects and float(state.objects[n].aabb.lo[2]) - z0[n] >= LIFT_M)
+        # contacts 也只放真拿着的：C 轨出题把 contacts 或 held 里有它都当「拿着」
+        state.grippers = {k: GripperState(closed=bool(v), contacts=set(v), held=set(v)) for k, v in held.items()}
         fh.write(json.dumps(state_to_dict(state), ensure_ascii=False) + "\n")
     t_max = ep.entry["t_max_steps"]
     count = min(len(targets), t_max + 1) if targets is not None else t_max + 1
@@ -140,7 +171,7 @@ def run(args, app):
     (hd / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
     (args.out / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
     (args.out / "episode.json").write_text(json.dumps(
-        {"task": task, "robot": "r1pro_wuji_dual", "policy": args.policy, "layout": args.layout,
+        {"task": task, "robot": "r1pro_wuji_dual", "policy": args.policy, "layout": args.layout, "runner": "package",
          "planner_stack": f"评测包自带运行器（--policy {args.policy}）", "project": ep.cfg.name,
          "control_hz": ep.hz, "physics_hz": ep.hz, "t_max_steps": t_max, "spec": ep.entry["spec"],
          "start_perturb": args.perturb,

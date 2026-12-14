@@ -288,8 +288,11 @@ def key_times(states, result, per_episode):
 
 def episode_items(ep_dir, out_dir, per_episode, K):
     meta = episode_meta(ep_dir)
-    # 回合目录名未必是清单里的任务名（评测包的回合会带策略后缀），先认 episode.json 记的
-    task = meta.get("task") or Path(ep_dir).name
+    # 任务名 = 回合目录名（题号、dev/eval 划分、按任务汇总都按它）。目录名查不到清单时才退回 episode.json 记的 task：
+    # 12-14 复查——原来一律先认 episode.json，G1 回合的 episode.json 也写 task，重出老批次的题库时题号和划分都会变
+    task = Path(ep_dir).name
+    if not manifest_entry(task) and meta.get("task"):
+        task = meta["task"]
     st_f = glob.glob(f"{ep_dir}/hook/*/states.jsonl")
     fr_f = glob.glob(f"{ep_dir}/hook/*/frames.json")
     vid = glob.glob(f"{ep_dir}/video/*/head.webm") + glob.glob(f"{ep_dir}/video/*/head.mp4")
@@ -305,7 +308,7 @@ def episode_items(ep_dir, out_dir, per_episode, K):
             fr_f = [str(vf)]
     if not (st_f and fr_f and vid):
         return []
-    m = manifest_entry(task) or manifest_entry(Path(ep_dir).name)
+    m = manifest_entry(task)
     if not m and meta.get("project") and meta.get("layout"):
         for f in glob.glob(str(CODE / f"configs/bmkgen/{meta['project']}/manifest.json")):
             m = next((e for e in json.load(open(f)) if e.get("layout") == meta["layout"]), {})

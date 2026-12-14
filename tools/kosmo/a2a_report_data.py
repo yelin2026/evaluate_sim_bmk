@@ -368,6 +368,7 @@ for task, plist in sorted(parts.items()):
             "sim_s": round(states[-1].t, 2), "frames": len(states), "control_hz": meta.get("control_hz"),
             "physics_hz": epj.get("physics_hz") or m.get("physics_hz"), "policy": epj.get("policy"),
             "planner_stack": epj.get("planner_stack"), "start_perturb": epj.get("start_perturb"),
+            "runner": epj.get("runner"),
             "wall_s": wall or None, "windows": windows, "hard_stops": hard_stops, "sim_rc": rc,
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),

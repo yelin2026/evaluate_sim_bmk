@@ -74,14 +74,24 @@ def tilt_deg(q0, q):
 
 
 def bound_objects(m):
-    """清单绑定里指向物体的值。BIND_KEYS 只是排在前面的常见键名：别的 BMK（酒店整理包的
-    tissue / remote / tray）用自己的键名，12-14 前一个都出不了题，整批回合白跑。
-    不是物体 id 的值（支撑面、prim 路径）由调用方按 states 的 objects 过滤掉。"""
+    """清单绑定里指向物体的值。
+    先按 BIND_KEYS 这几个常见键名取——命中任何一个就只用它们，已有 BMK 的题目集合不变。
+    一个都没命中时（BMK 用自己的键名，如酒店整理包的 tissue / remote / tray）才放宽到绑定里所有值，
+    清单给了 objects 时只留其中的（免得把桌子、柜子这类绑定也拿来问「拿着吗」）。
+    12-14 复查：之前一律放宽，已有 BMK 会冒出「拿着桌子吗」这类题，和老题库不可比"""
     b = m.get("bindings") or {}
     out = []
-    for k in list(BIND_KEYS) + sorted(set(b) - set(BIND_KEYS)):
+    for k in BIND_KEYS:
         v = b.get(k)
         if isinstance(v, str) and v not in out:
+            out.append(v)
+    if out:
+        return out
+    # 清单的 objects 是 [{"name": ..., "usd": ...}, ...]（老清单也有直接给名字的）
+    allow = {o.get("name") if isinstance(o, dict) else o for o in (m.get("objects") or [])} - {None}
+    for k in sorted(b):
+        v = b[k]
+        if isinstance(v, str) and v not in out and (not allow or v in allow):
             out.append(v)
     return out
 

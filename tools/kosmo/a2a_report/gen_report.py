@@ -425,21 +425,20 @@ for k, rep_ in ((ISO or {}).get("tasks") or {}).items():
 
 
 def _iso_main(per):
-    """主口径：被测方优先，没有就拿参考解等非对照组；全是对照组时拿第一个"""
-    if not per:
-        return None, None
-    for d in list(per):
-        if d not in BASELINE_DEC and d != "scripted":
+    """主口径（进「隔离成功率」和「误差累积」的那一组）：只取被测方，对照组（脚本专家、空动作）永远不当主口径。
+    12-14 复查：原来全是对照组时会拿第一组顶上，于是脚本专家的成功率被当成被测方的，误差累积也拿它算"""
+    for d in per:
+        if d not in BASELINE_DEC:
             return d, per[d]
-    d = next(iter(per))
-    return d, per[d]
+    return None, None
 
 
 def _iso_cell(per):
-    """隔离格子：主口径一行，其余被测方（对照组）各一行"""
-    dec, iv = _iso_main(per)
-    if iv is None:
+    """隔离格子：(主口径那组 | None, 格子 HTML | None)。主口径一行在前，对照组各一行在后；
+    只有对照组时主口径为 None（误差累积不算），格子照样列出对照组"""
+    if not per:
         return None, None
+    dec, iv = _iso_main(per)
     def one(d, v):
         bv = v.get("by_variant") or {}
         parts = [f" <span class='note'>{E(k_)} {sum(map(bool, v_))}/{len(v_)}</span>" for k_, v_ in bv.items() if v_]
@@ -447,7 +446,8 @@ def _iso_cell(per):
         return (f"<div>{E(DEC_ZH.get(d, d))} {v['success']}/{v['n']} = {pct(v['sr'])}"
                 f"（{pct(v['ci95'][0])}–{pct(v['ci95'][1])}）{sub_}</div>")
 
-    rows_ = one(dec, iv) + "".join(one(d, v) for d, v in per.items() if d != dec)
+    rows_ = (one(dec, iv) if iv is not None else "<div class='note'>被测方未跑</div>") \
+        + "".join(one(d, v) for d, v in per.items() if d != dec)
     return iv, f"<td class='num'>{rows_}</td>"
 if ISO:
     w("<p>两种模式：<b>链式</b> = 整个任务从头跑，统计每个检查点在“前一个检查点达成”的回合里的达成率；"
@@ -480,8 +480,8 @@ for k in TASKS:
         if ISO:
             isoc = ((cell
                      + (f"<td class='num'>{100 * iv['error_accumulation']:+.0f} 点（{100 * iv['error_accumulation_ci95'][0]:+.0f}…{100 * iv['error_accumulation_ci95'][1]:+.0f}）</td>"
-                        if iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
-                    if iv else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
+                        if iv and iv.get("error_accumulation") is not None else "<td class='note'>—</td>"))
+                    if cell else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
                                 else "<td class='note'>不跑（原因见上）</td><td class='note'>—</td>" if k in ((ISO or {}).get("skipped") or {})
                                 else "<td class='note'>未跑</td><td class='note'>—</td>"))
         w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
@@ -492,14 +492,15 @@ for k in TASKS:
         if cid in done_cps:
             continue
         iv, cell = _iso_cell(_iso.get((k, cid)) or {})
-        if iv is None:
+        if cell is None:
             continue
         w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, cid))}</td>"
           f"<td class='note'>—</td><td class='note'>链式判定卡没有这个检查点</td><td class='note'>—</td>"
           f"{cell}<td class='note'>—</td></tr>")
 w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>"))
-if not any(sub.get(k) for k in TASKS):
-    w("<p class='note'>链式那几列是空的：本轮的判定卡是单张原子卡（整件事成 / 不成），没有分步检查点，"
+if ISO and not any(sub.get(k) for k in TASKS):
+    # 只在确实有隔离结果时解释；原因写成「判定结果里没有分步检查点」，不替它断定是原子卡（12-14 复查）
+    w("<p class='note'>链式那几列是空的：本轮回合的判定结果里没有分步检查点（判定卡是单张原子卡、整件事只判成 / 不成时就是这样），"
       "所以算不出链式达成率、条件成功率和误差累积；隔离那列的步是按任务自己的里程碑切的。</p>")
 w("</section>")
 
