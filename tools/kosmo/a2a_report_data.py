@@ -246,6 +246,18 @@ for task, plist in sorted(parts.items()):
     plist.sort(key=lambda x: x[0])
     m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
     if m is None:
+        # 目录名未必是清单里的任务名（评测包的回合按布局 / 策略命名）：认 episode.json 记的那个，
+        # 12-14 之前这种回合在这里被整批丢掉，报告写“0 个回合”，看不出是名字对不上
+        for _s, _r, _ep in plist:
+            _f = _ep / "episode.json"
+            if _f.exists():
+                try:
+                    m = MAN.get(json.loads(_f.read_text(encoding="utf-8")).get("task") or "")
+                except ValueError:
+                    m = None
+                if m:
+                    break
+    if m is None:
         continue
     merged, segs, seg_dirs, used = [], [], [], []
     for st0, run, ep in plist:

@@ -119,6 +119,45 @@ class PackageEpisode:
             self.sim.step(render=False)
         return self
 
+    # ---------------------------------------------------------------- 头部相机
+    # 包自带的运行器只跑物理、不渲染，所以回合没有任何画面：五层报告的视频页和 C 轨（离线推理题，
+    # 每道题就是录像里的一帧图）都没东西可用。场景里本来就有 /World/Robot/zed_link/Camera（R1 Pro 的
+    # ZED），这里把它接出来按固定频率抓帧；内参直接取相机自己的（写进 episode.json，出题时按这份投影）。
+    CAM_PATH = "/World/Robot/zed_link/Camera"
+
+    def enable_camera(self, width=640, height=400, path="", settle=6):
+        from isaacsim.sensors.camera import Camera
+        self.cam_settle = settle
+        self.cam = Camera(prim_path=path or self.CAM_PATH, resolution=(width, height))
+        self.cam.initialize()
+        for _ in range(settle):
+            self.sim.render()
+        K = np.asarray(self.cam.get_intrinsics_matrix(), float)
+        self.cam_K = {"fx": float(K[0, 0]), "fy": float(K[1, 1]), "cx": float(K[0, 2]), "cy": float(K[1, 2]),
+                      "width": int(width), "height": int(height)}
+        return self.cam_K
+
+    def head_pose(self):
+        """头部相机的世界位置、光轴方向（USD 相机看 -Z），以及横滚角（出题的投影假设无横滚）。"""
+        from pxr import UsdGeom
+        T = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(
+            self.stage.GetPrimAtPath(self.cam.prim_path))).T
+        R = T[:3, :3]
+        R = R / np.linalg.norm(R, axis=0)
+        fwd = -R[:, 2]
+        right = R[:, 0]
+        roll = float(np.degrees(np.arcsin(np.clip(right[2], -1.0, 1.0))))
+        return T[:3, 3].tolist(), fwd.tolist(), right.tolist(), roll
+
+    def grab(self):
+        """抓一帧：渲染是异步的，连渲几次再取，画面才和当前物理状态对得上（12-10 的 annotator 滞后）。"""
+        for _ in range(self.cam_settle):
+            self.sim.render()
+        rgba = self.cam.get_rgba()
+        if rgba is None or not len(rgba):
+            return None
+        return np.asarray(rgba[:, :, :3] * 255 if rgba.dtype.kind == "f" else rgba[:, :, :3], dtype=np.uint8)
+
     def observe(self):
         self._cache.Clear()
         poses = np.array([np.asarray(self._cache.GetLocalToWorldTransform(p)).T for p in self.prims])

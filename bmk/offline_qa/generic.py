@@ -74,9 +74,12 @@ def tilt_deg(q0, q):
 
 
 def bound_objects(m):
+    """清单绑定里指向物体的值。BIND_KEYS 只是排在前面的常见键名：别的 BMK（酒店整理包的
+    tissue / remote / tray）用自己的键名，12-14 前一个都出不了题，整批回合白跑。
+    不是物体 id 的值（支撑面、prim 路径）由调用方按 states 的 objects 过滤掉。"""
     b = m.get("bindings") or {}
     out = []
-    for k in BIND_KEYS:
+    for k in list(BIND_KEYS) + sorted(set(b) - set(BIND_KEYS)):
         v = b.get(k)
         if isinstance(v, str) and v not in out:
             out.append(v)

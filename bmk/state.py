@@ -94,6 +94,7 @@ class RobotState:
     motion_started_t: Optional[float] = None            # 本回合机器人第一次有动作的时刻（判“动作前追问”）
     self_collision: bool = False
     head_dir: Optional[Vec3] = None                     # 头部相机光轴方向（世界系单位向量）；判“重复搜同一区域”
+    head_right: Optional[Vec3] = None                   # 头部相机右轴（世界系）；相机带横滚时 C 轨出题按它投影
     joint_limit: List[str] = field(default_factory=list)  # 本帧贴近限位的手臂关节 "<left|right>:<关节名>"
 
 
@@ -246,6 +247,7 @@ def state_to_dict(s: WorldState) -> Dict[str, Any]:
         "human_min_dist": None if math.isinf(s.human_min_dist) else s.human_min_dist,
         "robot": {**s.robot.__dict__, "base": list(s.robot.base), "head_cam": list(s.robot.head_cam),
                   "head_dir": None if s.robot.head_dir is None else list(s.robot.head_dir),
+                  "head_right": None if s.robot.head_right is None else list(s.robot.head_right),
                   "joint_limit": list(s.robot.joint_limit)},
         "human": {"holding": sorted(s.human.holding), "contact_force": s.human.contact_force,
                   "finger_contact": s.human.finger_contact,
@@ -284,6 +286,7 @@ def state_from_dict(d: Dict[str, Any]) -> WorldState:
         robot=RobotState(**{**r, "base": tuple(r.get("base", (0, 0, 0))),
                             "head_cam": tuple(r.get("head_cam", (0, 0, 1.5))),
                             "head_dir": None if r.get("head_dir") is None else tuple(r["head_dir"]),
+                            "head_right": None if r.get("head_right") is None else tuple(r["head_right"]),
                             "joint_limit": list(r.get("joint_limit", []))}),
         human=HumanState(set(h.get("holding", [])), h.get("contact_force", 0.0), h.get("finger_contact", False),
                          inf(h.get("min_dist"))),
