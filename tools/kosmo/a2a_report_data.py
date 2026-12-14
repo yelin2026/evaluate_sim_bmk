@@ -28,7 +28,24 @@ RUNS = [Path(p) for p in sys.argv[2:]]
 CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if hasattr(AssetContract, "load") \
     else AssetContract(CODE / "contracts/placeholder_geniesim.yaml")
 import os  # noqa: E402
-MAN = {m["task"]: m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))}
+
+
+def _manifests():
+    """MANIFEST 给了用它；没给就用各批次 run_config.json 记的那份（bmk.sh run 写进去的），都没有才退回 kosmo 默认。
+    12-14：不给 MANIFEST 出评测包批次的报告，回合全对不上默认清单、被整批丢掉，报告写 0 个回合还退出码 0"""
+    if os.environ.get("MANIFEST"):
+        return os.environ["MANIFEST"].split(",")
+    got = []
+    for run in RUNS:
+        rc = run / "run_config.json"
+        if rc.exists():
+            for f in (json.load(open(rc)).get("manifest") or "").split(","):
+                if f and f not in got:
+                    got.append(f)
+    return got or ["configs/kosmo_g2/manifest.json"]
+
+
+MAN = {m["task"]: m for f in _manifests() for m in json.load(open(CODE / f))}
 KIND = {"K01": "basic", "K02": "basic", "K03": "long_horizon"}
 from bmk.composite import load_any_spec       # noqa: E402
 from bmk.adapters.bmkgen_cloth import fill_missing_states   # noqa: E402
@@ -203,6 +220,11 @@ for run in RUNS:
             p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_")) or (p / "episode.json").exists())):
         st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
         parts[ep.name].append((st0, run, ep))
+_unmatched = sorted(t for t in parts if (MAN.get(t) or MAN.get(re.sub(r"_r\d+$", "", t))) is None
+                    and not any((e / "episode.json").exists() for _s, _r, e in parts[t]))
+if parts and len(_unmatched) == len(parts):
+    sys.exit(f"{len(parts)} 个回合目录一个都对不上清单（{', '.join(_manifests())}），例如 {_unmatched[0]}。"
+             "出评测包批次的报告请给对 MANIFEST，或确认批次目录里的 run_config.json 记了 manifest。")
 
 
 def _end_epoch(ep):

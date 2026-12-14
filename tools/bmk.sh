@@ -336,6 +336,11 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     cp "$fx/followup/followups.json" "$D/followups.json"   # 报告里“没跑”时按开关说明原因（a2a_report/followup_status.py）
   done
   use_bmk || return 1
+  if [ -z "${MANIFEST:-}" ] && [ ${#args[@]} -gt 0 ] && [ -f "${args[0]}/run_config.json" ]; then
+    # 没给 MANIFEST / BMK：用批次自己记的清单（12-14：评测包批次退回 kosmo 默认清单，回合全被丢掉，报告 0 个回合）
+    MANIFEST=$("$HOST_PY" -c "import json,sys; print(json.load(open(sys.argv[1])).get('manifest') or '')" "${args[0]}/run_config.json")
+    [ -n "$MANIFEST" ] && { export MANIFEST; echo "MANIFEST 取批次记的：$MANIFEST" >&2; }
+  fi
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
     # generative-sim-bmk 评测包：按在线判定（hook/*/result.json）的成功率汇总照旧出（summary.md / summary.json）；
     # 12-04 起五层报告也出（数据层按每个任务自己的判定卡和契约重判，见 a2a_report_data.py）
