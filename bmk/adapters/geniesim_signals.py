@@ -74,8 +74,14 @@ def robot_link_pose(api, path: str):
     这时从关节体的 PhysX 视图读（genie_sim APICore._link_pose_from_physics）；拿不到（不是关节体连杆、
     旧版 genie_sim、刚体任务）照旧读 USD。"""
     from isaacsim.core.utils.xforms import get_world_pose
-    if getattr(api, "enable_deformable", False) and hasattr(api, "_link_pose_from_physics"):
-        pose = api._link_pose_from_physics(path.rstrip("/").rsplit("/", 1)[-1])
+    if getattr(api, "enable_deformable", False):
+        # 新版 genie_sim：机器人下任意 prim（相机等非刚体也行：最近的连杆祖先 × 加载时的相对位姿）
+        if hasattr(api, "_prim_pose_from_physics"):
+            pose = api._prim_pose_from_physics(path.rstrip("/"))
+        elif hasattr(api, "_link_pose_from_physics"):
+            pose = api._link_pose_from_physics(path.rstrip("/").rsplit("/", 1)[-1])
+        else:
+            pose = None
         if pose is not None:
             return pose
     return get_world_pose(path)
