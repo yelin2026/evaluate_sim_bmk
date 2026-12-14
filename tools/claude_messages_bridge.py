@@ -53,6 +53,9 @@ ENV.update(CLAUDE_CODE_OAUTH_TOKEN=Path(a.token_file).expanduser().read_text().s
 (WORK / "claude_home").mkdir(exist_ok=True)
 LOCK = threading.Lock()
 N = [0]
+# 请求目录名带本次启动的标记：计数器每次启动从 0 开始，同一个 --work 下重启桥时 reqNNNNN 会和上一次的撞名，
+# mkdir 抛 FileExistsError、连接被直接断开，调用方只看到 RemoteDisconnected（12-14：C 轨 174 题里 60 题这样丢了）
+RUN_TAG = f"{time.strftime('%m%d%H%M%S')}_{os.getpid()}"
 
 
 def log(**kw):
@@ -74,7 +77,7 @@ def build(body):
     with LOCK:
         N[0] += 1
         k = N[0]
-    d = WORK / f"req{k:05d}"
+    d = WORK / f"req{RUN_TAG}_{k:05d}"
     d.mkdir()
     parts, imgs = [], []
     for m in body.get("messages") or []:
@@ -111,7 +114,7 @@ def build_inline(body):
     with LOCK:
         N[0] += 1
         k = N[0]
-    d = WORK / f"req{k:05d}"
+    d = WORK / f"req{RUN_TAG}_{k:05d}"
     d.mkdir()
     blocks, n_img = [], 0
     for m in body.get("messages") or []:
@@ -175,6 +178,9 @@ class H(BaseHTTPRequestHandler):
         except ValueError as e:
             log(id=rid, error=str(e))
             return self._send(400, {"type": "error", "error": {"type": "invalid_request_error", "message": str(e)}})
+        except OSError as e:            # 建请求目录 / 写图片失败：回 500，别让连接无响应地断掉
+            log(id=rid, error=f"{type(e).__name__}: {e}")
+            return self._send(500, {"type": "error", "error": {"type": "api_error", "message": f"bridge: {type(e).__name__}: {e}"[:300]}})
         (d / "system.txt").write_text(system, encoding="utf-8")
         effort = a.effort or (body.get("output_config") or {}).get("effort")
         model = body.get("model") or "claude-opus-5-5"
