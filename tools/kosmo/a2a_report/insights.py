@@ -108,9 +108,10 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
         strong.append("稳定做成的任务：" + "、".join(f"{task_zh.get(t, t)}（{sum(x['success'] for x in es)}/{len(es)}）" for t, _, es in good_t[:4]))
     if crow and crow[0][1] > 0:
         strong.append(f"类别最好：{crow[0][0]} {sum(x['success'] for x in crow[0][2])}/{len(crow[0][2])}")
-    hi_steps = sorted([r for r in inst_rows if r[2] is not None and r[1] >= 10 and r[2] >= 0.8], key=lambda r: -r[2])
+    # inst_rows：(原子动作, 样本, 原口径, 轮到的样本, 条件口径)；条件口径 = 轮到这一步时做成的比例（report_auto.atom_rates）
+    hi_steps = sorted([r for r in inst_rows if r[4] is not None and r[3] >= 10 and r[4] >= 0.8], key=lambda r: -r[4])
     if hi_steps:
-        strong.append("单步做得好：" + "、".join(f"{c} {_pct(r)}" for c, _, r in hi_steps[:3]) + "（这些动作单独看能做到，失败多在后面的步骤）")
+        strong.append("原子动作做得好：" + "、".join(f"{r[0]} {_pct(r[4])}" for r in hi_steps[:3]) + "（轮到这一步时的成功率）")
     caps = sorted([(cid, c) for cid, c in ((cap or {}).get("capabilities") or {}).items() if c.get("score") is not None], key=lambda x: -x[1]["score"])
     if caps and caps[0][1]["score"] >= 0.3:
         strong.append(f"能力分最高：{caps[0][1].get('name_zh', caps[0][0])} {caps[0][1]['score']:.2f}")
@@ -140,9 +141,18 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
          f"官方总分 {_pct(official_basic)}（95% 区间 {_pct(ci[0])}–{_pct(ci[1])}）：<b>{lvl}</b>。</p>",
          "<div class='gl-two'><div><p class='gl-h ok'>强项</p><ul>" + "".join(f"<li>{E(s)}</li>" for s in strong or ["本轮没有成功率 ≥ 60% 的任务"]) + "</ul></div>",
          "<div><p class='gl-h bad'>短板</p><ul>" + "".join(f"<li>{E(s)}</li>" for s in weak) + "</ul></div></div>",
-         "<p class='gl-h'>各类别成功率</p><div class='gl-chips'>"]
+         "<p class='gl-h'>各类别整任务成功率</p><div class='gl-chips'>"]
     for c, r, es in crow:
         o.append(f"<a href='{page_task}' class='chip' style='--a:{12 + 60 * r:.0f}%'><b>{E(c)}</b><span>{sum(x['success'] for x in es)}/{len(es)} · {_pct(r)}</span></a>")
+    atoms = [r for r in inst_rows if r[3]]
+    if atoms:
+        o.append("</div><p class='gl-h'>原子动作成功率（轮到这一步时做成的比例）</p>"
+                 "<p class='note'>上面是整任务成功率，按任务类别算：一个任务要连续做对好几个原子动作，所以“抓取类”任务可能比“铰接类”低。"
+                 "这里只看真正轮到这一步的样本，衡量动作本身；按全部样本算的原口径见 Instruction 页。</p><div class='gl-chips'>")
+        for c, _n, raw, att, cond in atoms:
+            ok = round(cond * att)
+            o.append(f"<a href='instruction.html' class='chip' style='--a:{12 + 60 * cond:.0f}%'><b>{E(c)}</b><span>{ok}/{att} · {_pct(cond)}"
+                     + (" · 样本少" if att < 10 else "") + "</span></a>")
     o.append("</div><p class='note'>点类别看 Task 页按类别 / 场景的明细；为什么失败见 Diagnosis 页，下一次迭代先改什么见 Diagnosis 7.9。</p></div>")
     return "".join(o)
 

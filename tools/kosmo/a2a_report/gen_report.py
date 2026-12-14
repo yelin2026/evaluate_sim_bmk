@@ -112,30 +112,12 @@ UNTESTED = [k for k in TASKS if not task_rows[k]["n"]]
 
 # ---------- Subtask 层 ----------
 sub = S.get("subtask_layer", {})
-# ---------- Instruction 层：检查点（单步）按类别，达成过 = 瞬时，回合结束时仍成立 = 稳定 ----------
-INST_KIND_ZH = {"grasp": "抓取", "reach": "接触 / 靠近", "lift": "抬起", "articulate": "铰接开合", "twist": "旋拧", "pour": "倒液体",
-                "nav": "导航", "dialog": "对话 / 追问", "handover": "递交", "place": "放置"}
-inst = defaultdict(lambda: {"n": 0, "ever": 0, "stable": 0, "n_end": 0})
-for e in VALID:
-    subt = e.get("subtasks") or {}
-    end = e.get("subtasks_end")          # kosmo_metrics.stable_at_end（12-08 起离线重判写）；老数据没有
-    for key, t in subt.items():
-        cat = CP_CAT.get(key, key)
-        if cat in ("其他", key) and e.get("cp_zh"):   # 判定卡检查点 id（done、in_1…）认不出类别：按判定条件归动作类别（同诊断页）
-            from diag_data import _cp_kind
-            cat = INST_KIND_ZH.get(_cp_kind(key, e["cp_zh"].get(key, "")), cat)
-        if cat.startswith("推车"):
-            continue
-        rec = inst[cat]; rec["n"] += 1
-        if t is not None:
-            rec["ever"] += 1
-        if isinstance(end, dict) and key in end:
-            rec["n_end"] += 1
-            rec["stable"] += bool(end.get(key))
+# ---------- Instruction 层：原子动作（检查点按动作大类归并）；条件口径为主数，原口径并列（report_auto.atom_rates） ----------
+from report_auto import atom_rates, ATOM_MIN_N  # noqa: E402
+inst = atom_rates(VALID)
 HAS_STABLE = any(r["n_end"] for r in inst.values())
-inst_rows = []
-for cat, r in sorted(inst.items(), key=lambda kv: -kv[1]["n"]):
-    inst_rows.append((cat, r["n"], r["ever"] / r["n"] if r["n"] else None))
+# (类别, 样本, 原口径, 轮到的样本, 条件口径)；按轮到的样本排
+inst_rows = [(cat, r["n"], r["rate"], r["att"], r["cond"]) for cat, r in sorted(inst.items(), key=lambda kv: (-kv[1]["att"], -kv[1]["n"]))]
 
 # ---------- Capability ----------
 cap = S.get("capability_layer") or {}
@@ -240,6 +222,7 @@ HEADLINE = {"label": (PEERS or {}).get("self") or DUT, "dut": DUT, "official_bas
 _failed = [e for e in VALID if not e["success"]]
 _cp_n = sum(c["n"] for v in sub.values() for c in v); _cp_k = sum(c["achieved"] for v in sub.values() for c in v)
 _in_n = sum(r[1] for r in inst_rows); _in_k = sum(r[2] * r[1] for r in inst_rows if r[2] is not None)
+_in_a = sum(r[3] for r in inst_rows); _in_o = sum(inst[r[0]]["ok"] for r in inst_rows)
 _dec = sum(e["agent2act"].get("inference_ok") or 0 for e in VALID)
 HEADLINE["layers"] = {
     "task": {"official_basic": official_basic, "basic_ci": list(official_basic_ci), "official_long": official_long,
@@ -252,7 +235,8 @@ HEADLINE["layers"] = {
                               "name": TASK_ZH.get(k, k)} for k in TESTED}},
     "subtask": {"progress": HEADLINE["progress"], "checkpoint_rate": _cp_k / _cp_n if _cp_n else None, "checkpoint_ci": list(wilson(_cp_k, _cp_n)), "checkpoints": _cp_n},
     "instruction": {"rate": _in_k / _in_n if _in_n else None, "rate_ci": list(wilson(round(_in_k), _in_n)), "n": _in_n,
-                    "by_cat": {r[0]: {"n": r[1], "rate": r[2]} for r in inst_rows}},
+                    "cond_rate": _in_o / _in_a if _in_a else None, "cond_ci": list(wilson(_in_o, _in_a)), "attempted": _in_a,
+                    "by_cat": {r[0]: {"n": r[1], "rate": r[2], "attempted": r[3], "cond": r[4]} for r in inst_rows}},
     "capability": {k: {"name": v.get("name_zh", k), "score": v.get("score"), "ci": v.get("ci95"), "episodes": v.get("episodes"),
                        "grade": v.get("grade")} for k, v in (cap.get("capabilities") or {}).items()},
     "diagnosis": {"n_failed": len(_failed),
@@ -506,12 +490,15 @@ w("</section>")
 
 # 05 Instruction
 w(head("instruction"))
-w(f"<p>把本轮 {len(TASKS)} 个任务（{len(TASKS)} 张判定卡）的检查点按动作大类归并，看每一类单步做到的比例。"
-  "<b>瞬时</b> = 回合里达成过；<b>稳定</b> = 达成后没丢，回合结束时仍成立，或者已经交接给下一步（比如抓住后按要求松手不算丢）。"
-  "两者差得多，说明“做到了但没保持住”：抓起来又掉了、门开够又弹回去。</p>")
-w("<div class='tbl'><table><thead><tr><th>单步类别</th><th>样本（检查点 × 回合）</th><th>瞬时达成率</th>"
+w(f"<p>把本轮 {len(TASKS)} 个任务（{len(TASKS)} 张判定卡）的检查点按原子动作归并，看每个原子动作本身做得怎样。</p>"
+  "<p><b>条件成功率（主数）</b> = 轮到这一步时做成的比例：分母只算判定卡里排在它前面的检查点都已达成、真正轮到做这一步的样本。"
+  "<b>原口径</b> = 全部样本里达成过的比例：上游没做成时下游根本没轮到，也算失败，所以排在后面的动作（抓取、放置）会被前面的导航、接触拖低，"
+  "排在链首的动作（铰接开合常是第一步）反而显得高。两者差得多，说明这个动作本身不差，是前面的步骤没做成。"
+  f"轮到的样本少于 {ATOM_MIN_N} 个的标“样本少”，不下结论。</p>")
+w("<div class='tbl'><table><thead><tr><th>原子动作</th><th>条件成功率（轮到时做成）</th><th>轮到 / 做成</th><th>95% 区间</th>"
+  "<th>原口径（全部样本）</th><th>样本（检查点 × 回合）</th>"
   + ("<th>稳定达成率</th><th>做到了但没保持住</th>" if HAS_STABLE else "") + "</tr></thead><tbody>")
-for cat, n, rate in inst_rows:
+for cat, n, rate, att, cond in inst_rows:
     r_ = inst[cat]
     st_ = ""
     if HAS_STABLE:
@@ -519,7 +506,11 @@ for cat, n, rate in inst_rows:
         lost_ = (r_["ever"] - r_["stable"]) / r_["ever"] if r_["ever"] and r_["n_end"] else None
         st_ = (f"<td>{bar(sr_, color='var(--l-ins)')}<span class='note'>{pct(sr_)}</span></td>"
                f"<td class='num'>{(r_['ever'] - r_['stable']) if r_['n_end'] else '—'} 个" + (f"（达成过的 {pct(lost_)}）" if lost_ else "") + "</td>")
-    w(f"<tr><td>{E(cat)}</td><td class='num'>{n}</td><td>{bar(rate, color='var(--l-ins)')}<span class='note'>{pct(rate)}</span></td>{st_}</tr>")
+    lo_, hi_ = wilson(r_["ok"], att) if att else (None, None)
+    few_ = " <span class='pill warn'>样本少</span>" if att < ATOM_MIN_N else ""
+    w(f"<tr><td>{E(cat)}{few_}</td><td>{bar(cond, lo_, hi_, color='var(--l-ins)')}<span class='note'>{pct(cond)}</span></td>"
+      f"<td class='num'>{att} / {r_['ok']}</td><td class='num'>{pct(lo_)}–{pct(hi_)}</td>"
+      f"<td>{bar(rate, color='var(--l-ins)', outline=True)}<span class='note'>{pct(rate)}</span></td><td class='num'>{n}</td>{st_}</tr>")
 w("</tbody></table></div>")
 if not HAS_STABLE:
     w("<div class='na-box'>稳定达成率这批没有：回合数据是在“离线重判记录结束时是否仍成立（subtasks_end）”之前汇总的，重出报告（tools/bmk.sh report）就有。</div>")
