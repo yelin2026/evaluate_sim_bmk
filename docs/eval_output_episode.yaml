@@ -197,7 +197,7 @@ C_轨:
     后果: 视频页和整个 C 轨都没有数据
 
 联系:
-  代码: '~/codes/maxinsights_sim_self（GitHub: yelin2026/evaluate_sim_bmk）'
+  代码: 'maxinsights_sim_self（GitHub: yelin2026/evaluate_sim_bmk）'
   相关文档:
     - docs/asset_contract.md 资产契约细则
     - docs/five_layer_report.md 五层报告每一节的口径
