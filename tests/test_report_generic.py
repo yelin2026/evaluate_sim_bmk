@@ -36,3 +36,10 @@ def test_conclusions_meet_spec_with_many_tasks():
     RA.use_episodes(EPS)
     concl = RA.conclusions(EPS, [{"task": "bmkgen_x_a2_task_99_l0"}] * 5, {}, None)
     assert check_conclusions(concl) == []
+
+
+def test_door_checkpoints_are_articulation_not_placing():
+    """12-16: opening the microwave (checkpoint id "opened") was counted as placing."""
+    e = {**_ep("serve_hot_drink", "给客人取热饮", "L0", False, "opened"), "cp_zh": {"opened": "微波炉门打开到 ≥ 60°", "shut": "微波炉门关上", "placed": "纸杯放到台面上"}}
+    assert RA.cp_category(e, "opened") == "铰接开合" and RA.cp_category(e, "shut") == "铰接开合"
+    assert RA.cp_category(e, "placed") == "放置"

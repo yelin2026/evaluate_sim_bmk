@@ -479,7 +479,7 @@ def _cp_kind(cid, lab):
     """检查点 → 动作类别（通用溯因用）：按 id 前缀，认不出再看中文名。"""
     c = str(cid)
     for pre, k in (("grasp", "grasp"), ("grip", "grasp"), ("both_hands", "grasp"), ("touch", "reach"), ("lift", "lift"),
-                   ("door", "articulate"), ("drawer", "articulate"), ("turned", "twist"), ("tight", "twist"), ("driven", "twist"),
+                   ("door", "articulate"), ("drawer", "articulate"), ("opened", "articulate"), ("shut", "articulate"), ("closed", "articulate"), ("turned", "twist"), ("tight", "twist"), ("driven", "twist"),
                    ("unlocked", "twist"), ("lid_off", "twist"), ("pour", "pour"), ("arriv", "nav"), ("stop", "nav"),
                    ("cross", "nav"), ("asked", "dialog"), ("offered", "handover"), ("handed", "handover")):
         if c.startswith(pre):

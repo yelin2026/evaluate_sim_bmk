@@ -141,6 +141,10 @@ if args.robot_usd:        # swap the robot build (one hand / two hands / gripper
     for _ in range(5):
         app.update()
     log(f"robot USD {_old} -> {args.robot_usd}")
+with Usd.EditContext(stage, stage.GetSessionLayer()):     # the vendor model carries a 1 cm TCP marker ball: it showed up in the wrist image
+    for _p in Usd.PrimRange(stage.GetPrimAtPath(ROBOT_ROOT)):
+        if _p.GetName() == "VisualSphere" and _p.IsA(UsdGeom.Imageable):
+            UsdGeom.Imageable(_p).MakeInvisible()
 layer_data = stage.GetRootLayer().customLayerData
 init_deg = dict(layer_data.get("init_joint_positions_deg", {}))
 if args.init_arms == "tucked":

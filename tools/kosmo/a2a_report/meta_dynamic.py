@@ -18,6 +18,8 @@ from pathlib import Path
 PLATFORM_ZH = {
     "g2_crsb_90d": ("G2 移动版", "智元 G2 移动版（genie_sim g2crsb90d：crsB 全向底盘 + 90d 夹爪）"),
     "g2_omnipicker": ("G2", "智元 G2 + OmniPicker 夹爪，底盘固定"),
+    "r1pro_gripper": ("R1 Pro", "星海图 R1 Pro：全向底盘 + 4 关节躯干 + 双 7 自由度臂，原装两指夹爪"),
+    "r1pro_wuji": ("R1 Pro", "星海图 R1 Pro：全向底盘 + 4 关节躯干 + 双 7 自由度臂，Wuji 灵巧手"),
     "g1_dex1": ("G1", "Unitree G1 29 自由度 + Dex1 夹爪"),
 }
 
@@ -37,6 +39,11 @@ def _pkg_platform(valid):
     ch = sorted({e.get("control_hz") for e in valid if e.get("control_hz")})
     f = lambda xs: "、".join(f"{x:g}" for x in xs) or "—"
     return f"Isaac Sim 6.2（评测包自带运行器，不经 genie_sim），物理 {f(ph)} Hz、控制 {f(ch)} Hz"
+
+
+def _hz(valid, key, default):
+    """回合记录里的频率（R1 Pro 运行器物理 120 Hz，不是 genie_sim 的 60）；没记录时用默认值"""
+    return "、".join(f"{x:g}" for x in sorted({e.get(key) for e in valid if e.get(key)})) or str(default)
 
 
 def _gpu():
@@ -125,7 +132,7 @@ def overrides(data_dir):
         "场景": "、".join(re.sub(r"^.*background/", "", s) for s in scenes[:4]) + (" 等" if len(scenes) > 4 else "") if scenes else "—",
         "仿真平台": (_pkg_platform(valid) if pkg_runner else
                  "Isaac Sim 6.2（geniesim4 镜像，G1 运行器 tools/g1/run_episode.py，不经 genie_sim），物理 200 Hz、控制 25 Hz" if g1 else
-                 "genie_sim（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 60 Hz、控制 30 Hz"),
+                 f"genie_sim（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 {_hz(valid, 'physics_hz', 60)} Hz、控制 {_hz(valid, 'control_hz', 30)} Hz"),
         "Agent2Act 配置": "、".join(cfgs) or "—",
         "推理硬件": f"站点 {site}（运行方式 {runner}）" + (f"：{gpu}" if gpu else ""),
         "复现": "BMK_SITE=<机器> bash tools/bmk.sh install-bmk <评测包>；MANIFEST=… [TRACK=A] bash tools/bmk.sh run '<截止>' '<过滤>'；"

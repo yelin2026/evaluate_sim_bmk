@@ -141,7 +141,7 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
         if r.startswith(("violation:", "fail:")):
             return "failed", f"致命违规 {r}"
     su, tm = on.get("steps_used"), on.get("t_max_steps")
-    if on.get("end_reason") == "timeout" or er == "timeout" or (su and tm and su >= tm):
+    if on.get("end_reason") == "timeout" or er == "timeout" or (su and tm and su >= tm - 2):   # 状态 20 Hz 采样：运行器自己在 t_max 停时最后一条差 1–2 步
         return "failed", (f"到判定卡时限（控制步 {su}/{tm}）" if su and tm else "到判定卡时限")
     if not on and t_max_s and sim_s >= t_max_s:
         return "failed", f"到判定卡时限（仿真 {sim_s:.1f}/{t_max_s:.0f} s）"
@@ -269,6 +269,14 @@ def planner_actual(ep, fallback):
                 info.update(model=b.get("model") or info.get("model"),
                             effort=(b.get("output_config") or {}).get("effort") or info.get("effort"), type="anthropic")
         except Exception:
+            pass
+    if not info.get("model") and (ep / "episode.json").exists():
+        # Gemini 请求里没有模型名（在网址里），R1 Pro 的配置模板也不在 configs/agent2act：回合自己的 episode.json 记了。
+        # 12-16 前这里是 None，标题退回静态默认值，Gemini 的批次被写成 Opus 5.5
+        try:
+            pl = json.loads((ep / "episode.json").read_text(encoding="utf-8")).get("planner") or {}
+            info.update(model=pl.get("model"), effort=info.get("effort") or pl.get("reasoning_effort"), type=info.get("type") or pl.get("type"))
+        except ValueError:
             pass
     return info
 
@@ -499,7 +507,8 @@ summary["subtask_layer"] = sub
 try:
     cap = capability.capability_report(records, tc={**capability.task_caps(), **EXTRA_TC})
     summary["capability_layer"] = cap
-    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"{'BMK' if EXTRA_TC else 'kosmo'} {os.environ.get('A2A_ROBOT', 'G2').upper()} 能力雷达"))
+    _robot = "R1 Pro" if any(str(r.get("platform") or "").startswith("r1pro") for r in valid) else os.environ.get("A2A_ROBOT", "G2").upper()
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"{'BMK' if EXTRA_TC else 'kosmo'} {_robot} 能力雷达"))
 except Exception as e:
     summary["capability_layer_error"] = repr(e)
 # Diagnosis 层
