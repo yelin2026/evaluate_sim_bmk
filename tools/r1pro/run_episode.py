@@ -67,6 +67,10 @@ HAND_CFG = json.loads(Path(args.hand_cfg).read_text()) if Path(args.hand_cfg).ex
 # R1 Pro gripper finger (configs/r1pro_gripper.json: open = upper limit 0.05 m)
 os.environ.setdefault("BMK_GRIP_OPEN", HAND_CFG.get("grip_open", "lower"))
 os.environ.setdefault("BMK_GRIP_DELTA", str(HAND_CFG.get("grip_delta", 0.45)))
+if HAND_CFG.get("ee_offset"):
+    os.environ.setdefault("BMK_EE_OFFSET", json.dumps({"right": HAND_CFG["ee_offset"]}))
+if HAND_CFG.get("ee_approach"):
+    os.environ.setdefault("BMK_EE_APPROACH", HAND_CFG["ee_approach"])
 if HAND_CFG.get("grip_joint"):
     os.environ.setdefault("BMK_R1_GRIP_JOINT", HAND_CFG["grip_joint"])
 from bmk.adapters.isaac_r1pro import (BASE_JOINTS, EE_LINKS, LOCKED_JOINTS, OBJECTS_ROOT, ROBOT_ROOT,  # noqa: E402
@@ -295,12 +299,19 @@ if need_render:
     def api_link(_n):
         return _L7
 
+    # fixed third-person cameras by robot x: [{"x": [lo, hi], "eye": [...], "tgt": [...]}] (else a follow camera)
+    VIDEO_CAMS = json.loads(os.environ.get("BMK_R1_VIDEO_CAMS") or "[]")
+
     def place_third_cam():
         x, y, yw = base_world()
         f = np.array([math.cos(math.radians(yw)), math.sin(math.radians(yw)), 0.0])
         l_ = np.array([-f[1], f[0], 0.0])
         eye = np.array([x, y, 0.0]) - 1.2 * f + 0.7 * l_ + np.array([0, 0, 2.6])
         tgt = np.array([x, y, 0.0]) + 0.6 * f + np.array([0, 0, 0.7])
+        for c_ in VIDEO_CAMS:
+            if c_["x"][0] <= x < c_["x"][1]:
+                eye, tgt = np.array(c_["eye"], float), np.array(c_["tgt"], float)
+                break
         third_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*tgt), Gf.Vec3d(0, 0, 1)).GetInverse())
         from isaacsim.core.utils.xforms import get_world_pose as _gwp
         hp = np.asarray(_gwp(api_link("right_arm_link7"))[0], dtype=float)

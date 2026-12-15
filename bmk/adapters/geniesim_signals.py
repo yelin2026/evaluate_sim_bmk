@@ -75,6 +75,9 @@ class SignalReader:
         self.enabled = os.environ.get("BMK_SIGNALS", "1") != "0"
         self.ee_links: Dict[str, str] = json.loads(os.environ.get(
             "BMK_EE_LINKS", '{"left": "gripper_l_center_link", "right": "gripper_r_center_link"}'))
+        # 夹爪中心在该连杆系里的偏移（m），JSON {"right": [x, y, z]}；默认就是连杆原点。R1 Pro 用手腕连杆 link7，
+        # 指尖在 23 cm 外：不加偏移时 drop_far_hand_contacts 会把夹得好好的接触当残留删掉，lifted 永远判不上（12-15）
+        self.ee_offset: Dict[str, list] = json.loads(os.environ.get("BMK_EE_OFFSET", "{}"))
         ax = os.environ.get("BMK_EE_APPROACH", "+z")
         self.approach = tuple((1.0 if ax[0] == "+" else -1.0) if "xyz"[i] == ax[-1] else 0.0 for i in range(3))
         self.raycast = os.environ.get("BMK_VIS_RAYCAST", "1") == "1"
@@ -199,7 +202,8 @@ class SignalReader:
                 continue
             path = link if link.startswith("/") else f"{self.r.robot_root}/{link}"
             p, q = self._pose(path)
-            g.pos = p
+            off = self.ee_offset.get(side)
+            g.pos = tuple(a + b for a, b in zip(p, quat_rotate(q, tuple(off)))) if off else p
             if g.closed and g.contacts:
                 g.grasp_type = classify_grasp(quat_rotate(q, self.approach))
 
