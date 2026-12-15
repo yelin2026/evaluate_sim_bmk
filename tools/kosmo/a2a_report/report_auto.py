@@ -244,28 +244,69 @@ def join_names(es, limit=4):
     return s + (f" 等 {len(es)} 个" if len(es) > limit else "")
 
 
-def step_rates(valid):
-    """每个单步大类：达成过的回合 / 涉及的回合（一回合多个同类检查点，任一达成就算）。"""
-    per = defaultdict(lambda: [0, 0, []])
+INST_KIND_ZH = {"grasp": "抓取", "reach": "接触 / 靠近", "lift": "抬起", "articulate": "铰接开合", "twist": "旋拧", "pour": "倒液体",
+                "nav": "导航", "dialog": "对话 / 追问", "handover": "递交", "place": "放置"}
+ATOM_MIN_N = 10      # 条件口径“轮到了”的样本少于这个数：标样本不足，不拿来下“做得最好”的结论
+
+
+def cp_category(e, key):
+    """检查点 → 原子动作大类。K01–K03 按 CP_CAT；判定卡检查点 id（done、in_1…）认不出的按判定条件归类（同诊断页）。
+    推车类（G2 版不考）返回 None：不计数，但仍在链里（没达成时后面的检查点算没轮到）。"""
+    cat = CP_CAT.get(key, key)
+    if cat in ("其他", key) and e.get("cp_zh"):
+        from diag_data import _cp_kind
+        lab = e["cp_zh"].get(key, "")
+        kind = _cp_kind(key, lab)
+        # 柔性物体的终态检查点（盖住 / 对折 / 落进容器，判的是布料形状）：_cp_kind 认不出会落到“放置”，单列（12-14 n27 三个毛巾任务的 done）
+        if kind == "place" and any(w in lab for w in ("毛巾", "布料", "衣服", "裤子")):
+            return "柔性物体整理"
+        cat = INST_KIND_ZH.get(kind, cat)
+    return None if str(cat).startswith("推车") else cat
+
+
+def atom_rates(valid):
+    """原子动作成功率（Instruction 层，12-14）：每个检查点 × 回合算一个样本，按动作大类归并。
+    原口径：达成过 / 全部样本。上游没做成时，下游动作根本没轮到，也被算成失败（抓取、放置被导航、接触拖低，
+    排在链首的铰接开合反而显得高）。
+    条件口径（主数）：只算轮到了的样本，即判定卡里排在它前面的检查点都达成了；分子 = 轮到了且达成。
+    判定卡是链式的：12-14 查 n27_final_high 141 回合、four_cat 20 回合，没有“前面没达成、后面达成”的。
+    stable / n_end：回合结束时仍成立（subtasks_end，老数据没有）。"""
+    per = defaultdict(lambda: {"n": 0, "ever": 0, "att": 0, "ok": 0, "stable": 0, "n_end": 0, "eps": []})
     for e in valid:
-        cats = defaultdict(bool)
-        for k, t in (e.get("subtasks") or {}).items():
-            c = CP_CAT.get(k, k)
-            if c.startswith("推车"):
-                continue
-            cats[c] |= t is not None
-        for c, ok in cats.items():
-            per[c][1] += 1
-            if ok:
-                per[c][0] += 1; per[c][2].append(e)
-    return per
+        prev = True
+        end = e.get("subtasks_end")
+        for key, t in (e.get("subtasks") or {}).items():
+            hit = t is not None
+            c = cp_category(e, key)
+            if c is not None:
+                r = per[c]; r["n"] += 1; r["ever"] += hit
+                if prev:
+                    r["att"] += 1; r["ok"] += hit
+                    if hit and e not in r["eps"]:
+                        r["eps"].append(e)
+                if isinstance(end, dict) and key in end:
+                    r["n_end"] += 1; r["stable"] += bool(end.get(key))
+            prev = prev and hit
+    for r in per.values():
+        r["rate"] = r["ever"] / r["n"] if r["n"] else None          # 原口径
+        r["cond"] = r["ok"] / r["att"] if r["att"] else None        # 条件口径
+    return dict(per)
+
+
+def atom_best(rates, min_n=ATOM_MIN_N):
+    """条件口径最好的原子动作（轮到的样本 ≥ min_n；都不够时退到 ≥ 3 并标 few）。"""
+    for lo in (min_n, 3):
+        cand = [(c, r) for c, r in rates.items() if r["att"] >= lo]
+        if cand:
+            c, r = max(cand, key=lambda x: (x[1]["cond"], x[1]["att"]))
+            return c, r, lo < min_n
+    return None
 
 
 def five_cards(valid, summary):
     n = len(valid); succ = sum(e["success"] for e in valid)
     mean_p = sum(progress(e) for e in valid) / n if n else 0
-    rates = step_rates(valid)
-    best = max(((c, k, m) for c, (k, m, _) in rates.items() if m >= 3), key=lambda x: x[1] / x[2], default=None)
+    best = atom_best(atom_rates(valid))
     cap = (summary.get("capability_layer") or {}).get("capabilities") or {}
     measured = {k: c for k, c in cap.items() if c.get("score") is not None}
     graded = [c for c in measured.values() if c.get("grade")]
@@ -278,8 +319,9 @@ def five_cards(valid, summary):
          f"做完 {d} · 失败 {f} · 未完成 {u}；只算判完的 {d}/{d + f}" if d + f else f"做完 {d} · 失败 {f} · 未完成 {u}"],
         ["subtask", "sub", "Subtask", f"{100 * mean_p:.0f}%", "平均进度分（达成检查点占比）",
          f"最远做到第 {max((sum(v is not None for k, v in (e.get('subtasks') or {}).items() if k not in SKIP_CP) for e in valid), default=0)} 个检查点"],
-        ["instruction", "ins", "Instruction", f"{100 * best[1] / best[2]:.0f}%" if best else "—",
-         f"做得最好的单步：{best[0]}" if best else "单步达成率", f"{best[1]}/{best[2]} 个回合做到" if best else "样本不足"],
+        ["instruction", "ins", "Instruction", f"{100 * best[1]['cond']:.0f}%" if best else "—",
+         f"做得最好的原子动作：{best[0]}（轮到这一步时做成的比例）" if best else "原子动作成功率",
+         (f"轮到 {best[1]['att']} 次做成 {best[1]['ok']} 次" + ("，样本不足" if best[2] else "")) if best else "样本不足"],
         ["capability", "cap", "Capability", f"{len(measured)} 项有分", "能力雷达（其余能力本轮覆盖不到）",
          f"{len(graded)} 项评级" if graded else "基线不足 30%，都不评级"],
         ["diagnosis", "dia", "Diagnosis", f"{top[1]}/{len(fails)}", "没成功的回合（含未完成）最多卡在", f"「{top[0]}」"],
@@ -319,21 +361,30 @@ def conclusions(valid, invalid, summary, code_dir=None):
     else:
         title = f"严格成功 {succ}/{n}" + (f"，另有 {u} 个没做完" if u else "")
     out.append({"title": title, "points": pts})
-    # 2. 做得最好的单步
-    rates = step_rates(valid)
-    cand = [(c, k, m, es) for c, (k, m, es) in rates.items() if m >= 3]
-    if cand:
-        c, k, m, es = max(cand, key=lambda x: (x[1] / x[2], x[2]))
-        pts = [f"涉及{c}的 {m} 个回合里，{k} 个做到"]
-        tk = Counter(e["spec"] for e in es); tm = Counter(e["spec"] for e in valid if c in {CP_CAT.get(x) for x in (e.get("subtasks") or {})})
-        top_t = sorted(tm, key=lambda t: (-tm[t], t))
-        pts.append(clip("按任务：" + "，".join(f"{short(t)} {tk[t]}/{tm[t]}" for t in top_t[:4]) + (f" 等 {len(tm)} 个" if len(tm) > 4 else "")))
+    # 2. 原子动作（条件口径：轮到这一步时做成的比例；12-14 起，原口径会把上游失败算到下游动作头上）
+    rates = atom_rates(valid)
+    best = atom_best(rates)
+    if best:
+        c, r, few = best
+        pts = [f"原子动作成功率（轮到这一步时做成的比例）：" + "，".join(
+            f"{cc} {rr['ok']}/{rr['att']}" for cc, rr in sorted(rates.items(), key=lambda kv: -kv[1]["att"]) if rr["att"])]
+        pts = [clip(pts[0], 90)]
+        low = [(cc, rr) for cc, rr in rates.items() if rr["att"] >= ATOM_MIN_N and rr["cond"] is not None and rr["cond"] < 0.5 and cc != c]
+        if low:
+            pts.append(clip("轮到了也常做不成：" + "，".join(f"{cc} {100 * rr['cond']:.0f}%" for cc, rr in sorted(low, key=lambda x: x[1]["cond"]))))
+        skew = [(cc, rr) for cc, rr in rates.items() if rr["att"] >= ATOM_MIN_N and rr["rate"] is not None and rr["cond"] - rr["rate"] >= 0.2]
+        if skew:
+            pts.append(clip("按全部回合算偏低、其实是前面步骤没做成拖累的：" + "，".join(
+                f"{cc} {100 * rr['rate']:.0f}% → {100 * rr['cond']:.0f}%" for cc, rr in sorted(skew, key=lambda x: x[1]["rate"]))))
         far = sorted(valid, key=lambda e: -progress(e))[:2]
-        if far and progress(far[0]) > 0:
+        if far and progress(far[0]) > 0 and len(pts) < 3:
             far_txt = lambda fs: f"做得最远：{join_names(fs)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in fs)}）"
-            # 九类 BMK 的中文任务名长，两条常写不下 70 字：只写最远的一条，还超就截断
             pts.append(clip(far_txt(far) if len(far_txt(far)) <= 70 else far_txt(far[:1])))
-        out.append({"title": f"{c}做得最好", "points": pts})
+        if r["cond"] >= 0.5:
+            title = f"原子动作{c}做得最好（{r['ok']}/{r['att']}" + ("，样本少" if few else "") + "）"
+        else:   # 样本够的原子动作都不到一半：不说“做得最好”
+            title = f"原子动作普遍做不成：样本够的里最好的{c}也只有 {r['ok']}/{r['att']}"
+        out.append({"title": title, "points": pts})
     # 3. 没成功的回合卡在哪（含未完成：卡在被停时做到的位置）
     fails = [e for e in valid if not e["success"]]
     att = defaultdict(list)
@@ -414,6 +465,16 @@ def planner_tag(e):
     return f"{model_short(pl.get('model'))} · {pl.get('effort') or '—'}" if pl.get("model") else ""
 
 
+PKG_RUNNER_PREFIX = ("评测包自带运行器", "package runner")
+
+
+def is_package_runner(e) -> bool:
+    """这一局是评测包自带的运行器跑的（不经 Agent2Act、没有规划模型）。
+    12-14 复查：原来按「解析不出模型名」反推，正常 A2A 批次只要模型名没解析出来就会被误标成评测包；
+    现在只认回合自己写明的：episode.json 的 runner == "package"，或 planner_stack 以上面的前缀开头"""
+    return e.get("runner") == "package" or str(e.get("planner_stack") or "").startswith(PKG_RUNNER_PREFIX)
+
+
 def dut_short_of(eps, default):
     """被测方短名：各回合用到的模型（多个时并列，说明是混合批次）。"""
     ms = []
@@ -422,7 +483,10 @@ def dut_short_of(eps, default):
         if m and model_short(m) not in ms:
             ms.append(model_short(m))
     if not ms:
-        return default
+        # 评测包自带运行器跑的批次：没有模型，被测方就是回合写的那一套，别退回静态默认值
+        # （不然标题和封面会写成 Opus 5.5 + Agent2Act，一个没跑过的系统，12-14）
+        stacks = sorted({re.sub(r"（.*", "", e["planner_stack"]) for e in eps if is_package_runner(e)})
+        return " / ".join(stacks) if stacks else default
     agent = "Agent2FootAct" if any(str(e.get("platform") or e.get("robot") or "").startswith("g1") or str(e.get("task", "")).startswith(("g1a2a_", "bmkgen_g1_"))
                                    for e in eps) else "Agent2Act"     # 12-09：G1 经 Agent2FootAct（G1 版 Agent2Act + 桥）
     return " / ".join(ms) + f" + {agent}" + ("（混合，按回合标）" if len(ms) > 1 else "")

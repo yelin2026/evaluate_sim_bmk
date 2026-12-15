@@ -31,6 +31,14 @@ def _episodes(d):
     return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()] if p.exists() else []
 
 
+def _pkg_platform(valid):
+    """评测包自带运行器的仿真设置：从回合记录里取物理 / 控制频率，别写死 60 / 30 Hz"""
+    ph = sorted({e.get("physics_hz") for e in valid if e.get("physics_hz")})
+    ch = sorted({e.get("control_hz") for e in valid if e.get("control_hz")})
+    f = lambda xs: "、".join(f"{x:g}" for x in xs) or "—"
+    return f"Isaac Sim 6.2（评测包自带运行器，不经 genie_sim），物理 {f(ph)} Hz、控制 {f(ch)} Hz"
+
+
 def _gpu():
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
@@ -88,6 +96,15 @@ def overrides(data_dir):
     else:
         dut = "被测模型（规划）+ Agent2Act（genie_sim 自带）· motion 模式：模型直接给末端位姿"
         access = "头部 / 两腕 RGB-D；不给物体真值"
+    # 评测包自带运行器跑的批次：没有模型也没有 Agent2Act，被测方就是回合自己写的那一套（12-14）
+    # 正向识别（回合写明 runner=package 或 planner_stack 是评测包运行器），不按「没解析出模型名」反推（12-14 复查）
+    _pkg = [e for e in valid if e.get("runner") == "package"
+            or str(e.get("planner_stack") or "").startswith(("评测包自带运行器", "package runner"))]
+    stacks = sorted({e.get("planner_stack") for e in _pkg if e.get("planner_stack")})
+    pkg_runner = bool(valid) and len(_pkg) == len(valid)
+    if pkg_runner:
+        dut = "、".join(stacks)
+        access = "按回合运行器给的观测（这批不经 Agent2Act）"
     # 12-08 用户：被测方只交代模型、Agent、技能轨；“接入条件”只留观测和是否给真值（同榜单比较的前提，见 docs/five_layer_report.md）
     cover = {
         "被测方": dut,
@@ -106,14 +123,19 @@ def overrides(data_dir):
         "判定卡": "评测包自带（configs/bmkgen/<包>/cards/*.yaml），按在线判定钩子同一口径离线重判"
                 + ("；A 轨时限按 BMK_T_MAX_SCALE 放宽（bmk/tmax.py）" if track_a else ""),
         "场景": "、".join(re.sub(r"^.*background/", "", s) for s in scenes[:4]) + (" 等" if len(scenes) > 4 else "") if scenes else "—",
-        "仿真平台": ("Isaac Sim 6.2（geniesim4 镜像，G1 运行器 tools/g1/run_episode.py，不经 genie_sim），物理 200 Hz、控制 25 Hz" if g1 else
+        "仿真平台": (_pkg_platform(valid) if pkg_runner else
+                 "Isaac Sim 6.2（geniesim4 镜像，G1 运行器 tools/g1/run_episode.py，不经 genie_sim），物理 200 Hz、控制 25 Hz" if g1 else
                  "genie_sim（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 60 Hz、控制 30 Hz"),
         "Agent2Act 配置": "、".join(cfgs) or "—",
         "推理硬件": f"站点 {site}（运行方式 {runner}）" + (f"：{gpu}" if gpu else ""),
         "复现": "BMK_SITE=<机器> bash tools/bmk.sh install-bmk <评测包>；MANIFEST=… [TRACK=A] bash tools/bmk.sh run '<截止>' '<过滤>'；"
               "跑完批处理自动出这两份报告（tools/bmk.sh report 可重出）",
     }
-    chain = [
+    if pkg_runner:
+        chain = [("回合运行器", "、".join(stacks) + "：直接开评测包的任务 USD，" + _pkg_platform(valid)),
+                 ("判定", "评测包的判定卡（bmk.judge.AtomJudge），按同一口径离线重判"),
+                 ("规划模型", "无：这批不经 Agent2Act")]
+    chain = chain if pkg_runner else [
         ("genie_sim 任务", "评测包装进 genie_sim 的 bmkgen_* 任务，Isaac Sim 6.2，物理 60 Hz / 控制 30 Hz"),
         ("判定钩子", "BmkJudgeHook：按评测包判定卡在线判定、存档、录像、墙钟截止"),
         ("Agent2Act", "genie_sim 自带" + ("，A 技能轨服务（原子技能 + 导航技能）" if track_a else "，motion 模式")),

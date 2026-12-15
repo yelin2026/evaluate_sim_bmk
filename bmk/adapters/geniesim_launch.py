@@ -820,6 +820,31 @@ def _kit_args(extra):
     cls.__init__ = __init__
 
 
+def _skip_omni_hub():
+    """12-14：宿主机环境（bin/geniesim-host-env.rc，照搬 Isaac 镜像）设了 HUB__ARGS__DETECT_ONLY=true，而 rootfs 的
+    usr/local/bin 里有 hub。omni.client 初始化时从 PATH 找到 hub 拉起来，hub 只探测不启动、立刻退出 1，omni.client
+    退避重试约 10.3 s 才放弃，最后照样"不用 Hub"——每个回合启动白等 10 秒。初始化期间把含 hub 的目录拿出 PATH，
+    omni.client 当场判定"Hub not found"，结果与原来相同；初始化完恢复 PATH，其余子进程不受影响。BMK_OMNI_HUB=1 关掉。"""
+    import isaacsim
+    cls = isaacsim.SimulationApp
+    init0 = cls.__init__
+
+    def __init__(self, *a, **k):
+        saved = {v: os.environ.get(v) for v in ("PATH", "OMNICLIENT_HUB_EXE")}
+        os.environ["PATH"] = os.pathsep.join(d for d in (saved["PATH"] or "").split(os.pathsep)
+                                             if d and not os.path.isfile(os.path.join(d, "hub")))
+        os.environ.pop("OMNICLIENT_HUB_EXE", None)
+        print("[bmk] omni.client 跳过 Hub（HUB__ARGS__DETECT_ONLY，本机无常驻 Hub）", flush=True)
+        try:
+            init0(self, *a, **k)
+        finally:
+            for v, val in saved.items():
+                if val is not None:
+                    os.environ[v] = val
+
+    cls.__init__ = __init__
+
+
 def main():
     args = sys.argv[1:]
     if not args or not args[0].endswith(os.path.join("app", "app.py")):
@@ -838,6 +863,8 @@ def main():
         _import_cache(os.environ["BMK_IMPORT_CACHE"])
     if os.environ.get("BMK_KIT_ARGS", "").split():
         _kit_args(os.environ["BMK_KIT_ARGS"].split())
+    if os.environ.get("HUB__ARGS__DETECT_ONLY", "").lower() == "true" and os.environ.get("BMK_OMNI_HUB") != "1":
+        _skip_omni_hub()
     runpy.run_path(args[0], run_name="__main__")
 
 

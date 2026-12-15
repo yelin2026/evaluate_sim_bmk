@@ -62,6 +62,15 @@ def render(D, task_zh, task_cat, valid):
          "它把 A 轨的失败分成两类：C 轨也答错 = <b>看都看不懂</b>（感知是瓶颈）；C 轨答对、A 轨还是失败 = <b>看懂了但做不成</b>（问题在规划、执行或控制）。</p>"]
     if not C:
         from followup_status import why_missing
+        # 先看这批有没有头部录像：C 轨的题是从录像帧上出的，一帧都没有时根本出不了题，
+        # 再去猜“跟进有没有起”就是误导（12-14：评测包自带运行器不渲染画面，报告却写“可用 diag_followup.sh 补跑”）
+        n_vid = sum(1 for e in valid if e.get("has_video"))
+        if valid and not n_vid:
+            o.append("<div class='na-box'>本轮没有 C 轨结果：<b>这批 %d 个回合一个都没有头部录像</b>"
+                     "（回合目录里没有 video/*/head.webm + hook/*/frames.json）。C 轨的每道题都是录像里的一帧图，"
+                     "没有画面就出不了题。运行器没开录像（或根本不渲染画面）时，先让回合录下头部相机，再重跑 C 轨。</div>"
+                     % len(valid))
+            return "".join(o)
         o.append(f"<div class='na-box'>本轮没有 C 轨结果。{why_missing(D, 'CTRACK')}。</div>")
         return "".join(o)
     a = C["all"]

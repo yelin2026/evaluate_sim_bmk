@@ -1,0 +1,205 @@
+# maxinsights_sim_self 评测代码 · 输出接口（回合数据）
+# 跑完一局要留下什么：五层测评报告、子任务隔离、C 轨出题都只认这个目录结构。自己跑仿真、只想把结果并进报告的同事看这一份。
+# 写的是代码真正读的字段，不是设想的字段；每一节的 `检查` 是自查命令，能过 = 这边一定收得下。
+# 2026-12-14 · 对应 maxinsights_sim_self commit 8639548
+# 配套：输入接口（评测包怎么交付）见 docs/eval_input_bmk_package.yaml
+
+概览:
+  这份文档管什么: |
+    一局跑完留下的目录长什么样。和用哪个仿真器、哪个机器人无关，只要目录对得上就能并进报告。
+    评测包本身怎么交付，是另一份：docs/eval_input_bmk_package.yaml。
+  坐标与单位: |
+    世界系 Z 轴朝上，单位米；位姿是 4x4 行主序矩阵，作用在列向量上（M @ p）。
+    四元数按 Isaac 顺序 (w, x, y, z)。states.jsonl 里的铰接关节角是**度**，时间 t 是秒。
+
+# ══════════════════════════════════════════════════════════════════
+# 回合输出
+# ══════════════════════════════════════════════════════════════════
+回合输出:
+  说明: |
+    五层报告的入口是 `python3 tools/kosmo/bmk_report.py <数据目录> <run 目录>...`。
+    <run 目录> 下面一个子目录 = 一局。子目录名随便起，但目录里必须有 episode.json。
+  检查: |
+    MANIFEST=configs/bmkgen/<项目>/manifest.json python3 tools/kosmo/a2a_report_data.py /tmp/chk <run 目录>
+    最后一行打印 {"episodes": 'N, "valid": N, ...}；N=0 就是这边没认出来。'
+
+  目录结构:
+    "<run>/<一局>/episode.json": 必需。这一局的元信息，见下
+    "<run>/<一局>/hook/<任意名>/states.jsonl": 必需。每帧世界状态，一行一个 JSON
+    "<run>/<一局>/hook/<任意名>/result.json": 必需。在线判定结果
+    "<run>/<一局>/hook/<任意名>/frames.json": '录像时必需。{"head": [每帧的仿真时间 t, ...]}'
+    "<run>/<一局>/video/<任意名>/head.webm": 录像时必需。头部相机录像，帧序与 frames.json 一一对应
+    "<run>/<一局>/result.json": 可选，和 hook 下那份相同，方便人直接看
+    "<run>/<一局>/start_epoch, end_epoch": 可选。墙钟起止（Unix 秒），报告的用时一节用
+    "<run>/<一局>/sim_rc": 可选。运行器退出码；124 = 被超时杀掉
+    注意: |
+      hook 下面要**多一层目录**（hook/<名>/result.json），不是 hook/result.json。
+      写错一层，这一局会被标成「没有判定结果」丢掉。
+
+  episode_json:
+    字段:
+      task:
+        必填: true
+        说明: 必须等于 manifest 里的 task。目录名可以另起，这边查不到目录名时会回退认这个字段
+      robot:
+        必填: true
+        例: r1pro_wuji_dual
+      policy:
+        必填: true
+        说明: 被测方标识，例 reference / hold / a2a
+      planner_stack:
+        必填: true
+        说明: 报告封面和标题写的「被测方」。不给的话会退回静态默认值，写成根本没跑过的系统
+        例: 评测包自带运行器（--policy reference）
+      layout:
+        必填: true
+      project:
+        必填: false
+        说明: 项目名；task 对不上时用 project + layout 回查清单
+      spec:
+        必填: true
+        说明: 判定卡路径
+      control_hz:
+        必填: true
+        说明: 不给则默认 30 Hz，用时会算错
+      physics_hz:
+        必填: true
+      t_max_steps:
+        必填: true
+      instruction:
+        必填: true
+      scene:
+        必填: true
+      start_perturb:
+        必填: false
+        说明: 0 = 原始起点；>0 = 第几个扰动起点（进报告的抗干扰一节，不混进主成功率）
+      head_intrinsics:
+        必填: 录像时必填
+        说明: 这台机器人自己的头部相机内参 {fx, fy, cx, cy, width, height}；不给就按 G2 标定投影，C 轨的标准答案会偏
+      video_overlay:
+        必填: false
+        默认: true
+        说明: 录像顶部有没有指令字幕条；录原始画面写 false
+      video_synced:
+        必填: false
+        默认: false
+        说明: |
+          每帧是不是「把物理停住、渲染完再抓」的（与同一 tick 的 states 严格同帧）。
+          true 时 C 轨才会出指点题；false 时相机一动，指点题全被丢掉。
+      video_hz:
+        必填: false
+        说明: 录像帧率（Hz）。录像时间戳以 frames.json 为准，这个字段只是备查
+      head_roll_deg_max:
+        必填: false
+        说明: 这一局头部相机横滚角的最大值（度）。超过约 2° 就必须在 states 里给 robot.head_right
+
+  states_jsonl:
+    说明: 一行一个 JSON = bmk.state.state_to_dict(WorldState)。建议 20 Hz 留痕（不必和控制同频）
+    必需字段:
+      t: 仿真时间（秒）
+      step: 控制步号
+      objects:
+        "<物体 id>":
+          pos: '[x, y, z] 物体中心'
+          aabb: '[[xmin,ymin,zmin], [xmax,ymax,zmax]] 世界系包围盒'
+          quat: [w, x, y, z]
+      probes: '{判定卡用到的谓词: bool}'
+    建议字段:
+      grippers:
+        "<left|right>":
+          closed: bool
+          contacts: [被指面接触的物体 id]
+          held: [真被夹住的物体 id]
+        说明: 不给的话 C 轨的「手里拿着吗」会一律判成 no，标签就是错的
+      robot.head_cam: 头部相机世界位置 [x,y,z] —— C 轨出题按它投影
+      robot.head_dir: 头部相机光轴方向（世界系单位向量，USD 相机看 -Z）
+      robot.head_right: 头部相机右轴。相机带横滚时必须给，否则标准答案会投歪
+      joints: '{"<物体>.<关节>": 角度（度）} —— 开门 / 抽屉 / 瓶盖类任务要'
+      visible: [当前画面里看得见的物体 id]
+    可选字段: contacts, parts, robot_contacts, insertions, caps, latched, coverage, sim_events
+
+  result_json:
+    说明: 在线判定结果，写在 hook/<名>/result.json
+    字段:
+      success:
+        必填: true
+        类型: bool
+      result:
+        必填: true
+        说明: 判定器的完整结果，至少含 success、end_reason、progress、failure_tags；
+          有检查点的卡还要 subtasks / subtasks_end / first_failed_step / steps_used / t_max_steps
+      steps:
+        必填: true
+        说明: 实际跑了多少控制步
+      execution_s:
+        必填: false
+      layout, policy, physics_hz: '{必填: false, 说明: 便于溯源}'
+      valid:
+        必填: false
+        默认: true
+        说明: false = 这一局不计入成功率（仿真没起来等）
+
+  video:
+    说明: 五层报告的「出错视频」页和整个 C 轨都靠它
+    要求:
+      - video/<名>/head.webm 与 hook/<名>/frames.json 的 "head" 列表一一对应（第 i 帧 ↔ 第 i 个时间戳）
+      - 帧率随意（我们用 2 Hz）；重要的是每帧的 t 要准，并且在 states 里能找到同一时刻
+      - 建议把物理停住、连渲几次再抓帧（渲染有几帧滞后），并在 episode.json 里写 video_synced: true
+      - 分辨率建议 1280x800 以上；低于 640x400 时渲染器会降采样再放大，指点题看不清
+
+# ══════════════════════════════════════════════════════════════════
+# C. C 轨（离线推理题）怎么从 B 自动生成
+# ══════════════════════════════════════════════════════════════════
+
+# ══════════════════════════════════════════════════════════════════
+# C 轨（离线推理题）怎么从回合输出自动生成
+# ══════════════════════════════════════════════════════════════════
+C_轨:
+  说明: |
+    C 轨 = 只看一张头部相机图答一个问题、不动手。题目从 B 的回合录像里出，标准答案取同一时刻的仿真状态。
+    它把 A 轨（实际动手）的失败分成「看都看不懂」和「看懂了但做不成」。
+  命令:
+    出题: python3 -m bmk.offline_qa.generate --runs <run 目录>... --out <题库目录> --per-episode 16
+    作答: python3 -m bmk.offline_qa.run --bank <题库> --api gemini|anthropic --endpoint <URL> --split eval --out <作答目录>
+    进报告: python3 tools/kosmo/bmk_report.py <数据目录> <run 目录> --ctrack-bank <题库> --ctrack-run <作答目录>
+  出题前提:
+    - episode.json 的 task 能对上清单（否则这一局不出题）
+    - 有 video/*/head.webm + hook/*/frames.json
+    - states 里有 robot.head_cam / head_dir（带横滚还要 head_right）
+    - manifest.bindings 的值是 states.objects 里存在的物体 id
+  题型:
+    point_object: 在图上点出某个物体（像素）
+    holding_object: 夹爪里有没有这个物体（是/否）
+    object_lifted: 物体离开支撑面了吗（是/否）
+    object_upright: 物体还立着吗（是/否，只问开局明显竖着的物体）
+    checkpoint_state: 判定卡的某个检查点此刻成立吗（是/否，卡里有 checkpoints 才出）
+    joint_bin: 门 / 抽屉 / 瓶盖开了多少（分档，states 里有 joints 才出）
+
+# ══════════════════════════════════════════════════════════════════
+# 常见坑（都是实际踩过、改过代码的）
+# ══════════════════════════════════════════════════════════════════
+
+# ══════════════════════════════════════════════════════════════════
+# 常见坑（都是实际踩过、改过代码的）
+# ══════════════════════════════════════════════════════════════════
+常见坑:
+  - 坑: 回合目录名和清单 task 不一致
+    后果: 整批回合被丢掉，报告写「0 个回合」
+    做法: episode.json 里老老实实写 task（现在目录名查不到会回退认它）
+  - 坑: 判定结果写在 hook/result.json
+    后果: 这一局被标「没有判定结果」
+    做法: 写在 hook/<名>/result.json，多一层目录
+  - 坑: 不写 control_hz
+    后果: 默认按 30 Hz 折算，240 Hz 的包用时差 8 倍
+  - 坑: 不写 planner_stack
+    后果: 报告封面写成根本没跑过的系统
+  - 坑: 运行器不渲染画面
+    后果: 视频页和整个 C 轨都没有数据
+
+联系:
+  代码: 'maxinsights_sim_self（GitHub: yelin2026/evaluate_sim_bmk）'
+  相关文档:
+    - docs/asset_contract.md 资产契约细则
+    - docs/five_layer_report.md 五层报告每一节的口径
+    - docs/three_track_eval.md A / B / C 三轨评测体系
+    - docs/eval_framework.md 评测框架总览

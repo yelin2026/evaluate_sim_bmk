@@ -64,6 +64,15 @@ def g1_head_intrinsics():
             "width": int(c["width"]), "height": int(c["height"])}
 
 
+def episode_meta(ep_dir) -> dict:
+    """回合自己的 episode.json（评测包自带的运行器会写内参、录像有没有字幕条）。"""
+    f = Path(ep_dir) / "episode.json"
+    try:
+        return json.load(open(f)) if f.exists() else {}
+    except (ValueError, OSError):
+        return {}
+
+
 def is_g1_episode(ep_dir) -> bool:
     """G1 回合（tools/g1/a2a/episode.sh 写 episode.json，robot g1_dex1_*）。"""
     f = Path(ep_dir) / "episode.json"
@@ -76,11 +85,15 @@ def is_g1_episode(ep_dir) -> bool:
 class HeadCam:
     """世界系 → 像素（无畸变针孔；头部相机畸变很小，k1 -0.03）。"""
 
-    def __init__(self, pos, fwd, K):
+    def __init__(self, pos, fwd, K, right=None):
         self.o = np.asarray(pos, float)
         z = np.asarray(fwd, float)
         z = z / np.linalg.norm(z)
-        x = np.cross(z, [0.0, 0.0, 1.0])
+        if right is not None:      # 相机真实右轴（states 的 robot.head_right）：带横滚的相机不能按无横滚重建
+            x = np.asarray(right, float)
+            x = x - z * (x @ z)
+        else:
+            x = np.cross(z, [0.0, 0.0, 1.0])
         if np.linalg.norm(x) < 1e-6:
             x = np.array([0.0, -1.0, 0.0])
         x = x / np.linalg.norm(x)
@@ -274,12 +287,19 @@ def key_times(states, result, per_episode):
 
 
 def episode_items(ep_dir, out_dir, per_episode, K):
+    meta = episode_meta(ep_dir)
+    # 任务名 = 回合目录名（题号、dev/eval 划分、按任务汇总都按它）。目录名查不到清单时才退回 episode.json 记的 task：
+    # 12-14 复查——原来一律先认 episode.json，G1 回合的 episode.json 也写 task，重出老批次的题库时题号和划分都会变
     task = Path(ep_dir).name
+    if not manifest_entry(task) and meta.get("task"):
+        task = meta["task"]
     st_f = glob.glob(f"{ep_dir}/hook/*/states.jsonl")
     fr_f = glob.glob(f"{ep_dir}/hook/*/frames.json")
     vid = glob.glob(f"{ep_dir}/video/*/head.webm") + glob.glob(f"{ep_dir}/video/*/head.mp4")
     g1 = is_g1_episode(ep_dir)
-    generic.NO_OVERLAY = g1
+    generic.NO_OVERLAY = g1 or meta.get("video_overlay") is False
+    if meta.get("head_intrinsics"):      # 评测包自带运行器录的是那台机器人自己的相机，不是 G2 标定
+        K = dict(meta["head_intrinsics"])
     if g1:   # G1：录像 video/head.mp4，帧时间 video/frames.json {t: [...]}，内参是 G1 头部 D435i，录像不带字幕条
         K = g1_head_intrinsics()
         vid = vid or glob.glob(f"{ep_dir}/video/head.mp4")
@@ -289,6 +309,9 @@ def episode_items(ep_dir, out_dir, per_episode, K):
     if not (st_f and fr_f and vid):
         return []
     m = manifest_entry(task)
+    if not m and meta.get("project") and meta.get("layout"):
+        for f in glob.glob(str(CODE / f"configs/bmkgen/{meta['project']}/manifest.json")):
+            m = next((e for e in json.load(open(f)) if e.get("layout") == meta["layout"]), {})
     if not m:
         return []
     states = load_states(st_f[0])
@@ -313,7 +336,7 @@ def episode_items(ep_dir, out_dir, per_episode, K):
         rb = st.get("robot") or {}
         if not rb.get("head_cam") or not rb.get("head_dir"):
             continue
-        cam = HeadCam(rb["head_cam"], rb["head_dir"], K)
+        cam = HeadCam(rb["head_cam"], rb["head_dir"], K, rb.get("head_right"))
         base_id = hashlib.sha1(f"{run}/{task}/{fi}".encode()).hexdigest()[:10]
         if "open_microwave" in task:
             its = door_items(st, cam, m, base_id)
@@ -321,7 +344,9 @@ def episode_items(ep_dir, out_dir, per_episode, K):
             its = orange_items(st, cam, m, base_id)
         else:
             its = generic.items(st, cam, m, base_id, states[0]) + checkpoints.items(truth, st, cam, m, base_id)
-        if its and not camera_static(states, ft):
+        # 相机在动时丢掉指点题：录像帧和状态只是按时间最近配上的，相机一动就对不准。
+        # 回合声明 video_synced（物理暂停时渲的帧，和这条状态严格同帧）时不必丢（12-14）
+        if its and not meta.get("video_synced") and not camera_static(states, ft):
             its = [it for it in its if it["answer_format"] != "pixel"]
         if not its:
             continue
@@ -347,7 +372,9 @@ def card_truth(states_path, rows, m):
         hz = json.load(open(meta)).get("control_hz") if meta.exists() else None
         return checkpoints.load_truth(m, [state_from_dict(r) for r in rows], CODE, hz)
     except Exception as e:          # noqa: BLE001 - 一个回合的卡出问题不能拖垮整个题库
-        print(f"[qa] {m.get(task)}: 判定卡重放失败 {type(e).__name__}: {e}")
+        # 12-14：这里原来写成 m.get(task)，变量 task 不在作用域里 → 兜底分支自己抛 NameError，
+        # 本该“卡重放失败就只出通用题”的降级，变成整个回合一道题都不出
+        print(f"[qa] {m.get('task')}: 判定卡重放失败 {type(e).__name__}: {e}")
         return None
 
 

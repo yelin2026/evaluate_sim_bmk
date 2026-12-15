@@ -25,6 +25,9 @@ ap.add_argument("--robust", nargs="*", default=[], help="扰动集 / 难例集�
 ap.add_argument("--robust-plan", default="", help="扰动 / 难例规划 robust_plan.json（tools/kosmo/robust_followup.py plan 写）")
 ap.add_argument("--lang", nargs="*", default=[], help="语言变体批次目录（diag_followup.sh 起的）：出 instruction.json")
 ap.add_argument("--lang-plan", default="", help="语言变体规划 lang_plan.json（tools/kosmo/lang_followup.py plan 写）")
+# C 轨：bmk.sh report 从 followups.json 取，手动出报告的批次（评测包、补跑的老批次）从这里给（12-14）
+ap.add_argument("--ctrack-bank", default="", help="C 轨题库目录（bmk.offline_qa.generate --out）")
+ap.add_argument("--ctrack-run", default="", help="C 轨作答目录（bmk.offline_qa.run 输出的那一个）")
 ap.add_argument("--no-video", action="store_true")
 ap.add_argument("--video-jobs", type=int, default=int(os.environ.get("BMK_REPORT_VIDEO_JOBS") or 0),
                 help="同时剪几个评测视频（缺省 min(8, CPU 数 / 4)）；12-04：原来一个接一个剪，56 个回合要 1 小时")
@@ -52,6 +55,10 @@ def run(cmd, **kw):
 FATAL = []      # 汇总 / 出报告失败 = 这份报告没出成，退出码非 0（批处理自动出报告时据此报失败，不误报“已出”）
 if run([PY, CODE / "tools/kosmo/a2a_report_data.py", D] + a.runs).returncode:
     FATAL.append("汇总（a2a_report_data.py）")
+
+if a.ctrack_bank:      # 题库 + 作答 → <数据目录>/ctrack.json（C 轨页、一屏摘要、诊断结论的事实都读它）
+    if run([PY, CODE / "tools/kosmo/ctrack_summary.py", a.ctrack_bank, a.ctrack_run, D]).returncode:
+        print("[report] C 轨汇总失败（报告照出）", flush=True)
 
 # 宇树 G1 的批次（12-09 并进统一流程；回合目录里有 episode.json，robot g1_*）：报告的固定说明 / 雷达标题按 G1
 # （meta_static.py 读 A2A_ROBOT / A2A_CFG / A2A_MODEL），没设时从回合和批跑配置补上

@@ -25,6 +25,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
+from .geniesim_signals import robot_link_pose
 
 CENTER_LINK = {"left": "gripper_l_center_link", "right": "gripper_r_center_link"}
 
@@ -144,7 +145,7 @@ def capture(api, reader, state=None) -> Dict[str, Any]:
             touching = sorted(o for o in g.held_objects() if o in objects)
             if g.closed and touching:
                 oid = touching[0]
-                gc, _ = get_world_pose(f"{reader.robot_root}/{CENTER_LINK[hand]}")
+                gc, _ = robot_link_pose(reader.api, f"{reader.robot_root}/{CENTER_LINK[hand]}")
                 held[hand] = {"obj": oid, "offset": [o - c for o, c in zip(objects[oid]["pos"], _f(gc))]}
     out = {"robot": robot, "objects": objects, "articulations": arts, "held": held}
     if errs:
@@ -259,7 +260,7 @@ class Restorer:
                 o = now["objects"].get(h["obj"])
                 if o is None:
                     continue
-                gc, _ = get_world_pose(f"{self.reader.robot_root}/{CENTER_LINK[hand]}")
+                gc, _ = robot_link_pose(self.api, f"{self.reader.robot_root}/{CENTER_LINK[hand]}")
                 off = np.array(o["pos"]) - np.array(_f(gc))
                 held[hand] = {"obj": h["obj"], "offset_err_m": round(float(np.linalg.norm(off - np.array(h["offset"]))), 4)}
                 held[hand]["still_held"] = held[hand]["offset_err_m"] < 0.03

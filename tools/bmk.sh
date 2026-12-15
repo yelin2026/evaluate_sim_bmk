@@ -270,12 +270,15 @@ do_join() {   # <run_id>：本机加入一批已经在别的机器上起了的�
 
 do_status() {
   local runs=("$@")
-  [ ${#runs[@]} = 0 ] && mapfile -t runs < <(ls -t "$SIM_ROOT/out" 2>/dev/null | grep -E '^(a2a|ref|diag|smoke)_' | head -10)
+  # 没给 run：最近 10 个批次（有 batch.log 的目录；RUN_PREFIX 自定的前缀也算）
+  [ ${#runs[@]} = 0 ] && mapfile -t runs < <(cd "$SIM_ROOT/out" 2>/dev/null && ls -t | while read -r x; do [ -f "$x/batch.log" ] && echo "$x"; done | head -10)
   for r in "${runs[@]}"; do
     local d="$SIM_ROOT/out/$r" n=0 e=0 s=0
-    n=$(ls -d "$d"/g2*_manip_*/ 2>/dev/null | wc -l)
-    e=$(ls "$d"/g2*_manip_*/end_epoch 2>/dev/null | wc -l)
-    s=$(grep -l '"success": true' "$d"/g2*_manip_*/hook/*/result.json 2>/dev/null | wc -l)
+    # 回合目录认 start_epoch（运行器一起回合就写），不按名字前缀：评测包的回合目录是 bmkgen_*，
+    # 12-14 之前只数 g2*_manip_*，评测包批次一律显示“回合 0 跑完 0 成功 0”
+    n=$(ls "$d"/*/start_epoch 2>/dev/null | wc -l)
+    e=$(ls "$d"/*/end_epoch 2>/dev/null | wc -l)
+    s=$(grep -l '"success": true' "$d"/*/hook/*/result.json 2>/dev/null | wc -l)
     printf '%-44s 回合 %2d  跑完 %2d  成功 %2d  %s\n' "$r" "$n" "$e" "$s" "$(tail -1 "$d/batch.log" 2>/dev/null | cut -c1-60)"
   done
 }
@@ -333,6 +336,11 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     cp "$fx/followup/followups.json" "$D/followups.json"   # 报告里“没跑”时按开关说明原因（a2a_report/followup_status.py）
   done
   use_bmk || return 1
+  if [ -z "${MANIFEST:-}" ] && [ ${#args[@]} -gt 0 ] && [ -f "${args[0]}/run_config.json" ]; then
+    # 没给 MANIFEST / BMK：用批次自己记的清单（12-14：评测包批次退回 kosmo 默认清单，回合全被丢掉，报告 0 个回合）
+    MANIFEST=$("$HOST_PY" -c "import json,sys; print(json.load(open(sys.argv[1])).get('manifest') or '')" "${args[0]}/run_config.json")
+    [ -n "$MANIFEST" ] && { export MANIFEST; echo "MANIFEST 取批次记的：$MANIFEST" >&2; }
+  fi
   if "$HOST_PY" "$REPO/tools/bmk_package.py" is-generated "${MANIFEST:-$G2M_MANIFEST}" --code "$REPO"; then
     # generative-sim-bmk 评测包：按在线判定（hook/*/result.json）的成功率汇总照旧出（summary.md / summary.json）；
     # 12-04 起五层报告也出（数据层按每个任务自己的判定卡和契约重判，见 a2a_report_data.py）

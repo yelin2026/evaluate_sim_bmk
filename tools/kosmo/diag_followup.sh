@@ -100,8 +100,13 @@ for g,v in json.load(open(sys.argv[1]))['groups'].items():
     print(g, v['filter'] or '-', ' '.join(f'{k}={x}' for k,x in v['env'].items()) or '-', sep='\t')" "$F/plan.json")
 # C 轨（离线推理题，12-08 起默认跑，CTRACK=0 关）：用本批链式回合的头部录像出题，用同一个规划模型和推理强度作答。
 # 只调模型、不占 GPU，和跟进批次并行；结果目录记进 followups.json，bmk.sh report 汇成 ctrack.json（报告的 C 轨子页面）
-CT_PID=""
-if [ "${CTRACK:-1}" != 0 ] && { [ "$TRACK_C" = A ] || [ "$ROBOT_C" = g1 ]; }; then
+CT_PID=""; CT_SKIP=""
+# 开着却跑不了时，把原因记进 followups.json（12-14：报告只会写“开了 C 轨但没有产出结果”，看不出是不是 A 轨批次）
+if [ "${CTRACK:-1}" != 0 ] && [ "$TRACK_C" != A ] && [ "$ROBOT_C" != g1 ]; then
+  CT_SKIP="这批不是 A 轨（track=${TRACK_C:-未设}、robot=$ROBOT_C）：C 轨的题要从 A 轨链式回合的头部录像里出"
+  log "C 轨：$CT_SKIP，不跑"
+fi
+if [ "${CTRACK:-1}" != 0 ] && [ -z "$CT_SKIP" ] && { [ "$TRACK_C" = A ] || [ "$ROBOT_C" = g1 ]; }; then
   # 规划器配置：G2 在 configs/agent2act/，G1 是 Agent2FootAct 模板（endpoint 由回合脚本按端口填，这里按类型认：gemini → 本机 Vertex 代理）
   CT_CFG=$REPO/configs/agent2act/$A2A
   [ "$ROBOT_C" = g1 ] && CT_CFG=$REPO/third_party/Agent2FootAct/src/agent2footact/robots/g1_dex1/$A2A
@@ -114,7 +119,8 @@ if p.get('type')=='gemini' and ':generateContent' not in ep:
 api='gemini' if ':generateContent' in ep or p.get('kind')=='gemini' else ('anthropic' if '/v1/messages' in ep else '-')
 print(api, ep or '-', p.get('reasoning_effort') or '-')" "$CT_CFG")
   if [ "$CT_API" = - ]; then
-    log "C 轨：规划器接口认不出（只接 Gemini / Claude 桥），不跑"
+    CT_SKIP="规划器接口认不出（C 轨只接 Gemini / Claude 桥），没调模型作答"
+    log "C 轨：$CT_SKIP"
   else
     mkdir -p "$F/ctrack"
     (
@@ -135,7 +141,7 @@ print(api, ep or '-', p.get('reasoning_effort') or '-')" "$CT_CFG")
     log "C 轨：出题、作答在后台跑（$CT_API，推理强度 $CT_EFF，日志 $F/ctrack/）"
   fi
 fi
-"$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" -- "${LG[@]+"${LG[@]}"}" <<'PY'
+CT_SKIP="$CT_SKIP" "$HOST_PY" - "$F" "$A2A" "${ISO[@]+"${ISO[@]}"}" -- "${DG[@]+"${DG[@]}"}" -- "${RB[@]+"${RB[@]}"}" -- "${LG[@]+"${LG[@]}"}" <<'PY'
 import json, os, sys
 f, a2a, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
 i = rest.index("--")
@@ -147,7 +153,9 @@ json.dump({"plan": f + "/plan.json", "manifest": f + "/add/configs/followup/mani
            "isolation": rest[:i], "diag": rest[i + 1:j], "robust": rest[j + 1:k], "lang": rest[k + 1:],
            "robust_plan": rp if os.path.exists(rp) else "", "lang_plan": lp if os.path.exists(lp) else "",
            # 各开关启动时的取值：报告里“没跑”时说清楚是关掉的还是做不了（a2a_report/followup_status.py）
-           "switches": {k: os.environ.get(k, "1") for k in ("ISOLATION", "DIAG", "ROBUST", "CORNER", "CTRACK", "LANG_LADDER")}},
+           "switches": {k: os.environ.get(k, "1") for k in ("ISOLATION", "DIAG", "ROBUST", "CORNER", "CTRACK", "LANG_LADDER")},
+           # C 轨开着却没跑成的原因（空 = 跑了）
+           "ctrack_skip": os.environ.get("CT_SKIP") or ""},
           open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
 PY
 ALL=("${ISO[@]+"${ISO[@]}"}" "${DG[@]+"${DG[@]}"}" "${RB[@]+"${RB[@]}"}" "${LG[@]+"${LG[@]}"}")
@@ -176,7 +184,14 @@ json.dump(j, open(f + "/followups.running.json", "w"), ensure_ascii=False, inden
 PY
     log "C 轨作答完成：$(cat "$F/ctrack/run_dir.txt")"
   else
-    log "C 轨没跑成（见 $F/ctrack/*.log），报告里 C 轨页写“本轮没有 C 轨结果”"
+    "$HOST_PY" - "$F" <<'PY'
+import json, sys
+f = sys.argv[1]
+j = json.load(open(f + "/followups.running.json"))
+j["ctrack_skip"] = "出题或作答出错，见 <链式输出>/followup/ctrack/generate.log、run.log"
+json.dump(j, open(f + "/followups.running.json", "w"), ensure_ascii=False, indent=1)
+PY
+    log "C 轨没跑成（见 $F/ctrack/*.log），报告里 C 轨页写明原因"
   fi
 fi
 # 全部跑完才改名：bmk.sh report 只认 followups.json，跟进还在跑时出的报告不会混进半截结果

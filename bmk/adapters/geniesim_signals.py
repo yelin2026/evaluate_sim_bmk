@@ -68,6 +68,34 @@ def in_frustum(cam_pos, fwd, up, right, p, h_fov_deg: float, v_fov_deg: float, n
             abs(math.degrees(math.atan2(y, z))) <= v_fov_deg / 2)
 
 
+def robot_link_pose(api, path: str):
+    """机器人连杆世界位姿 (pos, wxyz)。形变任务（布料）的 World 跑在 cuda 上，Isaac 开 Fabric 且不回读物理结果，
+    USD 上的连杆位姿一直停在加载时（12-14：DFM-1 两臂整段停在零位，躯干变换差 0.20 m / 0.20 rad）。
+    这时从关节体的 PhysX 视图读（genie_sim APICore._link_pose_from_physics）；拿不到（不是关节体连杆、
+    旧版 genie_sim、刚体任务）照旧读 USD。"""
+    from isaacsim.core.utils.xforms import get_world_pose
+    if getattr(api, "enable_deformable", False):
+        # 新版 genie_sim：机器人下任意 prim（相机等非刚体也行：最近的连杆祖先 × 加载时的相对位姿）
+        if hasattr(api, "_prim_pose_from_physics"):
+            pose = api._prim_pose_from_physics(path.rstrip("/"))
+        elif hasattr(api, "_link_pose_from_physics"):
+            pose = api._link_pose_from_physics(path.rstrip("/").rsplit("/", 1)[-1])
+        else:
+            pose = None
+        if pose is not None:
+            return pose
+    return get_world_pose(path)
+
+
+def _quat_wxyz_mat(q):
+    w, x, y, z = (float(v) for v in q)
+    n = math.sqrt(w * w + x * x + y * y + z * z) or 1.0
+    w, x, y, z = w / n, x / n, y / n, z / n
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+
+
 class SignalReader:
     def __init__(self, reader):
         self.r = reader                    # StateReader
@@ -191,8 +219,7 @@ class SignalReader:
                     self.unowned[p] = self.unowned.get(p, 0) + 1
 
     def _pose(self, path: str):
-        from isaacsim.core.utils.xforms import get_world_pose
-        p, q = get_world_pose(path)
+        p, q = robot_link_pose(self.r.api, path)
         return tuple(float(v) for v in p), tuple(float(v) for v in q)
 
     def _ee(self, s: WorldState) -> None:
@@ -258,12 +285,45 @@ class SignalReader:
             return
         from isaacsim.core.utils.bounds import compute_aabb, create_bbox_cache
         cache = create_bbox_cache()
+        api = self.r.api
+        phys = getattr(api, "enable_deformable", False) and hasattr(api, "_link_pose_from_physics")
         out = {}
         for key, path in self.arm_links.items():
+            if phys:   # 形变任务：USD 包围盒停在加载时（见 robot_link_pose），用物理视图的实时位姿搬运加载时的盒子
+                box = self._link_box_phys(cache, path)
+                if box is not None:
+                    out[key] = box
+                    continue
             bb = [float(v) for v in compute_aabb(cache, prim_path=path)]
             if all(bb[i] <= bb[i + 3] for i in range(3)):   # 没有几何体的连杆（end_link、center_link）返回反向的无穷大盒子
                 out[key] = AABB(tuple(bb[:3]), tuple(bb[3:]))
         s.robot_links = out
+
+    def _link_box_phys(self, cache, path: str):
+        """连杆世界包围盒：加载时的 USD 包围盒 8 个角点换到连杆系（加载时 USD 位姿，和盒子同一时刻，一致），
+        再用 PhysX 视图的实时位姿换回世界系取包围盒。旋转后比贴身包围盒略大（盒子的盒子）。没有几何体 / 读不到返回 None。"""
+        loc = self.__dict__.setdefault("_link_local_corners", {})
+        if path not in loc:
+            from isaacsim.core.utils.bounds import compute_aabb
+            from isaacsim.core.utils.xforms import get_world_pose
+            bb = [float(v) for v in compute_aabb(cache, prim_path=path)]
+            if not all(bb[i] <= bb[i + 3] for i in range(3)):
+                loc[path] = None
+            else:
+                p0, q0 = get_world_pose(path)
+                R0 = _quat_wxyz_mat(q0)
+                corners = [(x, y, z) for x in (bb[0], bb[3]) for y in (bb[1], bb[4]) for z in (bb[2], bb[5])]
+                loc[path] = [tuple(sum(R0[k][i] * (c[k] - float(p0[k])) for k in range(3)) for i in range(3)) for c in corners]
+        lc = loc[path]
+        if lc is None:
+            return None
+        pose = self.r.api._link_pose_from_physics(path.rsplit("/", 1)[-1])
+        if pose is None:
+            return None
+        p, q = pose
+        R = _quat_wxyz_mat(q)
+        w = [tuple(float(p[i]) + sum(R[i][k] * c[k] for k in range(3)) for i in range(3)) for c in lc]
+        return AABB(tuple(min(v[i] for v in w) for i in range(3)), tuple(max(v[i] for v in w) for i in range(3)))
 
     def _motion(self, s: WorldState) -> None:
         if self.motion_t is None and s.t >= self.motion_ignore_s:

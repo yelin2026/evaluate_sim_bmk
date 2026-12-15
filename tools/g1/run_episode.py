@@ -150,6 +150,12 @@ if os.environ.get("BMK_GPU", "").strip():   # host mode with several GPUs visibl
     _g = int(os.environ["BMK_GPU"])         # (CUDA_VISIBLE_DEVICES breaks RTX there; same as bmk/adapters/geniesim_launch)
     _app_cfg.update(active_gpu=_g, physics_gpu=_g, multi_gpu=False)
     print(f"[g1] Isaac pinned to GPU {_g}", flush=True)
+if os.environ.get("BMK_KIT_ARGS", "").split():    # Kit 追加设置（本机 Kit 缓存等，tools/kosmo/local_kit_cache.sh）
+    _app_cfg["extra_args"] = os.environ["BMK_KIT_ARGS"].split()
+    print(f"[g1] Kit 追加参数 {_app_cfg['extra_args']}", flush=True)
+if os.environ.get("HUB__ARGS__DETECT_ONLY", "").lower() == "true" and os.environ.get("BMK_OMNI_HUB") != "1":
+    from bmk.adapters.geniesim_launch import _skip_omni_hub  # 每回合省 10.3 s（见该函数说明）  # noqa: E402
+    _skip_omni_hub()
 app = SimulationApp(_app_cfg)
 from bmk import sim_settings  # noqa: E402
 SIM_SETTINGS = None

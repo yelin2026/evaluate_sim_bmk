@@ -457,7 +457,8 @@ def isolation(data: Path, plan_f: Path, iso_runs: list) -> dict:
             if not meta or not ep.is_dir():
                 continue
             hd = hook_dir(ep)
-            row = {"step": meta["step"], "variant": meta.get("variant", 0), "decider": "model", "episode": ep.name, "source": meta["source"]}
+            row = {"step": meta["step"], "variant": meta.get("variant", 0), "decider": meta.get("decider", "model"),
+                   "episode": ep.name, "source": meta["source"]}
             if hd is None:
                 rows[meta["spec"]].append({**row, "valid": False, "success": None, "why": "没有判定结果"})
                 continue
@@ -483,8 +484,9 @@ def isolation(data: Path, plan_f: Path, iso_runs: list) -> dict:
             skipped[sp] = "隔离回合都没跑出结果（看隔离批次的 batch.log）"
     out = {"tasks": tasks, "skipped": skipped, "skipped_steps": I.get("skipped_steps") or {},
            "runs": [Path(r).name for r in iso_runs], "n_episodes": sum(len(v) for v in rows.values()),
-           "decider": "被测模型（与链式同一 A2A 配置）",
-           "note": "每个检查点从链式回合的存档起跑，只按这一个检查点判；“扰动”组的起点在存档上把本步物体移 1–2 cm、转 ±5°（手空时底座也移）"}
+           "decider": I.get("decider") or "被测模型（与链式同一 A2A 配置）",
+           "note": (I.get("start") or "每个检查点从链式回合的存档起跑") +
+                   "，只按这一个检查点判；“扰动”组的起点把本步物体移 1–2 cm、转 ±5°（手空时底座也移）"}
     (data / "isolation.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 

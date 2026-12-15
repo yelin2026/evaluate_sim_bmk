@@ -1,0 +1,250 @@
+# maxinsights_sim_self 评测代码 · 输入接口（评测包）
+# 出 BMK 的同事交付什么：一个 tar.gz，里面是场景、判定卡、资产契约、layout、参考解。
+# 写的是代码真正读的字段，不是设想的字段；每一节的 `检查` 是自查命令，能过 = 这边一定收得下。
+# 2026-12-14 · 对应 maxinsights_sim_self commit 8639548
+# 配套：输出接口（跑完一局要留下什么）见 docs/eval_output_episode.yaml
+
+概览:
+  这份文档管什么: |
+    上游交付的评测包（BMK 本身）。做完这一份，这边就能把你的 BMK 跑起来。
+    跑完之后要留下什么样的回合数据，是另一份：docs/eval_output_episode.yaml。
+  坐标与单位: |
+    世界系 Z 轴朝上，单位米；位姿是 4x4 行主序矩阵，作用在列向量上（M @ p）。
+    四元数按 Isaac 顺序 (w, x, y, z)。states.jsonl 里的铰接关节角是**度**，时间 t 是秒。
+
+# ══════════════════════════════════════════════════════════════════
+# 评测包
+# ══════════════════════════════════════════════════════════════════
+评测包:
+  检查: |
+    python3 tools/bmk_package.py check <包.tar.gz 或目录> --validate
+    退出码 0 = 校验和、清单、判定卡、资产契约、场景 USD 及其引用、机器人配置全部通过，这边一定收得下。
+    （落盘位置的几个参数由接收方填，和交付内容无关。）
+
+  format:
+    说明: BMK_PACKAGE.json 的 format 字段，说明这个包是给哪台机器人的
+    取值:
+      bmkgen-eval/1: 智元 G2（90d 夹爪 / Sharpa 手 / Wuji 手）
+      bmkgen-eval-g1/1: 宇树 G1 + Dex1 夹爪
+      bmkgen-eval-r1pro/1: 星海图 R1 Pro（自带夹爪或 Wuji 手），包自带 runner
+
+  目录结构:
+    说明: 包里有哪几部分、各放什么。下面各节的「文件」都按包内路径写
+    BMK_PACKAGE.json: 包说明：format、项目名、任务和 layout 数、机器人、参考解成功率、requires（依赖哪些基础资产）
+    SHA256SUMS: 包内每个文件的 sha256
+    repo/configs/bmkgen/<项目>/: manifest.json、cards/、contract.yaml、layout_*.json、ref/（参考解和 runner）
+    genie_sim/: 任务文件，只有 bmkgen-eval/1 这种格式要
+    genie_sim_assets/bmkgen_out/<项目>/: 场景 USD、物体的物理覆盖层
+
+  manifest:
+    文件: repo/configs/bmkgen/<项目>/manifest.json
+    结构: JSON 数组，一个 layout 一条
+    字段:
+      task:
+        必填: true
+        类型: str
+        说明: 全局唯一的任务名，惯例 <项目>_<layout>。回合目录、报告、C 轨都按它对清单——名字对不上这一条就被整批丢掉
+        例: hotel_room__desk_organize_L0
+      task_id:
+        必填: true
+        类型: str
+        说明: 同一任务的各 layout 共用的短名（报告里按它归类）
+        例: desk_organize
+      layout:
+        必填: true
+        类型: str
+        说明: 同一任务的第几种摆法；同一任务至少给 1 个，建议 3–5 个
+        例: L0
+      card_id:
+        必填: true
+        类型: str
+        说明: 判定卡 id，要和 cards/*.yaml 里的 id 一致
+        例: PLACE.HOTELDESK
+      spec:
+        必填: true
+        类型: path
+        说明: 判定卡路径，写成包内 repo/ 下的相对路径，例 configs/bmkgen/<项目>/cards/<卡>.yaml
+      contract:
+        必填: true
+        类型: path
+        说明: 资产契约路径（物体 id → USD prim 的映射），同样是 repo/ 下的相对路径
+      bindings:
+        必填: true
+        类型: map<判定卡参数名, 物体 id>
+        说明: |
+          把判定卡的参数绑到这个 layout 的具体物体。键名随判定卡定，值必须是契约里存在的物体 id。
+          C 轨出题也从这里取「要问哪些物体」。
+        例: '{tissue: tissue, remote: remote, tray: tray}'
+      objects:
+        必填: true
+        类型: list<物体 id>
+        说明: 这个 layout 里参与判定的物体
+      scene_usd:
+        必填: true
+        类型: path
+        说明: 场景 USD，相对包内 genie_sim_assets/；必须自带机器人、桌面、所有物体，打开即可跑
+        例: hotel_room/L0.usda
+      layout_file:
+        必填: true
+        类型: path
+        说明: 这个 layout 的初始/目标位姿、限差、频率（相对清单所在目录），见下面 layout 一节
+      robot:
+        必填: true
+        类型: [x, y, yaw]
+        说明: 机器人初始底盘位姿（米、弧度）
+      platform:
+        必填: true
+        类型: str
+        说明: 机器人 + 末端，报告封面按它写
+        例: r1pro_wuji
+      arm:
+        必填: false
+        类型: left | right | both
+      base:
+        必填: false
+        类型: holonomic | floating | fixed
+      hand_cfg:
+        必填: 灵巧手包必填
+        类型: path
+        说明: 手的关节映射配置，repo/ 下的相对路径
+      instruction:
+        必填: true
+        类型: str
+        说明: 给被测模型的自然语言指令；也会叠在评测录像顶部
+      instruction_zh:
+        必填: false
+        类型: str
+      t_max_steps:
+        必填: true
+        类型: int
+        说明: 单局最多多少个控制步；要和判定卡的 t_max（秒）× control_hz 一致
+        例: 21600
+      control_hz:
+        必填: true
+        类型: int
+        说明: 控制频率。报告折算用时按它算——不给的话默认 30 Hz，240 Hz 的包会把用时报成 8 倍
+      physics_hz:
+        必填: true
+        类型: int
+      plan:
+        必填: 有参考解时必填
+        类型: path
+        说明: 参考解轨迹（相对清单所在目录），见下面 reference 一节
+      runner:
+        必填: G1 / R1 Pro 包必填
+        类型: path
+        说明: 包自带的回合运行器，见下面 runner 一节
+      ref:
+        必填: true
+        类型: map
+        说明: 参考解自测结果：ok（通没通）、tries、successes、duration_s、evidence（逐次证据文件）
+        要求: ok 必须为 true，且至少 2 次独立复跑都成功——参考解不稳的 BMK 这边不收
+
+  card:
+    文件: repo/configs/bmkgen/<项目>/cards/*.yaml
+    说明: 判定卡 = 这个任务怎么算成功、怎么算失败。编译检查 `python3 -m bmk.cli validate <卡>`
+    字段:
+      id: 卡 id（全大写，<类别>.<名字>）
+      version: 语义化版本
+      name_zh: 中文任务名，报告里显示
+      category: 任务类别（PLACE / GRASP / NAV / ...）
+      params: '参数表，每个 {type: object_ref, category: [允许的物体类别]}；manifest 的 bindings 对着它填'
+      init: 开局必须成立的条件（不成立则这一局判无效，不计入成功率）
+      success: 成功条件树（all / any / probe / 谓词）
+      fail_fast: 立刻判失败的条件（如 drop、topple），键名会进 failure_tags
+      t_max: 单局时限（秒）
+      t_hold: 成功条件要连续成立多久（秒）
+      debounce_s: 条件抖动的消抖窗口（秒）
+      violations: 不直接判失败但要记账的违规
+      difficulty: '{layout: [本卡覆盖的 layout]}'
+    建议: |
+      多写 checkpoints（阶段性检查点）。只有一张「整件事成没成」的原子卡时，报告的 Subtask 页
+      没有链式检查点可画，只能靠子任务隔离补，分析粒度会粗很多。
+
+  contract:
+    文件: repo/configs/bmkgen/<项目>/contract.yaml
+    说明: 资产契约——判定卡里的物体 id 到场景 USD 里 prim 路径的映射
+    字段:
+      version: 契约版本
+      control_hz: 控制频率
+      categories:
+        "<类别名>":
+          instances:
+            - id: 物体 id（判定卡 bindings 的值就是它）
+              prim: 场景 USD 里的 prim 路径，例 /World/Tissue
+              name_zh: 中文名
+
+  layout:
+    文件: repo/configs/bmkgen/<项目>/layout_<L>.json
+    字段:
+      id: layout 名
+      axes: 坐标约定，固定写 "world Z-up, meters, row-major matrices acting on column vectors"
+      robot:
+        model: 机器人型号
+        initial: 4x4 初始位姿
+        joints: '{关节名: 初始角度}，关节名和顺序必须与机器人 USD 的 articulation 完全一致'
+      objects:
+        "<物体 id>":
+          usd: 物体 USD 文件名
+          prim: prim 路径（和契约一致）
+          initial: 4x4 初始位姿
+          target: 4x4 目标位姿（判「放到位没有」用）
+          support: 期望的支撑面 prim 路径
+      limits:
+        position_mm: 位置限差（毫米）
+        orientation_deg: 姿态限差（度）
+        drift_mm: 判「静止」时允许的漂移（毫米）
+        topple_deg: 判「倒了」的倾斜阈值（度）
+        topple_s: 倾斜要持续多久才判倒
+        finger_clearance_m: 判「手撤开了」的指面最小间隙（米）
+        support_fraction: 判「稳稳放着」要有多大比例的时间处在支撑上
+      control_hz: 控制频率
+      physics_hz: 物理频率
+      settle_steps: 开局先空跑多少步落稳
+      timeout_s: 单局时限（秒）
+
+  reference:
+    文件: repo/configs/bmkgen/<项目>/ref/plans/*.npz
+    说明: 参考解（证明这个 BMK 可解）。npz 三个键：
+    字段:
+      joint_names: list<str>，必须和 layout.robot.joints 的键集合完全相同
+      hz: int，必须等于 layout 的 physics_hz
+      targets: float 数组 [步数, 关节数]，每步的关节位置目标
+    注意: |
+      开环轨迹（像酒店这个包）起点一动就废：物体平移 1–2 cm 后 0/5 全败。
+      能给闭环参考解最好；给开环的话，请在 ref.evidence 里写明是开环，这边会在报告的抗干扰一节里说清楚。
+
+  runner:
+    文件: repo/configs/bmkgen/<项目>/ref/run_episode.py
+    说明: G1 / R1 Pro 包自带的回合运行器，这边直接调
+    命令行: --manifest <清单> --assets <资产根> --layout <L> --policy <reference|hold|策略.py> --out <result.json>
+    策略接口: |
+      策略模块必须提供 act(observation) -> 每个关节一个位置目标（长度 = joint_names）。
+      observation 至少含 step、hz、joint_names、q、qdot、object_poses、contacts。
+    强烈建议: |
+      支持录头部相机（见 docs/eval_output_episode.yaml 的 video 一节）。不录画面的包，五层报告的「出错视频」页和整个 C 轨
+      （离线推理题）都没有数据——C 轨的每道题就是录像里的一帧图。
+
+# ══════════════════════════════════════════════════════════════════
+# B. 回合输出（跑完一局留下的目录）
+# ══════════════════════════════════════════════════════════════════
+
+# ══════════════════════════════════════════════════════════════════
+# 常见坑（都是实际踩过、改过代码的）
+# ══════════════════════════════════════════════════════════════════
+常见坑:
+  - 坑: bindings 的键名用了自定义名字
+    后果: 2026-12-14 之前 C 轨一道题都出不来（现已改成认 bindings 里所有值）
+  - 坑: 参考解是开环轨迹
+    后果: 起点扰动 1–2 cm 就 0/5 全败；这边会在报告里标成「明显下降」
+  - 坑: 只有一张原子判定卡、没有 checkpoints
+    后果: Subtask 页没有链式检查点，只能靠子任务隔离补，粒度粗
+
+
+联系:
+  代码: 'maxinsights_sim_self（GitHub: yelin2026/evaluate_sim_bmk）'
+  相关文档:
+    - docs/asset_contract.md 资产契约细则
+    - docs/five_layer_report.md 五层报告每一节的口径
+    - docs/three_track_eval.md A / B / C 三轨评测体系
+    - docs/eval_framework.md 评测框架总览

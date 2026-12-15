@@ -28,9 +28,27 @@ RUNS = [Path(p) for p in sys.argv[2:]]
 CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if hasattr(AssetContract, "load") \
     else AssetContract(CODE / "contracts/placeholder_geniesim.yaml")
 import os  # noqa: E402
-MAN = {m["task"]: m for f in os.environ.get("MANIFEST", "configs/kosmo_g2/manifest.json").split(",") for m in json.load(open(CODE / f))}
+
+
+def _manifests():
+    """MANIFEST 给了用它；没给就用各批次 run_config.json 记的那份（bmk.sh run 写进去的），都没有才退回 kosmo 默认。
+    12-14：不给 MANIFEST 出评测包批次的报告，回合全对不上默认清单、被整批丢掉，报告写 0 个回合还退出码 0"""
+    if os.environ.get("MANIFEST"):
+        return os.environ["MANIFEST"].split(",")
+    got = []
+    for run in RUNS:
+        rc = run / "run_config.json"
+        if rc.exists():
+            for f in (json.load(open(rc)).get("manifest") or "").split(","):
+                if f and f not in got:
+                    got.append(f)
+    return got or ["configs/kosmo_g2/manifest.json"]
+
+
+MAN = {m["task"]: m for f in _manifests() for m in json.load(open(CODE / f))}
 KIND = {"K01": "basic", "K02": "basic", "K03": "long_horizon"}
 from bmk.composite import load_any_spec       # noqa: E402
+from bmk.adapters.bmkgen_cloth import fill_missing_states   # noqa: E402
 _CONTRACTS = {}
 EXTRA_TC = {}        # 清单自带判定卡（generative-sim-bmk）的能力，Capability 层用（specs/tasks 里没有这些卡）
 
@@ -197,9 +215,40 @@ wd = RUNS[0].parent / f"watchdog_{RUNS[0].name}.json" if RUNS else None
 WD_EVENTS = (json.load(open(wd)).get("events") or []) if wd and wd.exists() else []
 parts = defaultdict(list)
 for run in RUNS:
-    for ep in sorted(p for p in run.iterdir() if p.is_dir() and p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_"))):
+    # 回合目录：老批次按前缀认，带 episode.json 的一律认（评测包自带运行器的任务名不一定有这些前缀，12-13）
+    for ep in sorted(p for p in run.iterdir() if p.is_dir() and (
+            p.name.startswith(("g2op_manip_kosmo_", "g2m_manip_kosmo_", "g1a2a_", "bmkgen_")) or (p / "episode.json").exists())):
         st0 = int((ep / "start_epoch").read_text()) if (ep / "start_epoch").exists() else 0
         parts[ep.name].append((st0, run, ep))
+_unmatched = sorted(t for t in parts if (MAN.get(t) or MAN.get(re.sub(r"_r\d+$", "", t))) is None
+                    and not any((e / "episode.json").exists() for _s, _r, e in parts[t]))
+if parts and len(_unmatched) == len(parts):
+    sys.exit(f"{len(parts)} 个回合目录一个都对不上清单（{', '.join(_manifests())}），例如 {_unmatched[0]}。"
+             "出评测包批次的报告请给对 MANIFEST，或确认批次目录里的 run_config.json 记了 manifest。")
+
+
+def _end_epoch(ep):
+    """回合目录最后写入的时间（result.json，没有就看 states.jsonl）；都没有返回 None。"""
+    for f in [ep / "result.json", *sorted((ep / "hook").glob("*/states.jsonl"))]:
+        if f.exists():
+            return int(f.stat().st_mtime)
+    return None
+
+
+# 同名回合目录在时间上重叠、后一段又不是续跑（没有 restore_from）= 两个批次并行跑了同一份清单（12-14 four1 / four2）。
+# 下面按任务名合并只会留一段，40 个独立回合会被拼成 20 条，第 7 层溯因和视频对齐全错；报告栈各模块都以 task 为回合键，
+# 这里先拦住，按批次分别出报告
+_overlap = []
+for _name, _pl in parts.items():
+    _pl = sorted(_pl, key=lambda x: x[0])
+    for (_s0, _r0, _e0), (_s1, _r1, _e1) in zip(_pl, _pl[1:]):
+        _end0 = _end_epoch(_e0)
+        if _r0 != _r1 and not (_e1 / "restore_from").exists() and _s1 and _end0 and _s1 < _end0:
+            _overlap.append((_name, _r0.name, _r1.name))
+if _overlap:
+    _runs = sorted({r for _, a, b in _overlap for r in (a, b)})
+    sys.exit(f"这些批次并行跑了同一批任务（{len(_overlap)} 个回合目录同名且时间重叠，不是续跑），合在一份报告里会互相覆盖："
+             f"{', '.join(_runs)}。请每个批次单独出报告。例：{_overlap[0][0]}")
 
 records, rows = [], []
 _PLANNER = {}
@@ -243,6 +292,18 @@ def planner_of(run):
 for task, plist in sorted(parts.items()):
     plist.sort(key=lambda x: x[0])
     m = MAN.get(task) or MAN.get(re.sub(r"_r\d+$", "", task))   # G1 回合目录带重复序号 _r<k>
+    if m is None:
+        # 目录名未必是清单里的任务名（评测包的回合按布局 / 策略命名）：认 episode.json 记的那个，
+        # 12-14 之前这种回合在这里被整批丢掉，报告写“0 个回合”，看不出是名字对不上
+        for _s, _r, _ep in plist:
+            _f = _ep / "episode.json"
+            if _f.exists():
+                try:
+                    m = MAN.get(json.loads(_f.read_text(encoding="utf-8")).get("task") or "")
+                except ValueError:
+                    m = None
+                if m:
+                    break
     if m is None:
         continue
     merged, segs, seg_dirs, used = [], [], [], []
@@ -292,6 +353,11 @@ for task, plist in sorted(parts.items()):
             continue
         kid = Path(m["spec"]).stem
         meta = json.load(open(hd / "meta.json")) if (hd / "meta.json").exists() else {}
+        epj = json.load(open(ep / "episode.json")) if (ep / "episode.json").exists() else {}
+        # 钩子写 meta.json，评测包自带的运行器不写：退回回合自己的 episode.json，再退回清单里这个任务的
+        # control_hz。都没有时 gen_report 会按 30 Hz 折算用时，240 Hz 的包会差 8 倍（12-14）
+        if not meta.get("control_hz"):
+            meta = {**meta, "control_hz": epj.get("control_hz") or m.get("control_hz")}
         # 时限按控制步计（meta.json 的 control_hz），与在线钩子、bmk.kosmo_metrics 命令行同一口径；
         # 不给时按仿真秒，开微波炉 L0/L3 会出现在线判 timeout、离线却判 episode_ended 的不一致
         spec_d, contract = None, CONTRACT
@@ -303,6 +369,9 @@ for task, plist in sorted(parts.items()):
             contract = _contract(m["contract"])
             sc = re.search(r"tmax_scale=([\d.]+)", (ep / "nav_scene").read_text()) if (ep / "nav_scene").exists() else None
             os.environ["BMK_T_MAX_SCALE"] = sc.group(1) if sc else "1"
+        # 布料回合开头 5–7 帧（形变视图还没建好）没有布料读数，判分把缺的区域按 1.0 算，取反写的“抓取 / 抬起”就白给了；
+        # 12-14 之前录的回合都有这个缺口，重判前按在线同一规则补上（bmkgen_cloth.fill_missing_states）
+        n_fill = fill_missing_states(states)
         rep = score_episode(kid, m["bindings"], states, contract, spec=spec_d, control_hz=meta.get("control_hz"))
         if spec_d is not None:
             KIND.setdefault(kid, spec_d.get("kind") or "basic")
@@ -347,6 +416,9 @@ for task, plist in sorted(parts.items()):
             "violations": judge.get("violations"), "safety_event": judge.get("safety_event"),
             "steps_used": judge.get("steps_used"), "t_max_steps": judge.get("t_max_steps"),
             "sim_s": round(states[-1].t, 2), "frames": len(states), "control_hz": meta.get("control_hz"),
+            "physics_hz": epj.get("physics_hz") or m.get("physics_hz"), "policy": epj.get("policy"),
+            "planner_stack": epj.get("planner_stack"), "start_perturb": epj.get("start_perturb"),
+            "runner": epj.get("runner"),
             "wall_s": wall or None, "windows": windows, "hard_stops": hard_stops, "sim_rc": rc,
             "truncated_by_deadline": rc == "124", "ik_events": ik, "agent2act": a2a,
             "online_judge": online, "geniesim": geniesim_checks(ep), "hook_dir": str(hd),

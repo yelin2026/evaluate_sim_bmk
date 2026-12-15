@@ -150,7 +150,10 @@ def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldSta
         import copy
         contract = copy.copy(contract)          # 不改调用方的契约对象
         contract.control_hz = float(control_hz)
-    j = CompositeJudge(spec, bindings, contract)
+    # 评测包（bmkgen-eval*）的任务卡常常就是一张原子卡：那种卡用 AtomJudge，没有子任务 / 完成度两个字段，这里补齐
+    from .composite import is_composite, make_judge
+    composite = is_composite(spec)
+    j = make_judge(spec, bindings, contract)
     seen: List[WorldState] = []
     for s in states:
         seen.append(s)
@@ -166,11 +169,17 @@ def score_episode(task: str, bindings: Dict[str, Any], states: Iterable[WorldSta
         from collections import deque
         ctx.history = deque(seen)
         ctx._scan_cache.clear()
+    if not composite:
+        rec.setdefault("progress", 1.0 if rec["success"] else 0.0)
+        rec.setdefault("checkpoints", [])
     penalties: List[str] = []
-    if ctx.history and ctx.settled:
+    if composite and ctx.history and ctx.settled:
         for name, tag in (spec.get("failure_tags") or {}).items():
             if j._eval(f"failure_tags.{name}", tag["when"], ctx):
                 penalties.append(name)
+    if not composite:
+        # 原子卡的 failure_tags 第一项是结束原因（AtomJudge.result），扣分只取后面真正命中的标签
+        penalties += [t for t in (rec.get("failure_tags") or [])[1:] if t and t not in penalties]
     for v in rec["violations"]:
         if f"violation:{v['type']}" not in penalties:
             penalties.append(f"violation:{v['type']}")
