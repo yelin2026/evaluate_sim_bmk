@@ -601,7 +601,7 @@ def save_video(frames):
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 TRACE = [n for n in names if n.startswith(("torso_joint", "left_arm_joint", "right_arm_joint", "base_footprint"))
          or n in set(GRIP_JOINTS.values()) | {"r_thumb_mcp", "l_thumb_mcp"}]
-STATES = open(hook.out_dir / "r1_states.jsonl", "w") if os.environ.get("R1_STATES", "1") == "1" else None
+STATES = open(hook.out_dir / "r1_states.jsonl", "w", buffering=1) if os.environ.get("R1_STATES", "1") == "1" else None
 log(f"init targets: " + json.dumps({n: round(float(target[idx[n]]), 3) for n in TRACE if not n.startswith("base")}))
 n_ctrl_max = int(args.max_s * args.control_hz)
 dt_c = 1.0 / args.control_hz
