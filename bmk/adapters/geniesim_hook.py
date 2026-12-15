@@ -59,7 +59,7 @@ from ..composite import load_any_spec, make_judge
 from ..judge import AtomJudge
 from ..spec import ROOT
 from ..state import AABB, GripperState, ObjState, RobotState, WorldState, state_to_dict, tilt_deg, yaw_deg
-from .geniesim_signals import SignalReader
+from .geniesim_signals import SignalReader, robot_link_pose
 
 try:  # 只在 Genie Sim 环境里存在
     from geniesim_benchmark.benchmark.hooks.hook_base import HookBase
@@ -374,14 +374,14 @@ class StateReader:
         base_link = getattr(self.api, "target_base_link", None) or "base_link"
         centers = getattr(self.api, "target_gripper_centers", None) or {
             "left": ("gripper_l_center_link", None, None), "right": ("gripper_r_center_link", None, None)}
-        bp, bq = get_world_pose(f"{self.robot_root}/{base_link}")
+        bp, bq = robot_link_pose(self.api, f"{self.robot_root}/{base_link}")
         rot = R.from_quat([bq[1], bq[2], bq[3], bq[0]]).as_matrix()
         to_base = lambda p: (rot.T @ (np.asarray(p, dtype=float) - np.asarray(bp, dtype=float))).tolist()
         rot_to_base = lambda q: (rot.T @ R.from_quat([q[1], q[2], q[3], q[0]]).as_matrix()).tolist()
         hands, hands_rot = {}, {}
         for side, (link, off, rfix) in centers.items():
             try:
-                hp, hq = get_world_pose(f"{self.robot_root}/{link}")
+                hp, hq = robot_link_pose(self.api, f"{self.robot_root}/{link}")
                 Rl = R.from_quat([hq[1], hq[2], hq[3], hq[0]]).as_matrix()
                 p = np.asarray(hp, dtype=float) + (Rl @ np.asarray(off, dtype=float) if off is not None else 0.0)
                 hands[side] = to_base(p)
@@ -598,7 +598,11 @@ class StateReader:
         fallen = False
         try:
             art = self.api._get_articulation()
-            pos, quat = art.get_world_pose()
+            if getattr(self.api, "enable_deformable", False):
+                # 布料任务世界跑在 cuda 上，USD 里机器人根姿态冻在载入时，摔倒 / 底座转向都看不到（12-14）：读物理视图
+                pos, quat = robot_link_pose(self.api, f"{self.robot_root}/base_link")
+            else:
+                pos, quat = art.get_world_pose()
             quat = tuple(float(x) for x in quat)
             robot.base = (float(pos[0]), float(pos[1]), yaw_deg(quat))
             lv = art.get_linear_velocity(); av = art.get_angular_velocity()
