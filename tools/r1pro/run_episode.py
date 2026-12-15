@@ -415,9 +415,19 @@ if need_render:
             c_.GetVerticalApertureAttr().Set(float(cs["horizontal_aperture_mm"]) * cs["height"] / cs["width"])
             c_.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
             cams[name] = path
+    # extra fixed views of the video: {"name": {"eye": [...], "tgt": [...], "f": 14, "size": [w, h]}}
+    EXTRA_CAMS = json.loads(os.environ.get("BMK_R1_EXTRA_CAMS") or "{}")
+    for name, c_ in EXTRA_CAMS.items():
+        xc_ = UsdGeom.Camera.Define(stage, f"/World/EvalCams/{name}")
+        xc_.CreateFocalLengthAttr(float(c_.get("f", 14)))
+        xc_.CreateHorizontalApertureAttr(20.955)
+        xc_.CreateClippingRangeAttr(Gf.Vec2f(0.02, 200))
+        UsdGeom.Xformable(xc_.GetPrim()).AddTransformOp().Set(Gf.Matrix4d().SetLookAt(
+            Gf.Vec3d(*c_["eye"]), Gf.Vec3d(*c_["tgt"]), Gf.Vec3d(0, 0, 1)).GetInverse())
+        cams[name] = f"/World/EvalCams/{name}"
     for name, path in cams.items():
         cs = CAM_SPECS.get(name, {"width": 640, "height": 480})
-        rp_ = rep.create.render_product(path, (cs["width"], cs["height"]))
+        rp_ = rep.create.render_product(path, tuple(EXTRA_CAMS.get(name, {}).get("size") or (cs["width"], cs["height"])))
         annots[name] = {"rgb": rep.AnnotatorRegistry.get_annotator("rgb")}
         if args.depth and cs.get("depth") and name in POLICY_CAMS:
             annots[name]["depth"] = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
