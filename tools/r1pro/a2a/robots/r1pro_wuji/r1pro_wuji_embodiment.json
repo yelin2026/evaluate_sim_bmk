@@ -20,6 +20,6 @@
   {"text": "Each hand is a five-finger Wuji Hand 2.2 driven by one number: 0 leaves it open, 1 closes it into the chosen grasp. `power` wraps the whole hand around an object 4-8.5 cm wide; `pinch` closes thumb and index only and holds objects up to about 3 cm. The fingers cannot be commanded one by one.", "source": "r1pro-bmk/0.1 hand interface (configs/r1pro_dual_wuji.json)"},
   {"text": "Going straight from a closed power grasp to a pinch jams the thumb against the index finger; open the hand first.", "source": "bmk-robot-galaxea-r1pro r1pro_hand.py note"},
   {"text": "The base is holonomic: it can translate sideways and turn on the spot, and it holds the pose it was last sent while the arms work.", "source": "tools/r1pro/run_episode.py base rate limiter (0.6 m/s, 90 deg/s)"},
-  {"text": "The torso is a four-joint chain (knee, hip, waist pitch, waist yaw): bending it lowers the shoulders by up to about 0.5 m, which is how the robot reaches low shelves and the floor.", "source": "Galaxea r1pro URDF torso_joint1..4, postures in tools/r1pro/a2a/r1pro.py TORSO_POSES"}
+  {"text": "The torso is a four-joint chain (knee, hip, waist pitch, waist yaw): bending it lowers the shoulders by up to about 0.5 m, which is how the robot reaches low shelves and the floor. Bend it with the torso field [lower_m, lean_rad].", "source": "Galaxea r1pro URDF torso_joint1..4, postures in tools/r1pro/a2a/r1pro.py TORSO_POSES"}
  ]
 }

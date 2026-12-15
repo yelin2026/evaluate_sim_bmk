@@ -67,3 +67,13 @@ CODE=$PWD bash tools/r1pro/a2a/smoke.sh <project> <layout> <out_dir> 18941 wave
 - **任务文件里的手部初值**：为右手单手写的任务会把右手设成半握（`r_index_finger_mcp_flex=0.35`），左手是 0；
   回合第一条动作会纠正，但两只手的起始姿态不对称。
 - 底盘到位等待偶尔会超时（`base_wait_timeout`，残差 ~8 cm），再调 `base_control` 的速度与 `settle_s`。
+
+## 弯腰、夹爪版（2026-12-15）
+
+- **弯腰**：`tools/r1pro/a2a/torso.py` 在启动时给 Agent2Act 打进程内补丁（不改它的源码，Agent2Act 版本对不上会直接报错）。
+  路点多一个字段 `torso: [lower_m, lean_rad]`（绝对值，降低 0–0.5 m、前倾 -0.2–1.0 rad），状态里多 `torso_posture`。
+  直立时右夹爪朝下只够到前方 0.3 m，弯腰后到 0.7–0.8 m。
+- **逆解**：当前姿态附近找不到解时，再从 8 组起始手臂姿态找；关节上下限留 0.05 rad，和 bridge 的 `--arm-limit-margin` 一致。
+- **底盘受阻**：bridge 发现底盘推不动就停，并把 `base_blocked` / `base_goal_err` / `base_goal_done` 送到模型。
+- **夹爪版**：机型 `r1pro_gripper`，相机 `configs/r1pro_gripper_interface.yaml`，用 `tools/r1pro/a2a/manifest_episode.sh` 跑评测包里的任务。
+- **验证情况**：夹爪版用 Gemini 跑过 3 个回合，模型都会自己弯腰（任务都没通过）。双灵巧手版共用这套代码，加弯腰后还没上仿真。

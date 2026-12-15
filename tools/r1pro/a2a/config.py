@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROBOTS = Path(__file__).resolve().parent / "robots"
@@ -32,6 +33,16 @@ def template_path(name, robot="r1pro_wuji"):
     return ROBOTS / robot / (name if name.endswith(".json") else name + ".json")
 
 
+# the IK keeps this distance to the URDF limits; same value as bridge.py --arm-limit-margin. Solving up to the limit and
+# pulling the target back afterwards moved the hand by several cm (2026-12-15)
+ARM_LIMIT_MARGIN = 0.05
+
+
+def arm_limits(urdf, joints, margin=ARM_LIMIT_MARGIN):
+    lim = {j.get("name"): j.find("limit") for j in ET.parse(urdf).getroot().iter("joint")}
+    return [[float(lim[n].get("lower")) + margin, float(lim[n].get("upper")) - margin] for n in joints]
+
+
 def planner_endpoint(planner, llm_port):
     if planner.get("type") == "gemini":
         return f"http://127.0.0.1:{llm_port}/v1beta/models/{planner['model']}:generateContent"
@@ -44,6 +55,9 @@ def build(template, *, control_hz, llm_port=None, robot="r1pro_wuji", base_contr
     rd = tp.parent
     c["motion_backend"]["path"] = str(urdf or (rd / Path(c["motion_backend"]["path"]).name))
     c["embodiment"]["path"] = str(rd / Path(c["embodiment"]["path"]).name)
+    if Path(c["motion_backend"]["path"]).exists():
+        c["robot"]["joint_limits"] = arm_limits(c["motion_backend"]["path"],
+                                                c["robot"]["left_joints"] + c["robot"]["right_joints"])
     old_dt, new_dt = float(c["robot"]["dt_s"]), 1.0 / float(control_hz)
     c["robot"]["dt_s"] = new_dt
     ex = c["execution"]

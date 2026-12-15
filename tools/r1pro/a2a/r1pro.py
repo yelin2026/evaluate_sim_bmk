@@ -51,7 +51,9 @@ TORSO_POSES = {"low": [1.6, -2.5, -0.94, 0.0], "table": [0.7, -1.4, -0.9, 0.0],
 # Wuji Hand 2.2, right hand, in the r_mount frame (bmk-robot-galaxea-r1pro r1pro_hand.py, measured on the USD):
 # fingers point -z, they curl towards +y (palm normal +y), the thumb sits on the +x side.
 MOUNT_XYZ = (-0.0295, 0.0, -0.03)             # {side}_arm_link7 -> {l,r}_mount
-TCP_XYZ = {"power": (-0.03, 0.056, -0.13), "pinch": (-0.0047, 0.0788, -0.155)}
+# "gripper" = the R1 Pro's own parallel gripper (bmk-robot-galaxea-r1pro r1pro_gripper.py): TCP (-0.0295, 0, -0.22565) in
+# link7, approach = link7 -z, closing = link7 +y. Only the right arm carries one (r1pro_gripper.usda).
+TCP_XYZ = {"power": (-0.03, 0.056, -0.13), "pinch": (-0.0047, 0.0788, -0.155), "gripper": (0.0, 0.0, -0.19565)}
 APPROACH = (0.0, 1.0, 0.0)                    # palm normal, r_mount frame
 CLOSING = (0.0, 0.0, -1.0)                    # thumb -> fingers, r_mount frame
 MAX_WIDTH = {"power": 0.085, "pinch": 0.03}
@@ -84,12 +86,14 @@ def arm_sign(side: str) -> float:
     return 1.0 if side == "right" else -1.0
 
 
-def tcp_rotation(side: str) -> List[List[float]]:
+def tcp_rotation(side: str, grasp: str = "power") -> List[List[float]]:
     """Rotation {side}_arm_link7 -> {side}_ee_link: +z = approach, +y = closing, +x = y cross z (right handed).
     The left hand is the mirror of the right one, so its approach and x axis flip sign in the link7 frame."""
     m = 1.0 if side == "right" else -1.0
     z = [m * a for a in APPROACH]
     y = list(CLOSING)
+    if grasp == "gripper":                    # parallel jaw: straight out of the flange, no mirroring
+        z, y = [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]
     x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]]
     return [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]]
 

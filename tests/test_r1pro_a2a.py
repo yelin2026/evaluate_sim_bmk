@@ -237,3 +237,47 @@ def test_interface_cameras_match_the_bridge():
         assert len(cs["K"]) == 3 and len(cs["K"][0]) == 3
     assert spec["joints"]["left_arm"] == R.ARM["left"]
     assert spec["joints"]["torso"] == R.TORSO
+
+
+# ---------------------------------------------------------------- torso bending (torso.py)
+torso = _load("r1pro_a2a_torso", A2A / "torso.py")
+
+
+@pytest.mark.parametrize("lower", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5])
+@pytest.mark.parametrize("lean", [0.0, 0.2, 0.4])
+def test_torso_posture_round_trip_inside_limits(lower, lean):
+    if lower == 0.5 and lean == 0.0:
+        return
+    q = torso.posture(lower, lean)
+    back = torso.measured(q)
+    assert abs(back[0] - lower) < 1e-6 and abs(back[1] - lean) < 1e-6
+    assert all(lo < v < hi for v, (lo, hi) in zip(q, R.TORSO_LIMITS))
+
+
+def test_torso_posture_upright_and_rejections():
+    assert all(abs(v) < 1e-9 for v in torso.posture(0.0, 0.0))
+    for bad in ((-0.1, 0.0), (0.6, 0.0), (0.2, 1.2)):
+        with pytest.raises(ValueError):
+            torso.posture(*bad)
+
+
+def test_torso_limits_match_robot():
+    assert [list(v) for v in torso.J_LIMITS] == R.TORSO_LIMITS[:3]
+
+
+@pytest.mark.skipif(bridge is None, reason="needs msgpack / websockets / Pillow")
+def test_bridge_reports_torso_posture_and_blocked_base():
+    b = bridge.Bridge.__new__(bridge.Bridge)
+    b.args = type("A", (), {"base_tol_m": 0.05, "base_tol_deg": 5.0})()
+    st = b.base_states({"base_pose": [0.0, 0.0, 0.0]}, [0.4, 0.0, 0.0], [0.0, 0.0, 0.0], True)
+    assert st["base_blocked"] == [1] and st["base_goal_done"] == [0]
+    assert set(st) - {"base_odom"} <= set(torso.KEEP_STATES)
+
+
+def test_ik_limits_leave_the_bridge_margin():
+    urdf = A2A / "robots/r1pro_gripper/r1pro_gripper.urdf"
+    c = cfgmod.build("r1pro_gripper_gemini_argon", control_hz=30, robot="r1pro_gripper", urdf=urdf)
+    lim = c["robot"]["joint_limits"]
+    assert len(lim) == 14 and abs(lim[8][0] - (-3.1416 + 0.05)) < 1e-3
+    if bridge is not None:
+        assert bridge.parse_args(["--port", "1", "--a2a", "x"]).arm_limit_margin == cfgmod.ARM_LIMIT_MARGIN

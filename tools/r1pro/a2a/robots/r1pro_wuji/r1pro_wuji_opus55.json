@@ -6,7 +6,7 @@
   "allowed_modes": [
    "motion"
   ],
-  "body_execute_steps": 50,
+  "body_execute_steps": 170,
   "complete_hold_steps": 1000,
   "execute_steps": 45,
   "history": {

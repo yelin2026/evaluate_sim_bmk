@@ -50,6 +50,7 @@ import numpy as np
 # them (tests/test_r1pro_a2a.py runs offline), so they are imported where they are used.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r1pro as R  # noqa: E402
+import torso as TB  # noqa: E402
 from arm_rate import keep_off_limits, limit_rows  # noqa: E402
 
 BACKEND_ERR = re.compile(r"LLM HTTP status (429|5\d\d)|overloaded|rate.?limit", re.I)
@@ -79,6 +80,12 @@ def parse_args(argv=None):
     ap.add_argument("--base-wait-s", type=float, default=15.0,
                     help="after a base target, hold until it is reached or this many sim seconds")
     ap.add_argument("--base-wait-rows", type=int, default=5, help="rows per hold reply while waiting for the base")
+    ap.add_argument("--torso-ready", default="", choices=["", *R.TORSO_POSES],
+                    help="bend the torso to this posture (r1pro.py TORSO_POSES) before the first decision (default: start as the "
+                         "task does; the model bends with the torso field, torso.py)")
+    ap.add_argument("--base-stall-s", type=float, default=1.0,
+                    help="base moved less than 5 mm / 0.5 deg for this long before the goal: blocked by something. Stop "
+                         "waiting, hold the base where it is and tell the planner (state base_blocked)")
     ap.add_argument("--base-tol-m", type=float, default=0.05)
     ap.add_argument("--base-tol-deg", type=float, default=5.0)
     ap.add_argument("--jpeg-quality", type=int, default=95)
@@ -122,6 +129,9 @@ class Bridge:
                                              "left_link": R.EE_LINK["left"], "right_link": R.EE_LINK["right"]})
         self.limits = {j.get("name"): (float(j.find("limit").get("lower")), float(j.find("limit").get("upper")))
                        for j in ET.parse(args.urdf).getroot().iter("joint") if j.find("limit") is not None}
+        m = args.arm_limit_margin          # measured arm joints inside the margin are reported at the IK's own limit
+        self.ik_limits = {n: (lo + m, hi - m) if n in R.ARM["left"] + R.ARM["right"] else (lo, hi)
+                          for n, (lo, hi) in self.limits.items()}
         self.logf = open(args.log, "a", encoding="utf-8") if args.log else None
         self.clamped = {}
 
@@ -133,8 +143,9 @@ class Bridge:
         print("[r1pro-a2a] " + json.dumps(rec, ensure_ascii=False)[:400], flush=True)
 
     def clamp(self, name, v):
-        lo, hi = self.limits.get(name, (-math.inf, math.inf))
-        tol = self.args.limit_tol
+        lo, hi = self.ik_limits.get(name, (-math.inf, math.inf))
+        raw = self.limits.get(name, (lo, hi))
+        tol = self.args.limit_tol + max(lo - raw[0], 0.0)
         if lo - tol <= v < lo or hi < v <= hi + tol:
             self.clamped[name] = round(v, 4)
             return min(hi, max(lo, v))
@@ -203,10 +214,12 @@ class Bridge:
                   "gripper_states": [self.closure(obs, "left"), self.closure(obs, "right")],
                   "end_pose": end_pose}
         states.update(base_state)
+        if len(torso) == len(R.TORSO):
+            states["torso_posture"] = [round(v, 3) for v in TB.measured(torso)]     # [lower_m, lean_rad] (torso.py)
         ts = time.time_ns()
         return {"method": "infer", "params": {
             "timestamps": {"head": ts, "states": ts}, "images": images, "states": states,
-            "prompt": prompt, "robot_type": self.args.robot_type, "ee_type": "wuji_hand2_2",
+            "prompt": prompt, "robot_type": self.args.robot_type, "ee_type": "r1pro_gripper" if self.args.grasp == "gripper" else "wuji_hand2_2",
             "task_name": self.args.task_name or obs.get("task", ""), "episode_idx": episode_idx,
             "episode_done": False}}
 
@@ -236,7 +249,7 @@ class Bridge:
             return None
         return compose(base_pose, [float(v) for v in w["values"][-1]])
 
-    def base_states(self, obs, goal, start):
+    def base_states(self, obs, goal, start, blocked=False):
         """CoRobot states that tell the planner where the base is (Agent2Act passes list states to the model)"""
         pose = list(obs.get("base_pose") or [0.0, 0.0, 0.0])
         st = {"base_odom": [round(v, 4) for v in relative(start, pose)] if start else [0.0, 0.0, 0.0]}
@@ -244,6 +257,7 @@ class Bridge:
             err = relative(pose, goal)
             st["base_goal_err"] = [round(v, 4) for v in err]
             st["base_goal_done"] = [1 if self.arrived(err) else 0]
+            st["base_blocked"] = [1 if blocked else 0]      # 1 = the last base_move was stopped by an obstacle
         return st
 
     def arrived(self, err):
@@ -270,6 +284,7 @@ class Bridge:
         queue, names, errors, done_after, n_dec = [], None, 0, False, 0
         last_cmd = {}              # joint -> last target sent to the runner (rate limit reference)
         base_goal, base_sent, base_wait_until, start_pose, rate_checked = None, None, None, None, False
+        last_move, blocked, unblock = None, False, None      # (t, pose) of the last base motion; stall flag; hold pose
         try:
             for msg in ws:
                 obs = msgpack.unpackb(msg, raw=False)
@@ -280,6 +295,16 @@ class Bridge:
                     idx = {n: i for i, n in enumerate(obs["joint_names"])}
                     last_cmd = {n: float(obs["q"][idx[n]]) for n in R.ARM["left"] + R.ARM["right"] + R.TORSO
                                 if n in idx}
+                    if a.torso_ready:
+                        q0 = [last_cmd[n] for n in R.TORSO]
+                        q1 = R.TORSO_POSES[a.torso_ready]
+                        k = max(1, math.ceil(max(abs(u - v) for u, v in zip(q0, q1)) / 0.8 * a.control_hz))
+                        ramp = [[u + (v - u) * (3 * (i / k) ** 2 - 2 * (i / k) ** 3) for u, v in zip(q0, q1)]
+                                for i in range(1, k + 1)] + [list(q1)] * round(0.5 * a.control_hz)
+                        last_cmd.update(zip(R.TORSO, q1))
+                        self.log({"torso_ready": a.torso_ready, "q": q1, "rows": len(ramp)})
+                        ws.send(msgpack.packb({"joint_names": R.TORSO, "q": ramp}, use_bin_type=True))
+                        continue
                 if not rate_checked and (obs.get("step") or 0) >= 10:
                     rate_checked = True
                     bad = self.check_rate(obs)
@@ -288,19 +313,26 @@ class Bridge:
                         ws.send(msgpack.packb({"done": True}, use_bin_type=True))
                         continue
                 if not queue and base_wait_until is not None:
-                    err = relative(list(obs["base_pose"]), base_sent)
-                    if not self.arrived(err) and (obs.get("t") or 0) < base_wait_until:
+                    pose, t_now = list(obs["base_pose"]), obs.get("t") or 0
+                    err = relative(pose, base_sent)
+                    step = relative(last_move[1], pose) if last_move else None
+                    if step is None or math.hypot(step[0], step[1]) > 0.005 or abs(math.degrees(step[2])) > 0.5:
+                        last_move = (t_now, pose)
+                    blocked = not self.arrived(err) and t_now - last_move[0] >= a.base_stall_s
+                    if not self.arrived(err) and not blocked and t_now < base_wait_until:
                         ws.send(msgpack.packb({"joint_names": [], "q": [[] for _ in range(a.base_wait_rows)]},
                                               use_bin_type=True))
                         continue
-                    self.log({"base_arrived" if self.arrived(err) else "base_wait_timeout": True,
+                    if blocked:                 # stop pushing against the obstacle
+                        unblock = [round(v, 5) for v in pose]
+                    self.log({"base_arrived" if self.arrived(err) else "base_blocked" if blocked else "base_wait_timeout": True,
                               "t": obs.get("t"), "goal_err": [round(v, 4) for v in err],
                               "base_pose": obs.get("base_pose")})
                     base_wait_until = None
                 if not queue and not done_after:
                     t0 = time.time()
                     idx = {n: i for i, n in enumerate(obs["joint_names"])}
-                    req = self.to_request(obs, self.base_states(obs, base_sent, start_pose))
+                    req = self.to_request(obs, self.base_states(obs, base_sent, start_pose, blocked))
                     waited, backoff = 0.0, 60.0
                     while True:
                         a2a.send(msgpack.packb(req, use_bin_type=True))
@@ -359,12 +391,15 @@ class Bridge:
                     else:
                         act = {"joint_names": names, "q": [r[0] for r in part],
                                "hand": [{"left": r[1][0], "right": r[1][1]} for r in part],
-                               "grasp_type": a.grasp}
+                               "grasp_type": "power" if a.grasp == "gripper" else a.grasp}
                         last_cmd.update(zip(names, part[-1][0]))
                     if base_goal is not None:
                         act["base"] = [[round(v, 5) for v in base_goal]] * len(part)
                         base_sent, base_goal = base_goal, None
                         base_wait_until = (obs.get("t") or 0) + a.base_wait_s
+                        last_move, blocked, unblock = None, False, None
+                    elif unblock is not None:
+                        act["base"], unblock = [unblock] * len(part), None
                 if done_after and not queue:
                     act["done"] = True
                     self.log({"end": "agent2act_episode_done", "decision": n_dec})
