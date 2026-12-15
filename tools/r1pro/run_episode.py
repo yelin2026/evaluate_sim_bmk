@@ -415,15 +415,31 @@ if need_render:
             c_.GetVerticalApertureAttr().Set(float(cs["horizontal_aperture_mm"]) * cs["height"] / cs["width"])
             c_.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
             cams[name] = path
-    # extra fixed views of the video: {"name": {"eye": [...], "tgt": [...], "f": 14, "size": [w, h]}}
+    # extra views of the video: {"name": {"eye": [...], "tgt": [...], "f": 14, "size": [w, h]}} fixed in the world, or
+    # {"name": {"link": "zed_link", "pos": [x, y, z], "f": ..}} riding on a robot link whose frame is optical (+z forward,
+    # +y down: the head ZED)
+    LINK_CAMS = []
+
+    def place_link_cams():
+        from isaacsim.core.utils.xforms import get_world_pose as _gwp
+        for op_, link, off in LINK_CAMS:
+            p_, q_ = _gwp(link)
+            m_ = Gf.Matrix4d().SetRotate(Gf.Quatd(*[float(v) for v in q_]))
+            d_ = lambda v: np.array(m_.TransformDir(Gf.Vec3d(*v)))
+            eye = np.asarray(p_, dtype=float) + d_([float(v) for v in off])
+            op_.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*(eye + d_((0.0, 0.0, 1.0)))), Gf.Vec3d(*d_((0.0, -1.0, 0.0)))).GetInverse())
+
     EXTRA_CAMS = json.loads(os.environ.get("BMK_R1_EXTRA_CAMS") or "{}")
     for name, c_ in EXTRA_CAMS.items():
         xc_ = UsdGeom.Camera.Define(stage, f"/World/EvalCams/{name}")
         xc_.CreateFocalLengthAttr(float(c_.get("f", 14)))
         xc_.CreateHorizontalApertureAttr(20.955)
         xc_.CreateClippingRangeAttr(Gf.Vec2f(0.02, 200))
-        UsdGeom.Xformable(xc_.GetPrim()).AddTransformOp().Set(Gf.Matrix4d().SetLookAt(
-            Gf.Vec3d(*c_["eye"]), Gf.Vec3d(*c_["tgt"]), Gf.Vec3d(0, 0, 1)).GetInverse())
+        op_ = UsdGeom.Xformable(xc_.GetPrim()).AddTransformOp()
+        if c_.get("link"):
+            LINK_CAMS.append((op_, _fl(stage, ROBOT_ROOT, c_["link"]), np.array(c_.get("pos") or [0, 0, 0], float)))
+        else:
+            op_.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*c_["eye"]), Gf.Vec3d(*c_["tgt"]), Gf.Vec3d(0, 0, 1)).GetInverse())
         cams[name] = f"/World/EvalCams/{name}"
     for name, path in cams.items():
         cs = CAM_SPECS.get(name, {"width": 640, "height": 480})
@@ -441,6 +457,7 @@ def render_frames():
     import omni.replicator.core as rep
     if "third" in annots:
         place_third_cam()
+        place_link_cams()
     st = carb.settings.get_settings()
     st.set_bool("/app/player/playSimulations", False)
     try:
