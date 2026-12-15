@@ -1,11 +1,12 @@
-"""Galaxea R1 Pro + Wuji Hand 2.2 (right) or its own right parallel gripper in plain Isaac Sim: the `env.api_core` shim BmkJudgeHook needs
-(same surface as bmk/adapters/isaac_g1.py; see there for the list).
+"""Galaxea R1 Pro with two Wuji Hand 2.2 hands, one right hand, or its own right parallel gripper, in plain Isaac Sim:
+the `env.api_core` shim BmkJudgeHook needs (same surface as bmk/adapters/isaac_g1.py; see there for the list).
 
 Robot: /World/Robot references robot/galaxea_r1pro/r1pro_wuji.usda (generative-sim-bmk tools/r1pro/build_r1pro_wuji.py):
 one articulation (root on a world fixed joint), base on the virtual joints base_footprint_{x,y,rz}_joint relative to
 the /World/Robot Xform (the layout start), torso 4 + arms 7 + Wuji right hand 20 dofs under <robot>/right_hand.
-The hook's open / closed reading uses the Wuji index MCP flexion (open = lower limit side, BMK_GRIP_OPEN lower);
-there is no left hand (a joint name that does not exist -> left never closed). With the R1 Pro gripper
+The hook's open / closed reading uses the Wuji index MCP flexion of each hand (open = lower limit side,
+BMK_GRIP_OPEN lower); a hand the robot does not have is simply a joint name the articulation has no dof for, and
+that side then never reads as closed. With the R1 Pro gripper
 (r1pro_gripper.usda) the runner sets BMK_R1_GRIP_JOINT=right_gripper_finger_joint1 and BMK_GRIP_OPEN=upper
 (configs/r1pro_gripper.json).
 """
@@ -21,8 +22,8 @@ BASE_JOINTS = {"x": "base_footprint_x_joint", "y": "base_footprint_y_joint", "ya
 LOCKED_JOINTS = ("base_footprint_z_joint", "base_footprint_rx_joint", "base_footprint_ry_joint")
 TORSO_JOINTS = [f"torso_joint{k}" for k in range(1, 5)]
 ARM_JOINTS = {s: [f"{s}_arm_joint{k}" for k in range(1, 8)] for s in ("left", "right")}
-GRIPPER_JOINTS = {"left": "no_left_hand", "right": "r_index_finger_mcp_flex"}
-EE_LINKS = {"right": "right_arm_link7"}
+GRIPPER_JOINTS = {"left": "l_index_finger_mcp_flex", "right": "r_index_finger_mcp_flex"}
+EE_LINKS = {"left": "left_arm_link7", "right": "right_arm_link7"}
 BASE_LINK = "base_link"
 
 
@@ -75,6 +76,10 @@ class R1Api:
                 a = SingleArticulation(arts[0])
                 a.initialize()
                 self.articulat_objects[root] = a
+
+    def has_link(self, link: str) -> bool:
+        """is this link on the robot (the one-hand build has no left hand, the gripper build no Wuji links)"""
+        return find_link(self.stage, self.robot_prim_path, link) is not None
 
     def link_path(self, link: str) -> str:
         if link not in self._links:

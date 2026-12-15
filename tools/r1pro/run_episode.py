@@ -11,14 +11,21 @@ init_joint_positions_deg {joint: deg}.
 Episode loop (synchronous; physics paused while the policy thinks): obs -> policy -> action chunk -> each row held for
 one control step (physics_hz / control_hz physics steps). Policy protocol r1pro-bmk/0.1 (websocket, msgpack):
   obs    = {"interface", "t", "step", "task", "instruction", "instruction_en", "joint_names", "q", "dq",
-            "base_pose": [x, y, yaw_deg] (world), "ee_pose": {"right": [x,y,z,qw,qx,qy,qz]} (right_arm_link7, world),
+            "base_pose": [x, y, yaw_deg] (world), "ee_pose": {"left"/"right": [x,y,z,qw,qx,qy,qz]} ({side}_arm_link7,
+            world), "hand": {"left"/"right": closure 0..1 measured from the index MCP joint},
             "base_link_pose": [x,y,z,qw,qx,qy,qz] (world),
-            "images" (--cams), "truth" (--truth only: objects, hand)}
+            "images" (--cams), "depth" (--depth, uint16 mm), "cameras" (K, width, height, pose_base = the optical
+            frame in base_link), "truth" (--truth only: objects, hands)}
   action = {"joint_names": [...], "q": [[...], ...]}   absolute joint targets (torso / arms / hand), one row per step
            optional "base": rows of [x, y, yaw_deg] world base targets (rate-limited: BASE_V m/s, BASE_W deg/s)
-           optional "hand": rows of closure 0..1 between the hand presets of configs/r1pro_hand.json
-           ("grasp_type": power | pinch), optional "done": true
+           optional "hand": rows of closure 0..1 between the hand presets of the --hand-cfg file; a row is a number
+           (every hand) or {"left": c, "right": c} ("grasp_type": power | pinch, or {"left": .., "right": ..}),
+           optional "done": true
   chunk length = max rows over the fields; a shorter field holds its last row.
+
+Hands: with configs/r1pro_dual_wuji.json (tools/r1pro/make_dual_hand_cfg.py) both Wuji Hand 2.2 hands are driven,
+with configs/r1pro_hand.json only the right one, with configs/r1pro_gripper.json the R1 Pro's own parallel gripper.
+The Agent2Act policy for this robot is tools/r1pro/a2a/ (bridge + configs), the way tools/g1/a2a/ does it for the G1.
 """
 import argparse
 import json
@@ -35,6 +42,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--task", required=True)
 ap.add_argument("--level", default="L0")
 ap.add_argument("--scene", required=True, help="task USD (bmkgen robots/r1pro_task.py)")
+ap.add_argument("--robot-usd", default="", help="replace /World/Robot's reference, e.g. the two-hand build "
+                                                "r1pro_wuji_dual.usda in a task file written for one hand")
 ap.add_argument("--policy", default="none", help="host:port of the policy websocket server, or none (hold pose)")
 ap.add_argument("--max-s", type=float, default=60.0)
 ap.add_argument("--physics-hz", type=float, default=120.0)
@@ -52,7 +61,10 @@ ap.add_argument("--init-arms", default="tucked", choices=["tucked", "task"],
                 help="tucked (default): both arms at zero (OmniGibson r1pro 'tucked', links inside the base footprint) "
                      "instead of the task file's arm posture; task: as the task USD says")
 ap.add_argument("--truth", action="store_true")
-ap.add_argument("--cams", default="")
+ap.add_argument("--cams", default="", help="comma list of robot cameras sent to the policy: head, left_wrist, right_wrist")
+ap.add_argument("--depth", action="store_true", help="also send depth (uint16 mm) for cameras whose spec has depth")
+ap.add_argument("--interface", default=str(ROOT / "configs/r1pro_interface.yaml"),
+                help="policy interface spec (camera mounts and intrinsics)")
 ap.add_argument("--video", default="")
 ap.add_argument("--video-fps", type=float, default=10.0)
 ap.add_argument("--physics-settings", default="canonical", choices=["canonical", "scene"])
@@ -63,6 +75,14 @@ os.environ.setdefault("BMK_SNAPSHOT", "0")
 os.environ.setdefault("BMK_REACH", "0")
 os.environ.setdefault("BMK_CONTROL_HZ", str(args.control_hz))
 HAND_CFG = json.loads(Path(args.hand_cfg).read_text()) if Path(args.hand_cfg).exists() else {}
+CAM_SPECS = {}
+if Path(args.interface).exists():
+    import yaml
+    _iface = yaml.safe_load(Path(args.interface).read_text(encoding="utf-8")) or {}
+    for _k, _v in (_iface.get("cameras") or {}).items():
+        CAM_SPECS[_k] = {**(_iface["cameras"][_v["same_as"]] if "same_as" in _v else {}),
+                         **{kk: vv for kk, vv in _v.items() if kk != "same_as"}}
+POLICY_CAMS = [c for c in args.cams.split(",") if c]
 # the hook's open / closed joint and its open end: Wuji index MCP flexion (open = lower limit side, the default) or the
 # R1 Pro gripper finger (configs/r1pro_gripper.json: open = upper limit 0.05 m)
 os.environ.setdefault("BMK_GRIP_OPEN", HAND_CFG.get("grip_open", "lower"))
@@ -111,6 +131,16 @@ omni.usd.get_context().open_stage(str(usd))
 for _ in range(10):
     app.update()
 stage = omni.usd.get_context().get_stage()
+if args.robot_usd:        # swap the robot build (one hand / two hands / gripper) without rewriting the task file
+    _rp = stage.GetPrimAtPath(ROBOT_ROOT)
+    _refs = _rp.GetMetadata("references")
+    _old = [r.assetPath for r in (_refs.prependedItems if _refs else [])] + \
+           [r.assetPath for r in (_refs.explicitItems if _refs else [])]
+    _rp.GetReferences().ClearReferences()
+    _rp.GetReferences().AddReference(str(Path(args.robot_usd).resolve()))
+    for _ in range(5):
+        app.update()
+    log(f"robot USD {_old} -> {args.robot_usd}")
 layer_data = stage.GetRootLayer().customLayerData
 init_deg = dict(layer_data.get("init_joint_positions_deg", {}))
 if args.init_arms == "tucked":
@@ -224,6 +254,7 @@ def world_to_joint(b):
 
 
 PREV_TGT = [None]                         # last control target (substep interpolation)
+LAST_GRASP = [None]                       # grasp type of the last action (used to read the closure back)
 BASE_CMD = [list(base_world())]          # rate-limited commanded world pose
 BASE_GOAL = [list(BASE_CMD[0])]
 
@@ -268,13 +299,54 @@ def base_rate_step(dt_c):
     return BASE_CMD[0]
 
 
-def hand_targets(closure, gtype):
-    pre = (HAND_CFG.get("types") or {}).get(gtype or HAND_CFG.get("default_type", "power")) or {}
-    o, c = pre.get("open") or {}, pre.get("closed") or {}
+def _side_of(joint):
+    """which hand a preset joint belongs to: l_/r_ are the Wuji hands, left_/right_ the R1 Pro gripper"""
+    if joint.startswith(("l_", "left_")):
+        return "left"
+    if joint.startswith(("r_", "right_")):
+        return "right"
+    return "right"
+
+
+def _preset(gtype, side=None):
+    g = gtype if isinstance(gtype, str) else (gtype or {}).get(side) if isinstance(gtype, dict) else None
+    return (HAND_CFG.get("types") or {}).get(g or HAND_CFG.get("default_type", "power")) or {}
+
+
+def hand_targets(closures, gtype=None):
+    """closures: one number for every hand, or {side: closure}. Returns {joint: target} for the hands in the config."""
+    if np.isscalar(closures):
+        closures = {s: float(closures) for s in ("left", "right")}
     out = {}
-    for j in set(o) | set(c):
-        a_, b_ = float(o.get(j, c.get(j, 0.0))), float(c.get(j, o.get(j, 0.0)))
-        out[j] = a_ + float(np.clip(closure, 0, 1)) * (b_ - a_)
+    for side, c in closures.items():
+        if c is None:
+            continue
+        pre = _preset(gtype, side)
+        o, cl = pre.get("open") or {}, pre.get("closed") or {}
+        for j in set(o) | set(cl):
+            if _side_of(j) != side:
+                continue
+            a_, b_ = float(o.get(j, cl.get(j, 0.0))), float(cl.get(j, o.get(j, 0.0)))
+            out[j] = a_ + float(np.clip(c, 0, 1)) * (b_ - a_)
+    return out
+
+
+GRIP_JOINTS = {s: j for s, j in (HAND_CFG.get("grip_joints") or {}).items()} or \
+    ({_side_of(HAND_CFG["grip_joint"]): HAND_CFG["grip_joint"]} if HAND_CFG.get("grip_joint") else {})
+HAND_SIDES = sorted({_side_of(j) for t in (HAND_CFG.get("types") or {}).values()
+                     for j in ((t.get("open") or {}) | (t.get("closed") or {}))})
+
+
+def hand_closure(q, gtype=None):
+    """measured closure 0..1 per hand, read back from the grip joint between the preset's open and closed value"""
+    out = {}
+    for side, j in GRIP_JOINTS.items():
+        pre = _preset(gtype, side)
+        a_ = (pre.get("open") or {}).get(j)
+        b_ = (pre.get("closed") or {}).get(j)
+        if j not in idx or a_ is None or b_ is None or abs(float(b_) - float(a_)) < 1e-9:
+            continue
+        out[side] = float(np.clip((float(q[idx[j]]) - float(a_)) / (float(b_) - float(a_)), 0.0, 1.0))
     return out
 
 
@@ -321,10 +393,37 @@ if need_render:
     place_third_cam()
     cams["third"] = "/World/EvalCams/third"
     cams["hand"] = "/World/EvalCams/hand"
+    # robot cameras the policy sees (configs/r1pro_interface.yaml): head on the torso, one per wrist
+    with Usd.EditContext(stage, stage.GetSessionLayer()):     # the task files stay untouched
+        for name in POLICY_CAMS:
+            cs = CAM_SPECS.get(name)
+            if not cs:
+                log(f"WARNING: no camera {name} in {args.interface}")
+                continue
+            parent = _fl(stage, ROBOT_ROOT, cs["parent_link"])
+            if parent is None:
+                log(f"WARNING: camera {name}: no link {cs['parent_link']} on this robot")
+                continue
+            path = f"{parent}/{name}_cam"
+            c_ = UsdGeom.Camera.Define(stage, path)
+            UsdGeom.Xformable(c_.GetPrim()).ClearXformOpOrder()
+            pos, look, up = (Gf.Vec3d(*map(float, cs[k])) for k in ("mount_pos", "look_at", "up"))
+            UsdGeom.Xformable(c_.GetPrim()).AddTransformOp().Set(
+                Gf.Matrix4d().SetLookAt(pos, look, up).GetInverse())
+            c_.GetFocalLengthAttr().Set(float(cs["focal_length_mm"]))
+            c_.GetHorizontalApertureAttr().Set(float(cs["horizontal_aperture_mm"]))
+            c_.GetVerticalApertureAttr().Set(float(cs["horizontal_aperture_mm"]) * cs["height"] / cs["width"])
+            c_.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
+            cams[name] = path
     for name, path in cams.items():
-        rp_ = rep.create.render_product(path, (640, 480))
-        annots[name] = rep.AnnotatorRegistry.get_annotator("rgb")
-        annots[name].attach([rp_])
+        cs = CAM_SPECS.get(name, {"width": 640, "height": 480})
+        rp_ = rep.create.render_product(path, (cs["width"], cs["height"]))
+        annots[name] = {"rgb": rep.AnnotatorRegistry.get_annotator("rgb")}
+        if args.depth and cs.get("depth") and name in POLICY_CAMS:
+            annots[name]["depth"] = rep.AnnotatorRegistry.get_annotator("distance_to_image_plane")
+        for an_ in annots[name].values():
+            an_.attach([rp_])
+    log(f"cameras {list(cams)} (policy: {[c for c in POLICY_CAMS if c in cams]})")
 
 
 def render_frames():
@@ -339,11 +438,67 @@ def render_frames():
     finally:
         st.set_bool("/app/player/playSimulations", True)
     out = {}
+    LAST_DEPTH.clear()
     for name, a in annots.items():
-        img = a.get_data()
+        img = a["rgb"].get_data()
         if img is not None and getattr(img, "size", 0):
             out[name] = np.asarray(img)[..., :3].astype(np.uint8)
+        if "depth" in a:
+            d = a["depth"].get_data()
+            if d is not None and getattr(d, "size", 0):
+                LAST_DEPTH[name] = np.asarray(d, dtype=np.float32)
     return out
+
+
+LAST_DEPTH = {}
+OPTICAL = np.diag([1.0, -1.0, -1.0])      # USD camera (looks along -z, +y up) -> optical (+x right, +y down, +z fwd)
+
+
+def _T(pos, quat_wxyz):
+    w, x, y, z = (float(v) for v in quat_wxyz)
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                  [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = R, np.asarray(pos, float)
+    return T
+
+
+def camera_states():
+    """{cam: {K, width, height, pose_base}} for the policy cameras; pose_base = optical frame in base_link"""
+    from isaacsim.core.utils.xforms import get_world_pose
+    out = {}
+    if not cams:
+        return out
+    Tb = _T(*get_world_pose(api.link_path("base_link")))
+    Tb_inv = np.eye(4)
+    Tb_inv[:3, :3] = Tb[:3, :3].T
+    Tb_inv[:3, 3] = -Tb[:3, :3].T @ Tb[:3, 3]
+    for name in POLICY_CAMS:
+        cs, path = CAM_SPECS.get(name), cams.get(name)
+        if not cs or not path:
+            continue
+        Tc = Tb_inv @ _T(*get_world_pose(path))
+        Tc[:3, :3] = Tc[:3, :3] @ OPTICAL
+        q = _quat_of(Tc[:3, :3])
+        out[name] = {"K": cs["K"], "width": int(cs["width"]), "height": int(cs["height"]),
+                     "pose_base": [*map(float, Tc[:3, 3]), *q]}
+    return out
+
+
+def _quat_of(R):
+    """rotation matrix -> quaternion w, x, y, z"""
+    t = float(np.trace(R))
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        return [0.25 * s, float(R[2][1] - R[1][2]) / s, float(R[0][2] - R[2][0]) / s, float(R[1][0] - R[0][1]) / s]
+    i = int(np.argmax([R[0][0], R[1][1], R[2][2]]))
+    j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(max(1e-12, 1.0 + R[i][i] - R[j][j] - R[k][k])) * 2
+    q = [0.0] * 4
+    q[0] = float(R[k][j] - R[j][k]) / s
+    q[i + 1], q[j + 1], q[k + 1] = 0.25 * s, float(R[j][i] + R[i][j]) / s, float(R[k][i] + R[i][k]) / s
+    return q
 
 
 client = None
@@ -364,6 +519,8 @@ def truth():
         except Exception:
             pass
     for side, link in EE_LINKS.items():
+        if not api.has_link(link):
+            continue
         p, q = get_world_pose(api.link_path(link))
         t["hands"][side] = [*map(float, p), *map(float, q)]
     for oid, a in api.articulat_objects.items():
@@ -380,13 +537,21 @@ def observe(step, frames):
            "q": [float(v) for v in q], "dq": [float(v) for v in dq], "base_pose": [round(v, 5) for v in base_world()],
            "ee_pose": {}}
     for side, link in EE_LINKS.items():
+        if not api.has_link(link):
+            continue
         p, qq = get_world_pose(api.link_path(link))
         obs["ee_pose"][side] = [*map(float, p), *map(float, qq)]
     p, qq = get_world_pose(api.link_path("base_link"))
     obs["base_link_pose"] = [*map(float, p), *map(float, qq)]     # IK chain base (URDF base_link), world
-    if frames and args.cams:
+    obs["hand"] = hand_closure(q, LAST_GRASP[0])
+    if frames and POLICY_CAMS:
         obs["images"] = {c: {"shape": list(frames[c].shape), "encoding": "raw_rgb8", "data": frames[c].tobytes()}
-                         for c in args.cams.split(",") if c in frames}
+                         for c in POLICY_CAMS if c in frames}
+        obs["cameras"] = camera_states()
+        if args.depth and LAST_DEPTH:
+            obs["depth"] = {c: {"shape": list(d.shape), "encoding": "raw_uint16_mm",
+                                "data": np.clip(d * 1000.0, 0, 65535).astype(np.uint16).tobytes()}
+                            for c, d in LAST_DEPTH.items() if c in POLICY_CAMS}
     if args.truth:
         obs["truth"] = truth()
     return obs
@@ -407,8 +572,8 @@ def save_video(frames):
 
 
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
-TRACE = [n for n in names if n.startswith(("torso_joint", "right_arm_joint", "base_footprint")) or n in (
-    "r_index_finger_mcp_flex", "r_thumb_mcp", "r_middle_finger_mcp_flex")]
+TRACE = [n for n in names if n.startswith(("torso_joint", "left_arm_joint", "right_arm_joint", "base_footprint"))
+         or n in set(GRIP_JOINTS.values()) | {"r_thumb_mcp", "l_thumb_mcp"}]
 STATES = open(hook.out_dir / "r1_states.jsonl", "w") if os.environ.get("R1_STATES", "1") == "1" else None
 log(f"init targets: " + json.dumps({n: round(float(target[idx[n]]), 3) for n in TRACE if not n.startswith("base")}))
 n_ctrl_max = int(args.max_s * args.control_hz)
@@ -424,6 +589,8 @@ try:
             act = msgpack.unpackb(client.recv(), raw=False)
             if act.get("done"):
                 done, end_reason = True, "policy_done"
+            if act.get("grasp_type") is not None:
+                LAST_GRASP[0] = act["grasp_type"]
             jn = act.get("joint_names") or names
             fields = {k: act[k] for k in ("q", "base", "hand") if act.get(k) is not None and len(act[k])}
             n_rows = max([len(v) for v in fields.values()], default=0)
@@ -437,7 +604,9 @@ try:
                                 row[idx[n]] = float(v)
                     if "hand" in fields:
                         hv = fields["hand"][min(r, len(fields["hand"]) - 1)]
-                        for n, v in hand_targets(float(hv if np.isscalar(hv) else hv[-1]), act.get("grasp_type")).items():
+                        cl = ({s: float(v) for s, v in hv.items()} if isinstance(hv, dict)
+                              else float(hv) if np.isscalar(hv) else float(hv[-1]))
+                        for n, v in hand_targets(cl, act.get("grasp_type")).items():
                             if n in idx:
                                 row[idx[n]] = v
                     rows.append(row)

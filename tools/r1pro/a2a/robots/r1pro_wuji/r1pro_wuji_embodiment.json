@@ -1,0 +1,25 @@
+{
+ "schema_version": 2,
+ "name": "R1Pro_dual_WujiHand2_2",
+ "revision": "1",
+ "robot_type": "r1pro_wuji",
+ "source": "Galaxea R1 Pro (OmniGibson robot assets) with two Wuji Hand 2.2 hands (wuji-description v2026.12.7, right + mirrored left), USD built by bmk-robot-galaxea-r1pro tools/build_r1pro_wuji.py --ee wuji_dual. The kinematics URDF tools/r1pro/a2a/robots/r1pro_wuji/r1pro_wuji.urdf is the Galaxea r1pro_original_mirror.urdf with one extra fixed link per side: {side}_ee_link sits at the hand's power-grasp TCP and is rotated so +z is the approach direction (the palm normal) and +y the closing direction (thumb towards the fingers), the convention `wrist_parallel` expects. TCP and axes are measured on the Wuji USD (bmk-robot-galaxea-r1pro r1pro_hand.py): in the {l,r}_mount frame the fingers point -z, curl towards +y and the thumb is on the +x side; the power TCP is at (-0.03, 0.056, -0.13) of the mount, the mount at (-0.0295, 0, -0.03) of {side}_arm_link7. The left hand is the mirror of the right one (same flexion values, opposite abduction), so its approach axis is the mirrored one. Gripper command 0 = hand open, 1 = closed on the grasp preset the runner interpolates towards (power = whole-hand wrap, pinch = thumb and index only; r1pro-bmk/0.1 hand rows, configs/r1pro_dual_wuji.json).",
+ "tcp": {"axes": "wrist_parallel", "offset_m": {"left": [0, 0, 0], "right": [0, 0, 0]}},
+ "gripper_open_closed": {"left": [0.0, 1.0], "right": [0.0, 1.0]},
+ "grasp_geometry_calibration": {
+  "frame": "tcp_approach_axis",
+  "tcp_axes": {"approach": "+z", "open_close": "y", "pad_width": "x"},
+  "fingertip_beyond_tcp_m": 0.035,
+  "pad_contact_zone_m": {"behind_tcp_m": 0.030, "beyond_tcp_m": 0.035},
+  "pad_width_m": 0.018,
+  "pad_thickness_m": 0.012,
+  "geometry_basis": "PROVISIONAL. Derived from the Wuji Hand 2.2 power-grasp preset (bmk-robot-galaxea-r1pro r1pro_hand.py: palm collider z -0.140..-0.053 m, fingertips z -0.21..-0.24 m, power TCP z -0.13 m, grasp width 0.040-0.085 m) and not yet measured link by link on the built dual-hand USD. Use it for rough grasp geometry only; it does not certify clearance, contact or grasp success.",
+  "source": "r1pro_hand.py measurements of the right Wuji USD, carried over to both hands (2026-12-13)"
+ },
+ "observations": [
+  {"text": "Each hand is a five-finger Wuji Hand 2.2 driven by one number: 0 leaves it open, 1 closes it into the chosen grasp. `power` wraps the whole hand around an object 4-8.5 cm wide; `pinch` closes thumb and index only and holds objects up to about 3 cm. The fingers cannot be commanded one by one.", "source": "r1pro-bmk/0.1 hand interface (configs/r1pro_dual_wuji.json)"},
+  {"text": "Going straight from a closed power grasp to a pinch jams the thumb against the index finger; open the hand first.", "source": "bmk-robot-galaxea-r1pro r1pro_hand.py note"},
+  {"text": "The base is holonomic: it can translate sideways and turn on the spot, and it holds the pose it was last sent while the arms work.", "source": "tools/r1pro/run_episode.py base rate limiter (0.6 m/s, 90 deg/s)"},
+  {"text": "The torso is a four-joint chain (knee, hip, waist pitch, waist yaw): bending it lowers the shoulders by up to about 0.5 m, which is how the robot reaches low shelves and the floor.", "source": "Galaxea r1pro URDF torso_joint1..4, postures in tools/r1pro/a2a/r1pro.py TORSO_POSES"}
+ ]
+}

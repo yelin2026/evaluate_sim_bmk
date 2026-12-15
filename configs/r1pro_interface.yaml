@@ -1,0 +1,66 @@
+# R1 Pro policy interface (what a policy observes and commands) for tools/r1pro/run_episode.py.
+# The transport and the obs / action fields are documented in that file's header; this spec only fixes the cameras,
+# so the runner, the Agent2Act bridge (tools/r1pro/a2a/bridge.py) and the reports agree on them.
+interface: r1pro-bmk/0.1
+robot:
+  model: galaxea_r1pro_dual_wuji_hand2_2
+  usd: /geniesim_assets/robot/galaxea_r1pro/r1pro_wuji_dual.usda
+  root: /World/Robot
+  base_link: base_link
+
+joints:
+  base: [base_footprint_x_joint, base_footprint_y_joint, base_footprint_rz_joint]   # virtual, relative to the start
+  locked: [base_footprint_z_joint, base_footprint_rx_joint, base_footprint_ry_joint]
+  torso: [torso_joint1, torso_joint2, torso_joint3, torso_joint4]   # knee, hip, waist pitch, waist yaw
+  left_arm: [left_arm_joint1, left_arm_joint2, left_arm_joint3, left_arm_joint4, left_arm_joint5, left_arm_joint6,
+             left_arm_joint7]
+  right_arm: [right_arm_joint1, right_arm_joint2, right_arm_joint3, right_arm_joint4, right_arm_joint5,
+              right_arm_joint6, right_arm_joint7]
+  hands:          # 20 per hand, driven by one closure 0..1 (configs/r1pro_dual_wuji.json)
+    left: l_
+    right: r_
+
+rates: {physics_hz: 120, control_hz: 30}
+
+cameras:
+  head:
+    parent_link: zed_link                 # ZED on top of torso_link4
+    real_sensor: ZED stereo camera (R1 Pro head)
+    width: 640
+    height: 480
+    K: [[460.0, 0.0, 320.0], [0.0, 460.0, 240.0], [0.0, 0.0, 1.0]]   # ~70 deg HFOV, not calibrated on the real camera
+    horizontal_aperture_mm: 20.955
+    focal_length_mm: 15.06                # = fx * aperture / width
+    clipping_m: [0.05, 20.0]
+    # mount frame = parent_link; the camera looks from mount_pos towards look_at (pxr SetLookAt), both in that frame.
+    # zed_link is already an optical frame (measured on r1pro_wuji_dual.usda, 12-13: its +z is forward and 20 deg
+    # down in base_link, +y is down, +x is to the robot's right), so the camera looks along +z with up = -y.
+    mount_pos: [0.0, 0.0, 0.0]
+    look_at: [0.0, 0.0, 1.0]
+    up: [0.0, -1.0, 0.0]
+    rgb: true
+    depth: true                           # uint16 millimetres, distance to image plane, 0 = no return
+    default_on: true
+  left_wrist:
+    parent_link: left_arm_link7
+    real_sensor: wrist camera (provisional; the Wuji hand replaces the RealSense mount)
+    width: 640
+    height: 480
+    K: [[460.0, 0.0, 320.0], [0.0, 460.0, 240.0], [0.0, 0.0, 1.0]]
+    horizontal_aperture_mm: 20.955
+    focal_length_mm: 15.06
+    clipping_m: [0.01, 5.0]
+    # link7 frame: the hand is bolted at (-0.0295, 0, -0.03) and the power-grasp TCP sits at (-0.03, -0.056, -0.13)
+    # on the left (+y on the right). The camera sits on the back of the hand and looks at that TCP, image up = +z
+    # (towards the forearm).
+    mount_pos: [-0.03, 0.124, -0.01]
+    look_at: [-0.03, -0.056, -0.13]
+    up: [0.0, 0.0, 1.0]
+    rgb: true
+    depth: false
+    default_on: false
+  right_wrist:
+    parent_link: right_arm_link7
+    same_as: left_wrist
+    mount_pos: [-0.03, -0.124, -0.01]
+    look_at: [-0.03, 0.056, -0.13]
