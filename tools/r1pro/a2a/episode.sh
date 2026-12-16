@@ -74,11 +74,14 @@ date +%s > "$W/end_epoch"
 kill $BR $SRV 2>/dev/null
 # png frames -> mp4 per camera, then drop the pngs
 if [ -d "$W/video" ] && command -v ffmpeg > /dev/null; then
+  # devboxes: the image's ffmpeg finds these only through LD_LIBRARY_PATH
+  R=${SIM:-}/rootfs/usr/lib/x86_64-linux-gnu
+  [ -d "$R/pulseaudio" ] && export LD_LIBRARY_PATH="$R/pulseaudio:$R/blas:$R/lapack${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   FPS=$(python3 -c "import json;print(json.load(open('$W/video/frames.json'))['fps'])" 2>/dev/null || echo 10)
   for d in "$W"/video/*/; do
     c=$(basename "$d")
     ffmpeg -loglevel error -y -framerate "$FPS" -i "$d%05d.png" -c:v libx264 -pix_fmt yuv420p -crf 23 "$W/video/$c.mp4" \
-      && rm -rf "$d"
+      && rm -rf "$d" || echo "video $c: no mp4, the png frames stay in $d" >> "$W/video_failed"
   done
 fi
 grep -E "RESULT_DIR|done:" "$W/sim.log" | tail -2

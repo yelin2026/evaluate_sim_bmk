@@ -695,7 +695,7 @@ except Exception as e:
 finally:
     hook.end_callback(env, None, reason=None if not end_reason.startswith("error") else end_reason)
     res = json.loads((hook.out_dir / "result.json").read_text(encoding="utf-8"))
-    res["runner"] = {"robot": "r1pro_wuji", "task": args.task, "scene": str(usd), "policy": args.policy, "end": end_reason,
+    res["runner"] = {"robot": "r1pro_gripper" if HAND_CFG.get("end_effector") == "gripper" else "r1pro_wuji", "task": args.task, "scene": str(usd), "policy": args.policy, "end": end_reason,
                      "control_steps": step, "sim_s": round(sim_time, 3), "wall_s": round(time.time() - t_wall, 1),
                      "physics_hz": args.physics_hz, "control_hz": args.control_hz, "start": START,
                      "base_end": [round(v, 4) for v in base_world()], "video": str(video_dir) if video_dir else None,
