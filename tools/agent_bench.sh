@@ -82,7 +82,7 @@ elif [ "${BRIDGE:-}" = agent2act ]; then
     --log "$ROOT/$WORKREL/bridge_calls.jsonl" > "$ROOT/$WORKREL/bridge.log" 2>&1 &
   BRIDGE_PID=$!
   docker exec -u "$(id -u):$(id -g)" -w /workspace/source/agent2act geniesim4 bash -c \
-    "PYTHONPATH=src nohup /usr/bin/python3.12 scripts/serve_llm.py --config $A2A_CFG --port $PORT \
+    "PYTHONPATH=src nohup /usr/bin/python3.12 $MSS_CTR/tools/tracks/a2a_replan_fix.py scripts/serve_llm.py --config $A2A_CFG --port $PORT \
        --log-file $MSS_CTR/$WORKREL/agent2act.jsonl --trace-dir $MSS_CTR/$WORKREL/agent2act.trace \
        > $MSS_CTR/$WORKREL/server.log 2>&1 & echo \$! > /tmp/a2a_$PORT.pid"
   for _ in $(seq 60); do ss -ltn | grep -q ":$PORT " && break; sleep 1; done   # 等 Agent2Act 开始监听（导入 + 载 URDF 要几秒）

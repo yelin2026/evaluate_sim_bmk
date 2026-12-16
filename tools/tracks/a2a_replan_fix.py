@@ -1,5 +1,5 @@
-"""Agent2Act 的三处修正，减少“整次退回、让模型重想”：所有模型（Gemini / Anthropic / OpenAI 接口）、所有机型同一份，都在共用的启动
-包装 tools/tracks/a2a_usage_serve.py 里装上；Agent2Act 源码不动。A2A_REPLAN_FIX=0 关掉（复现旧成绩用）。
+"""Agent2Act 的三处修正，减少“整次退回、让模型重想”：所有模型（Gemini / Anthropic / OpenAI 接口）、所有机型同一份，由各机型的
+启动脚本串在 Agent2Act 前面；Agent2Act 和 g2_agent 的源码都不动。A2A_REPLAN_FIX=0 关掉（复现旧成绩用）。
 
 1. 关节限位误判。IK 的解可以正好落在限位上，插值 a + (b - a) * 1.0 的舍入误差让最后一步比限位多出约 1e-16，校验器按
    “lower <= value <= upper” 判整个动作超限（"joint limit exceeded at step 44"）。合法的目标被退回，模型还据此去改姿态。
@@ -8,12 +8,16 @@
    改：按轮数算，和说明一致；一轮里的几个查询依次回答，第 2 轮之后不再开放工具，模型必须给出决策。
 3. 说明里补一句接口事实：一轮可以放几个查询，一轮是一次模型请求。不写该怎么用。
 
+用法（工作目录 = Agent2Act）：a2a_replan_fix.py <serve 脚本 | -m 模块> --config … --port …；可以再套在 a2a_usage_serve.py 里面。
+
 每处都核对原文，Agent2Act 换了版本对不上就直接报错，不会悄悄失效。
 """
 from __future__ import annotations
 
 import inspect
 import os
+import runpy
+import sys
 import textwrap
 
 INSET = 1e-9                       # rad
@@ -114,3 +118,19 @@ def install() -> bool:
     patch_tool_rounds()
     print(f"a2a_replan_fix: {VERSION} installed", flush=True)
     return True
+
+
+def main():
+    sys.path.insert(0, "src")
+    install()
+    rest = sys.argv[1:]
+    if rest[0] == "-m":
+        sys.argv = rest[1:]
+        runpy.run_module(rest[1], run_name="__main__", alter_sys=True)
+    else:
+        sys.argv = rest
+        runpy.run_path(rest[0], run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

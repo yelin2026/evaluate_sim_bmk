@@ -48,7 +48,7 @@ cat > "$W/episode.json" <<JSON
 JSON
 cd "$A2A_DIR"
 PYTHONPATH="$A2A_DIR/src${PYTHONPATH:+:$PYTHONPATH}" nohup /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" \
-  "$A2A/torso.py" "$A2A_DIR/scripts/serve_llm.py" --config "$W/a2a_config.json" --port "$PB" \
+  "$CODE/tools/tracks/a2a_replan_fix.py" "$A2A/torso.py" "$A2A_DIR/scripts/serve_llm.py" --config "$W/a2a_config.json" --port "$PB" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 SRV=$!
 for _ in $(seq 120); do busy "$PB" && break; sleep 1; done

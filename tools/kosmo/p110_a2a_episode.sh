@@ -184,7 +184,7 @@ else
   if [ -f "${BIND_FILE%.bind.json}.instr.txt" ]; then
     export A2A_INSTRUCTION_OVERRIDE="$(cat "${BIND_FILE%.bind.json}.instr.txt")"; cp "${BIND_FILE%.bind.json}.instr.txt" "$W/instruction_override.txt"
   fi
-  PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 ${A2A_INSTRUCTION_OVERRIDE:+"$CODE/tools/kosmo/a2a_instr_serve.py"} "$CODE/tools/tracks/a2a_usage_serve.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
+  PYTHONPATH="$PP" nohup env ${SERVE_PRELOAD:+LD_PRELOAD=$SERVE_PRELOAD} ${SERVE_CVD:+CUDA_VISIBLE_DEVICES=$SERVE_CVD} /usr/bin/python3.12 ${A2A_INSTRUCTION_OVERRIDE:+"$CODE/tools/kosmo/a2a_instr_serve.py"} "$CODE/tools/tracks/a2a_usage_serve.py" "$CODE/tools/tracks/a2a_replan_fix.py" "$SERVE" --config "$CODE/configs/agent2act/$A2A_CFG" --port "$PORT" \
     --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
 fi
 A2A=$!

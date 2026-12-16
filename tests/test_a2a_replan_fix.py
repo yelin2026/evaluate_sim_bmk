@@ -88,3 +88,44 @@ def test_switch_off_restores_old_behaviour():
     o = run(A2A_REPLAN_FIX="0")
     assert not o["installed"] and not o["prompt"] and o["moved"] == 0
     assert o["gemini(2, 1, 0)"][0] == "geometry tool budget exceeded"
+
+
+SCRIPTS = ["tools/r1pro/a2a/episode.sh", "tools/g1/a2a/episode.sh", "tools/kosmo/p110_a2a_episode.sh", "tools/agent_bench.sh"]
+
+
+def test_every_model_launch_goes_through_the_fix():
+    for f in SCRIPTS:
+        text = (ROOT / f).read_text()
+        assert "a2a_replan_fix.py" in text, f
+
+
+@pytest.mark.parametrize("form", ["script", "module", "nested"])
+def test_launcher(tmp_path, form):
+    """run as the scripts run it: before a serve script, before -m module, inside a2a_usage_serve.py"""
+    (tmp_path / "serve_x.py").write_text("""
+import sys
+from agent2act.adapters.planners.anthropic import AnthropicPlanner
+from agent2act.adapters.planners.embodied import EmbodiedPlanner
+from agent2act.adapters.planners.gemini import GeminiPlanner
+import agent2act.adapters.kinematics.numerical as N
+for c in (GeminiPlanner, AnthropicPlanner, EmbodiedPlanner):
+    p = c(model="m", endpoint="http://127.0.0.1:1/v1", diagnostic_mode=True)
+    print("DIAG", p.diagnostic_mode, "DIAGNOSTIC OUTPUT" in str(p._request_body([{"type": "input_text", "text": "x"}])))
+print("SEARCH", N.NumericalIK._search.__name__, "ARGS", sys.argv[1:])
+""")
+    fix = str(ROOT / "tools/tracks/a2a_replan_fix.py")
+    cmd = {"script": [fix, str(tmp_path / "serve_x.py")], "module": [fix, "-m", "serve_x"],
+           "nested": [str(ROOT / "tools/tracks/a2a_usage_serve.py"), fix, str(tmp_path / "serve_x.py")]}[form]
+    if not Path(cmd[0]).exists():
+        pytest.skip("g2_agent submodule not checked out")
+
+    def go(**env):
+        e = {k: v for k, v in os.environ.items() if not k.startswith("A2A_")}
+        e["PYTHONPATH"] = str(tmp_path)
+        r = subprocess.run([sys.executable, *cmd, "--port", "1"], cwd=A2A, env={**e, **env}, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr[-2000:]
+        return r.stdout
+
+    out = go()
+    assert "SEARCH inset ARGS ['--port', '1']" in out and out.count("DIAG True True") == 3
+    assert "SEARCH _search" in go(A2A_REPLAN_FIX="0")

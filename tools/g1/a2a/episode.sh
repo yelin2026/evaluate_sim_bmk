@@ -68,9 +68,9 @@ JSON
 # A 轨（技能轨，12-09）：TRACK=A 时 Agent2Act 换成 tools/g1/a2a/g1_skill_serve.py（Agent2FootAct 的腿式底盘 + g2_agent 的技能，
 # SKILL_ROBOT=g1_dex1），环境变量同 G2 的 tools/kosmo/p110_a2a_episode.sh；钩子写定位 / 真值文件（骨盆位姿、夹爪中心），
 # 模型宣布完成 / 放弃或技能调用用完时写 POLICY_DONE_FILE，运行器再等 5 仿真秒判定。没有 SKILL_FAST / NAV_FAST（G1 运行器不跳过取图）
-SERVE=(-m agent2footact.serve)
+SERVE=("$CODE/tools/tracks/a2a_replan_fix.py" -m agent2footact.serve)
 if [ "${TRACK:-}" = A ]; then
-  SERVE=("$CODE/tools/tracks/a2a_usage_serve.py" "$CODE/tools/g1/a2a/g1_skill_serve.py")
+  SERVE=("$CODE/tools/tracks/a2a_usage_serve.py" "$CODE/tools/tracks/a2a_replan_fix.py" "$CODE/tools/g1/a2a/g1_skill_serve.py")
   export SKILL_ROBOT=g1_dex1 SKILL_URDF="$A2F/src/agent2footact/robots/g1_dex1/g1_dex1_fixed.urdf" \
     SKILL_EVAL_PLUGIN=skill_eval BMK_TARGET_FILE="$W/targets.json" SKILL_LOG="$W/skill_log.jsonl" SKILL_TASK="$TASK" \
     SKILL_HOOK_DIR="$W/hook" SKILL_MANIFEST="${MANIFEST_ABS:-}" SKILL_GT="${SKILL_GT:-}" SKILL_GT_NOISE="${SKILL_GT_NOISE:-}" \
