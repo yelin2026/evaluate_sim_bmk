@@ -155,6 +155,35 @@ def latch_held(prev: Set[str], closed: bool, contacts, held: Optional[Set[str]])
     return {o for o in prev if o in touching} | set(held)
 
 
+CARRIED_S = 0.5     # 只靠这只手托住多久算拿着
+
+
+class CarriedTracker:
+    """“悬空且只靠这只手”也算夹住（2026-12-16）：斜着夹住躺倒的瓶子时，两侧指面的接触法向没到 120° 相对，
+    grasped_objects 一直为空，瓶子离桌 8 cm 停了 34 s 仍判“没拿起”（客房归位子测试 sg1）。
+    规则：夹爪合着、至少两个手部连杆碰着它、没有任何别的东西碰着它，连续 CARRIED_S 秒。
+    这个物体必须先有过手以外的接触（说明它和台面的接触报得出来），否则不用这条。"""
+
+    def __init__(self):
+        self.supported: Set[str] = set()              # 有过手以外接触的物体
+        self.since: Dict[Tuple[str, str], float] = {}
+
+    def update(self, t: float, closed: Dict[str, bool], touch: Dict[str, Dict[str, Set[str]]]) -> Dict[str, Set[str]]:
+        """touch：{物体: {"left" / "right" / "other": 碰着它的刚体路径}}"""
+        self.supported |= {o for o, by in touch.items() if by.get("other")}
+        out: Dict[str, Set[str]] = {"left": set(), "right": set()}
+        now = {}
+        for o, by in touch.items():
+            for side, rest in (("left", "right"), ("right", "left")):
+                if o in self.supported and closed.get(side) and len(by.get(side) or ()) >= 2 \
+                        and not by.get("other") and not by.get(rest):
+                    t0 = now[(side, o)] = self.since.get((side, o), t)
+                    if t - t0 >= CARRIED_S - 1e-6:
+                        out[side].add(o)
+        self.since = now
+        return out
+
+
 # 手部接触的几何兜底：夹爪中心离物体包围盒超过这么远，指面不可能还碰着它
 HAND_CONTACT_MAX_M = float(os.environ.get("BMK_HAND_CONTACT_MAX_M", "0.08"))
 
@@ -283,6 +312,7 @@ class StateReader:
         self.grip_q0: Dict[str, float] = {}
         self.grip_limits: Dict[str, Tuple[float, float]] = {}
         self._held_latch: Dict[str, Set[str]] = {}    # 每只手锁存的“真夹住”物体（latch_held）
+        self._carried = CarriedTracker()
         self.contacts = ContactCollector()
         self.signals = SignalReader(self)          # 补充派生信号（末端、相机视野、关节限位、手臂连杆……）
 
@@ -517,6 +547,7 @@ class StateReader:
         hand_contacts: Dict[str, Set[str]] = {"left": set(), "right": set()}
         hand_normals: Dict[str, Dict[str, Dict[str, Tuple[float, float, float]]]] = {"left": {}, "right": {}}
         pair_contacts: Set[frozenset] = set()
+        touch: Dict[str, Dict[str, Set[str]]] = {}   # 物体 → 碰着它的刚体，按左手 / 右手 / 其它分（CarriedTracker）
         body_contacts: Set[str] = set()            # 机身（非手部连杆）接触到的物体
         force: Dict[str, float] = {}
         dt = physics_dt or 1 / 60
@@ -525,6 +556,9 @@ class StateReader:
         for (a, b) in current:
             ka, kb = self._owner(a), self._owner(b)
             impulse = peak.get((a, b), current[(a, b)])
+            for (k1, v1), (k2, v2), link in ((ka, kb, a), (kb, ka, b)):
+                if k2 == "obj" and not (k1 == "obj" and v1 == v2):
+                    touch.setdefault(v2, {}).setdefault(v1 if k1 == "hand" else "other", set()).add(link)
             for (k1, v1), (k2, v2), link, sgn in ((ka, kb, a, 1.0), (kb, ka, b, -1.0)):
                 if k1 == "hand" and k2 == "obj":
                     hand_contacts[v1].add(v2)
@@ -561,6 +595,12 @@ class StateReader:
         for side, j in self.gripper_joints.items():   # 原始值也录下来，便于标定开合方向
             joints[f"robot.{j}"] = float(q.get(j, 0.0))
         cmd = self._grip_commanded()
+        shut = {}
+        for side in ("left", "right"):
+            j = self.gripper_joints.get(side)
+            shut[side] = j is not None and (abs(q.get(j, 0.0) - self.open_ref(side)) > self.grip_delta
+                                            or (cmd.get(side, False) and bool(hand_contacts[side])))
+        carried = self._carried.update(t, shut, touch)
         for side in ("left", "right"):
             j = self.gripper_joints.get(side)
             closed = j is not None and abs(q.get(j, 0.0) - self.open_ref(side)) > self.grip_delta
@@ -569,6 +609,8 @@ class StateReader:
             # 真夹住的物体：两侧接触法向相对（见 grasped_objects）。接触报告没给法向时（BMK_CONTACTS=0 等）退回原判据
             held = grasped_objects(hand_normals[side]) if self.contacts.mode != "none" else None
             held = latch_held(self._held_latch.get(side, set()), closed, hand_contacts[side], held)   # 去闪烁
+            if held is not None:
+                held = held | carried[side]
             self._held_latch[side] = held or set()
             grippers[side] = GripperState(closed=closed, contacts=hand_contacts[side], held=held)
 
