@@ -242,6 +242,12 @@ def fold_js(prefix):
     return FOLD_JS.replace("@", prefix)
 
 
+# 不分组时：地址里带 #ep-… 的那段录像标出来
+HIT_JS = """<script>(()=>{const show=()=>{const h=location.hash.slice(1),el=h&&document.getElementById(h);
+document.querySelectorAll('.bk .hit').forEach(x=>x.classList.remove('hit'));if(el&&el.tagName==='FIGURE')el.classList.add('hit');};
+addEventListener('hashchange',show);show();})();</script>"""
+
+
 GROUP_JS = """<script>(()=>{const gs=[...document.querySelectorAll('.bgrp')],cards=[...document.querySelectorAll('.bk-groups .bg')];
 const tip=document.querySelector('.bg-tip');
 function show(){let h=location.hash.slice(1),g=null;
@@ -317,9 +323,11 @@ def autolink(html, eps, task_zh, code=None):
     return "".join(out)
 
 
-def ordered_groups(specs, task_cat, code=None):
-    """[(任务组, [spec…])]：录像页、逐回合溯因、判定记录用同一个顺序（按 BMK 编号）。"""
+def ordered_groups(specs, task_cat, code=None, split=True):
+    """[(任务组, [spec…])]：录像页、逐回合溯因、判定记录用同一个顺序（按 BMK 编号）。split=False（任务少，不分类）→ 一组，组名空。"""
     code = code or {}
+    if not split:
+        return [("", sorted(specs, key=lambda k: (code.get(k) or k, k)))] if specs else []
     g = defaultdict(list)
     for k in specs:
         g[task_cat.get(k, "其他")].append(k)
@@ -389,7 +397,7 @@ def _card(k, es, rec, task_zh, ok_pill):
     return "".join(o)
 
 
-def render(D, valid, task_zh, task_cat, ok_pill):
+def render(D, valid, task_zh, task_cat, ok_pill, split=True):
     """逐个 BMK 看录像（12-15 按任务组拆子页面，一页太长加载不动）。
     返回 (bmks.html 正文 = 任务组目录, [(文件, 任务组, 正文)])。ok_pill(e) → 结束类别标签 HTML（gen_report.pill）。"""
     from leaderboard import strip_code
@@ -407,6 +415,9 @@ def render(D, valid, task_zh, task_cat, ok_pill):
     idx = [f"<style>{CSS}</style>"]
     if not C["specs"]:
         idx.append("<div class='na-box'>这批还没生成卡片素材（clips/cards.json）：出报告时先跑 bmk_cards.py（make_reports.sh 会跑）。</div>")
+    if not split:       # 任务少：不分组、不用点开，所有 BMK 直接排下来
+        return ("".join(idx) + "".join(_card(k, by[k], C["specs"].get(k) or {}, task_zh, ok_pill) for k in sorted(by, key=lambda k: (code(k), k)))
+                + HIT_JS), []
     idx.append("<div class='bk-groups'>")
     pages = []
     for gi, c in enumerate(order):

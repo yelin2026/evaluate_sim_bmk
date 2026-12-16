@@ -343,7 +343,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         pts.append(f"未完成 = 没做完就被停，不算做错：{unfinished_txt(valid)}")
     pts.append(f"成功率：全部有效回合 {succ}/{n}；只算判完的回合（成功、致命违规或到时限）{d}/{d + f}")
     his = [wilson_hi(sum(x['success'] for x in es), len(es)) for es in by.values()]
-    if len(by) <= 6:
+    if len(by) < 8:      # 和各页同一个门槛（scene_view.CAT_MIN_TASKS）：少于 8 个任务不按大类汇总
         rates = "各任务：" + "，".join(f"{short(k)} {sum(x['success'] for x in es)}/{len(es)}" for k, es in sorted(by.items()))
         if max((len(es) for es in by.values()), default=0) < 10 and his:
             rates += f"；95% 区间上限 {100 * min(his):.0f}–{100 * max(his):.0f}%"

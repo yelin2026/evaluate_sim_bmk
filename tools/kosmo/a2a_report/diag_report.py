@@ -242,8 +242,8 @@ def door_chart(k01):
 
 
 def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None, d2d3_why=None,
-           link=None, groups=None):
-    """link(spec, e=None, text=None) → 链到录像页的名字（e 给了就链到这个回合的录像）；groups = [(任务组, [spec…])]，7.4 按它分组折叠。"""
+           link=None, groups=None, split=True):
+    """link(spec, e=None, text=None) → 链到录像页的名字（e 给了就链到这个回合的录像）；groups = [(任务组, [spec…])]，7.4 / 7.5 按它分组折叠；split=False（任务少）：不分组，全部直接展开。"""
     link = link or (lambda spec, e=None, text=None: E(text or _tn(spec, task_zh)))
     lab = lambda e: f"{link(e['spec'])} {link(e['spec'], e, e['layout'])}"   # noqa: E731
     o = []
@@ -328,7 +328,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
                          if lays else "<td></td>")
         w(f"<tr><td>{link(k)}</td>" + "".join(cells) + f"<td class='num'>{len(fk)}</td></tr>")
     w("</tbody></table></div>")
-    w("<details><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>首个没达成的检查点</th><th>回合数</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
+    w(f"<details{'' if split else ' open'}><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>首个没达成的检查点</th><th>回合数</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
     for a, n in attr.most_common():
         w(f"<tr><td>{E(a)}</td><td class='num'>{n}</td><td class='num'>{n - attr_unf[a]} / {attr_unf[a]}</td><td>{bar(n / n_unsucc if n_unsucc else 0, color='var(--l-dia)')}<span class='note'>{_pct(n / n_unsucc if n_unsucc else None)}</span></td></tr>")
     w("</tbody></table></div></details>")
@@ -359,7 +359,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     w(legend(["decision", "reject", "hold", "empty", "slip", "release", "fall", "checkpoint", "door"]))
     w("<p class='note'>门角度曲线只在开微波炉的回合出现；鼠标停在标记上能看到时刻。</p>")
     # 一百多张卡平铺没法看（12-16 用户）：任务组 → BMK → 回合，默认全部收起
-    w("<p class='note'>按任务组折叠：点开一组看组内各 BMK，再点开一个回合看它的时间线和证据。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+    w("<p class='note'>" + ("按任务组折叠：点开一组看组内各 BMK，再点开一个回合看它的时间线和证据。" if split else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
     seq = []
     for c, ks in (groups or [("", sorted({e["spec"] for e in fails}))]):
         ges = [e for e in fails if e["spec"] in ks]
@@ -372,6 +372,9 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     opened = False
     for typ, key, val in seq:
         if typ == "group":
+            if not split:
+                w("<div class='dcards'>"); opened = True
+                continue
             if opened:
                 w("</div></details>")
             mc = Counter(D[e["task"]].get("module") for e in val if D[e["task"]].get("module"))
@@ -387,7 +390,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         if not d or d.get("error"):
             w(f"<div class='na-box'>{lab(e)}：溯因数据缺失 {E(str(d.get('error', '')))}</div>"); continue
         m = d.get("module")
-        w(f"<details class='dcard'><summary><b>{lab(e)}</b>{pill(e)}"
+        w(f"<details class='dcard'{'' if split else ' open'}><summary><b>{lab(e)}</b>{pill(e)}"
           + (f"<span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]}</span>" if m else "")
           + "".join(f"<span class='mtag' style='--mc:{MOD_COLOR[s]}'>次要：{MOD_ZH[s]}</span>" for s in d.get("secondary") or [])
           + f"<span class='note'>{E(planner_tag(e) or '')}</span></summary><div class='body'>")
@@ -409,11 +412,11 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
             w(f"<div class='quote'><b>{E(lbl)}（{t:.0f} s）</b><br>instruction: {E(ins or '')}<br>reason: {E((rsn or '')[:300])}{'…' if len(rsn or '') > 300 else ''}</div>")
         w("</div></details>")
     if opened:
-        w("</div></details>")
+        w("</div></details>" if split else "</div>")
 
     # 7.5 跨回合行为指标
     w("<h3>7.5 跨回合行为指标（全部回合） <span class='hmean'>——「不论成败的做事习惯，解释为什么反复犯错」</span></h3>")
-    w("<p class='note'>按任务组折叠，点开一组看组内每个回合；标题行是这一组的合计。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+    w("<p class='note'>" + ("按任务组折叠，点开一组看组内每个回合；标题行是这一组的合计。" if split else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
     T = Counter()
     for c, ks in (groups or [("", sorted({e["spec"] for e in ok_diag}))]):
         rows, G = [], Counter()
@@ -438,11 +441,11 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         if not rows:
             continue
         T.update(G)
-        w(f"<details class='dgrp'{'' if groups and len(groups) > 1 else ' open'}><summary><b>{E(c or '全部任务')}</b><span class='note'>{G['n']} 个回合 · 规划决策 {G['dec']} 次 · 执行器拒绝 {G['rej']} 次"
+        w("" if not split else f"<details class='dgrp'{'' if groups and len(groups) > 1 else ' open'}><summary><b>{E(c or '全部任务')}</b><span class='note'>{G['n']} 个回合 · 规划决策 {G['dec']} 次 · 执行器拒绝 {G['rej']} 次"
           + (" · 布料没有夹爪接触记录" if G["norec"] else f" · 合爪 {G['close']} 次，抓空 {G['empty']} 次{'（' + _pct(G['empty'] / G['close']) + '）' if G['close'] else ''}")
-          + (f" · 滑脱 {G['slip']} 次" + (f"，之后还有决策的 {G['chk']} 次里察觉 {G['noticed']} 次" if G["chk"] else "") if G["hold"] else "") + "</span></summary>"
-          "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
-          "<th>滑脱 / 之后察觉</th><th>带物移动</th><th>底盘决策</th><th>每次决策推进（仿真 s）</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div></details>")
+          + (f" · 滑脱 {G['slip']} 次" + (f"，之后还有决策的 {G['chk']} 次里察觉 {G['noticed']} 次" if G["chk"] else "") if G["hold"] else "") + "</span></summary>")
+        w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
+          "<th>滑脱 / 之后察觉</th><th>带物移动</th><th>底盘决策</th><th>每次决策推进（仿真 s）</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>" + ("</details>" if split else ""))
     if T["close"]:
         w(f"<ul><li>合爪 {T['close']} 次里抓空 {T['empty']} 次（{_pct(T['empty'] / T['close'])}）：抓取位姿对不准是普遍问题，不只出现在失败回合。</li>"
           + (f"<li>{T['mis']} 次其实已经抓住，模型却判断“合空了”并张开夹爪：手里有没有东西的判断不可靠（感知）。</li>" if T["mis"] else "")

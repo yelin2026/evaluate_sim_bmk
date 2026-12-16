@@ -192,7 +192,8 @@ import scene_view  # noqa: E402
 import insights  # noqa: E402
 from diag_data import MODULE_SHORT as _MS  # noqa: E402
 REFS = scene_view.create_refs(META)
-_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, REFS)
+SPLIT = scene_view.split_cats(len(TASKS))      # 任务少于 8 个：各页不按任务类别分、不折叠（12-16 用户）
+_sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, REFS, split=SPLIT)
 
 
 # 01 封面
@@ -280,7 +281,7 @@ _lb_rows = ([{"label": r["label"], "me": r["me"], "tasks": r["tasks"], "prog": _
             else [{"label": HEADLINE["label"], "me": True, "tasks": HEADLINE["tasks"], "prog": _prog(HEADLINE), "layers": HEADLINE["layers"], "iso": leaderboard.iso_steps(D)}])
 _ref_t, _codes = leaderboard.bmk_meta(META, VALID)
 import bmk_cards  # noqa: E402
-_GROUPS = bmk_cards.ordered_groups({e["spec"] for e in VALID}, TASK_CAT, _codes)
+_GROUPS = bmk_cards.ordered_groups({e["spec"] for e in VALID}, TASK_CAT, _codes, SPLIT)
 
 _HAS = {e["spec"] for e in VALID}
 
@@ -345,10 +346,10 @@ w("</section>")
 
 # 03 Task
 w(head("task"))
-w(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED), part="cat"))
+w(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED), part="cat", split=SPLIT))
 w("<h3 style='margin-top:22px'>本报告被测方的细分</h3>")
 w(_sv)
-w(scene_view.stats_html(VALID, TASK_CAT))
+w(scene_view.stats_html(VALID, TASK_CAT, SPLIT))
 w("<h3>逐任务</h3>")
 w("<div class='tbl'><table><thead><tr><th>任务</th><th>类型</th><th>回合</th><th>做完 / 失败 / 未完成</th><th>只算判完的回合：成功 / 样本</th><th>严格成功率（全部有效回合，细线为 95% 区间）</th><th>进度分</th><th>安全调整分</th></tr></thead><tbody>")
 for k in TASKS:
@@ -505,22 +506,24 @@ for k in TASKS:
           f"<td class='note'>—</td><td class='note'>链式判定卡没有这个检查点</td><td class='note'>—</td>"
           f"{cell}<td class='note'>—</td></tr>")
 # 按任务组折叠，默认收起（12-16 用户：表太长）
-_sg = [(c, [k for k in ks if _sub_rows.get(k)]) for c, ks in bmk_cards.ordered_groups(TASKS, TASK_CAT, _codes)]
+_sg = [(c, [k for k in ks if _sub_rows.get(k)]) for c, ks in bmk_cards.ordered_groups(TASKS, TASK_CAT, _codes, SPLIT)]
 _sg = [(c, ks) for c, ks in _sg if ks]
 _gp = lambda ks: [e["progress"] or 0 for e in VALID if e["spec"] in ks]   # noqa: E731
 _gps = lambda ks: pct(sum(_gp(ks)) / len(_gp(ks))) if _gp(ks) else "—"   # noqa: E731
-if _sg:
+if _sg and not SPLIT:
+    w("<p class='note'>点 BMK 名看任务说明和录像。</p>")
+elif _sg:
     w("<p class='note'>各任务组默认收起，点标题或下面的目录展开；小字是这一组的过程分（平均做到判定步骤的百分之几）。点 BMK 名看任务说明和录像。</p>")
     w(bmk_cards.group_nav("sub", [(c, _gps(ks)) for c, ks in _sg]))
 for i, (c, ks) in enumerate(_sg, 1):
-    w(f"<details class='dgrp' id='sub-{i}'{' open' if len(_sg) == 1 else ''}><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK · 过程分 {_gps(ks)} · "
-      + "、".join(f"{E(_codes.get(k) or TASK_ZH.get(k, k))} {_gps([k])}" for k in ks) + "</span></summary>"
-      "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
+    w("" if not SPLIT else f"<details class='dgrp' id='sub-{i}'{' open' if len(_sg) == 1 else ''}><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK · 过程分 {_gps(ks)} · "
+      + "、".join(f"{E(_codes.get(k) or TASK_ZH.get(k, k))} {_gps([k])}" for k in ks) + "</span></summary>")
+    w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
       + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>"
       + "".join(f"<tr{' class=first' if j == 0 else ''}>" + (f"<td rowspan='{len(_sub_rows[k])}' class='bn'>{bmk_link(k)}</td>" if j == 0 else "") + r_ + "</tr>"
                 for k in ks for j, r_ in enumerate(_sub_rows[k]))
-      + "</tbody></table></div></details>")
-if _sg:
+      + "</tbody></table></div>" + ("</details>" if SPLIT else ""))
+if _sg and SPLIT:
     w(bmk_cards.fold_js("sub"))
 w(("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>"))
 if ISO and not any(sub.get(k) for k in TASKS):
@@ -561,7 +564,7 @@ w(lang_report.render(D, TASK_ZH) + "</section>")
 def _src_tasks(ts):
     """能力的来源任务：3 个以内直接列；多了按任务类别汇总（“抓取 3、放置 3 … 共 13 个任务”），名单收在可展开处。"""
     names = [TASK_ZH.get(t, t) for t in ts]
-    if len(ts) <= 3:
+    if len(ts) <= 3 or not SPLIT:
         return E("、".join(names))
     from collections import Counter as _C
     cc = _C(TASK_CAT.get(t, "其他") for t in ts)
@@ -597,7 +600,7 @@ w("</section>")
 # C 轨（离线推理题）：只看图答题，和 A 轨对照（详情下的子页面）
 import ctrack_report  # noqa: E402
 w(head("ctrack"))
-w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID))
+w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID, split=SPLIT))
 w("</section>")
 
 # 07 Diagnosis
@@ -607,7 +610,7 @@ DCON = json.load(open(D / "diag_conclusion.json", encoding="utf-8")) if (D / "di
 import robust_report  # noqa: E402  7.8 抗干扰与难例（robustness.json，扰动 / 难例跟进批次汇总）
 w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3, DCON, robust_report.render(D, TASK_ZH, "7.8"),
                        d2d3_why=__import__("followup_status").why_missing(D, "DIAG"),
-                       link=bmk_link, groups=_GROUPS))
+                       link=bmk_link, groups=_GROUPS, split=SPLIT))
 w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
 w("<p class='note'>整份测评的结论在<a href='details.html'>详情页</a>“本次测评结论”。</p></section>")
@@ -652,8 +655,8 @@ w("</section>")
 
 # B 逐个 BMK 看录像（bmk_cards.py 出素材 clips/cards.json）
 import bmk_cards  # noqa: E402
-_bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill)
-w(head("bmks") + "<p class='note'>点一组只看这一组：每个 BMK 要做什么、参考解示范、"
+_bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill, split=SPLIT)
+w(head("bmks") + "<p class='note'>" + ("点一组只看这一组：" if SPLIT else "") + "每个 BMK 要做什么、参考解示范、"
   "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像点播放才加载。</p>" + _bidx + "</section>")
 BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“逐个 BMK 看录像”下
 for f_, c_, body_ in _bpages:
@@ -663,16 +666,17 @@ for f_, c_, body_ in _bpages:
 w("<section id='glossary'><h2><span class='sec-n'>11</span>术语与指标口径</h2><p class='note'>报告里用到的指标和缩写；样本能分辨多大差距见 <a href='task.html'>Task 页</a>“统计口径”。</p>" + scene_view.glossary_html() + "</section>")
 # 附 逐回合判定记录（详情下的子页面）：每个汇总数字都能追到具体回合；按任务组分表（12-16 用户：好查找）
 w(head("appendix") + "<p class='note'>每个有效回合一行。报告里的所有汇总数字都由这些回合算出来；要核对某个数、"
-  "找某个布局的情况、或拿回合编号去复现，从这里查。各任务组默认收起，点标题或下面的目录展开。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+  "找某个布局的情况、或拿回合编号去复现，从这里查。" + ("各任务组默认收起，点标题或下面的目录展开。" if SPLIT else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
 _rec = lambda ks: [e for e in VALID if e["spec"] in ks]   # noqa: E731
-w(bmk_cards.group_nav("rec", [(c, f"{sum(e['success'] for e in _rec(ks))}/{len(_rec(ks))}") for c, ks in _GROUPS]))
+if SPLIT:
+    w(bmk_cards.group_nav("rec", [(c, f"{sum(e['success'] for e in _rec(ks))}/{len(_rec(ks))}") for c, ks in _GROUPS]))
 for i, (c, ks) in enumerate(_GROUPS, 1):
     ge = _rec(ks)
     _nf = sum(1 for e in ge if not e["success"] and not str(e.get("end_class") or "").startswith("unfinished"))
     _ns = sum(e["success"] for e in ge)
-    w(f"<details class='dgrp' id='rec-{i}'><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK，{len(ge)} 个回合：成功 {_ns}、失败 {_nf}、未完成 {len(ge) - _ns - _nf}"
-      f" · {E('、'.join((_codes.get(k) or TASK_ZH.get(k, k)) for k in ks))}</span></summary>"
-      "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th><th>规划模型</th></tr></thead><tbody>")
+    w("" if not SPLIT else f"<details class='dgrp' id='rec-{i}'><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK，{len(ge)} 个回合：成功 {_ns}、失败 {_nf}、未完成 {len(ge) - _ns - _nf}"
+      f" · {E('、'.join((_codes.get(k) or TASK_ZH.get(k, k)) for k in ks))}</span></summary>")
+    w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th><th>规划模型</th></tr></thead><tbody>")
     for k in ks:
         kes = sorted((e for e in ge if e["spec"] == k), key=lambda e: e["layout"])
         for j, e in enumerate(kes):
@@ -683,8 +687,9 @@ for i, (c, ks) in enumerate(_GROUPS, 1):
               f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(cpn(e['spec'], e.get('first_failed_step')))}</td>"
               f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
               f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td><td class='note'>{E(planner_tag(e) or '—')}</td></tr>")
-    w("</tbody></table></div></details>")
-w(bmk_cards.fold_js("rec"))
+    w("</tbody></table></div>" + ("</details>" if SPLIT else ""))
+if SPLIT:
+    w(bmk_cards.fold_js("rec"))
 w("<p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
 
 # Diagnosis 再分一级（12-08 用户：诊断页太长）：主页 = 读图总图 + 7.9 诊断结论；7.1–7.8 每节一个子页面

@@ -91,8 +91,15 @@ def _rate_cell(k, n, bar):
             f"<span class='note'>{_pct(k / n if n else None)}（{_pct(lo)}–{_pct(hi)}）</span></td>")
 
 
-def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, refs=None):
-    """Task 页：按任务类别、按场景、类别 × 场景。返回 HTML。"""
+CAT_MIN_TASKS = 8      # 12-16 用户：一次测试的任务少于 8 个，不按任务类别分、也不折叠；8 个及以上才分类折叠
+
+
+def split_cats(n_tasks):
+    return n_tasks >= CAT_MIN_TASKS
+
+
+def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, refs=None, split=True):
+    """Task 页：按任务类别、按场景、类别 × 场景；split=False（任务少）只按场景。返回 HTML。"""
     refs = refs or {}
     by_t = defaultdict(list)
     for e in valid:
@@ -133,13 +140,14 @@ def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, ref
               f"<td>{E('；'.join(f'{a} {n}' for a, n in fl)) or '—'}</td><td>{E('；'.join(f'{a} {n}' for a, n in md)) or '—'}</td>{ref}</tr>")
         w("</tbody></table></div>")
 
-    w("<p>同一批回合按两个角度汇总：<b>任务类别</b>（这项任务考的是哪类动作）和<b>场景</b>（在哪个环境里做）。成功率从高到低排；"
-      "括号里是 95% 区间，回合少时区间很宽，差距落在区间里就不能当成真有差别。</p>")
-    table("按任务类别", "类别取判定卡编码（NAV、GRS…）；每类几个任务、每任务 4–8 个回合。“最常卡在”是没成功回合首个没达成的步骤，“主要责任模块”见 Diagnosis 7.2。"
-          + (" “参考解验收”是创建 BMK 时用读真值的参考解在参评布局上跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
+    w("<p>同一批回合按场景（在哪个环境里做）汇总，成功率从高到低排；" if not split else "<p>同一批回合按两个角度汇总：<b>任务类别</b>（这项任务考的是哪类动作）和<b>场景</b>（在哪个环境里做）。成功率从高到低排；")
+    w("括号里是 95% 区间，回合少时区间很宽，差距落在区间里就不能当成真有差别。</p>")
+    if split:
+        table("按任务类别", "类别取判定卡编码（NAV、GRS…）；每类几个任务、每任务 4–8 个回合。“最常卡在”是没成功回合首个没达成的步骤，“主要责任模块”见 Diagnosis 7.2。"
+              + (" “参考解验收”是创建 BMK 时用读真值的参考解在参评布局上跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
     table("按场景", "场景是判定卡引用的背景资产（同一场景里布置了不同任务）。", lambda k: scn[k])
     cats = sorted({cat[k] for k in by_t}); scs = sorted({scn[k] for k in by_t})
-    if len(scs) > 1 and len(cats) > 1:
+    if split and len(scs) > 1 and len(cats) > 1:
         w("<h3>类别 × 场景</h3><p class='note'>每格：成功 / 回合（颜色越绿成功率越高，空格 = 这个场景没有这类任务）。</p>"
           "<div class='tbl'><table class='xs'><thead><tr><th>类别</th>" + "".join(f"<th>{E(s)}</th>" for s in scs) + "</tr></thead><tbody>")
         for c in cats:
@@ -155,7 +163,7 @@ def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, ref
     return "".join(o), cat, scn
 
 
-def stats_html(valid, cat):
+def stats_html(valid, cat, split=True):
     """统计口径：主指标是什么、这批样本能分辨多大的差距、要分辨 10 / 20 个点需要多少回合。"""
     n = len(valid); k = sum(e["success"] for e in valid); p = k / n if n else 0
     by_c = defaultdict(list); by_t = defaultdict(list)
@@ -164,6 +172,7 @@ def stats_html(valid, cat):
     nc = sorted(len(v) for v in by_c.values()); nt = sorted(len(v) for v in by_t.values())
     med = lambda xs: xs[len(xs) // 2] if xs else 0   # noqa: E731
     rows = [("全部回合", n, p), (f"每个类别（{len(by_c)} 类，中位数）", med(nc), p), (f"每个任务（{len(by_t)} 个，中位数）", med(nt), p)]
+    rows = rows if split else [rows[0], rows[2]]
     o = ["<h3>统计口径：这批样本能看出多大的差别</h3>",
          "<p><b>主指标</b> = 严格成功率：在时限内完成全部检查点、保持住、没有致命违规的回合占全部有效回合的比例。"
          "封面的“官方总分”是各任务严格成功率的等权平均（每个任务分量一样，不受回合数多少影响），版本之间比较用它。"
@@ -174,7 +183,7 @@ def stats_html(valid, cat):
         lo, hi = wilson(round(pp * m), m)
         o.append(f"<tr><td>{E(lab)}</td><td class='num'>{m}</td><td class='num'>±{100 * (hi - lo) / 2:.0f} 点</td>"
                  f"<td class='num'>{_pct(mdd(pp, m))}</td></tr>")
-    o.append(f"</tbody></table></div><p>反过来：不论看整体、某一类还是某一个任务，想分辨出两个版本 <b>20 个点</b>的差距，这一级每个版本要有约 <b>{n_for(p, 0.2)} 个回合</b>；"
+    o.append(f"</tbody></table></div><p>反过来：不论看整体{'、某一类' if split else ''}还是某一个任务，想分辨出两个版本 <b>20 个点</b>的差距，这一级每个版本要有约 <b>{n_for(p, 0.2)} 个回合</b>；"
              f"分辨 <b>10 个点</b>要约 <b>{n_for(p, 0.1)} 个</b>。本轮每个任务 4–8 个回合，所以单任务的成绩只能看大致方向。</p>")
     return "".join(o)
 

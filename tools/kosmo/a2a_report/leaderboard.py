@@ -261,8 +261,8 @@ def four_html(rows):
     return "".join(o)
 
 
-def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n_bmk=None, modes=("split",), part="home"):
-    """part：home = 首页（一句话结论 + 四项总分）；cat = Task 明细页的按任务类别对比表（12-16 起从首页挪过去）。"""
+def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n_bmk=None, modes=("split",), part="home", split=True):
+    """part：home = 首页（一句话结论 + 四项总分）；cat = Task 明细页的按任务类别对比表（12-16 起从首页挪过去）。split=False（任务少）：不分类，列直接是各 BMK。"""
     """modes：格子样式，12-15 选定 split（一格两栏：成功率 | 过程分）；stack = 一格两行。"""
     """首页：一句话结论 + 排行榜 + 每个任务组可展开的逐 BMK 表。"""
     order = build(rows, task_cat)
@@ -290,11 +290,18 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
     o.append(four_html(rows))
     if part == "home":
         return "".join(o)
-    o = [f"<style>{CSS}</style><h3 style='margin-top:6px'>各参评方对比：按任务类别</h3>"
+    o = [f"<style>{CSS}</style><h3 style='margin-top:6px'>各参评方对比：{'按任务类别' if split else '逐个 BMK'}</h3>"
          "<p class='note'>成功率 = 严格成功 / 有效回合；过程分 = 平均做到了判定步骤的百分之几（成功算 100%，"
              "所以过程分不会低于成功率，两者差得越多说明常常做了一半）。颜色越深越高；★ = 这一列参评方里最高。"
-             "鼠标停在格子上看 95% 区间：每组只有十几个回合，两方区间重叠就是差距在误差内。名次按总计成功率，相同时按过程分。"
-             "各 BMK 判定步骤数不同（3–6 步），过程分适合同一组内比较。参考解只记了成败，没有过程分。</p>"]
+             f"鼠标停在格子上看 95% 区间：{'每组只有十几个回合' if split else '每个 BMK 只有几个回合'}，两方区间重叠就是差距在误差内。名次按总计成功率，相同时按过程分。"
+             "各 BMK 判定步骤数不同，过程分适合同一" + ("组内" if split else "个 BMK 内") + "比较。参考解只记了成败，没有过程分。</p>"]
+    gt = lambda r, s: (*r["tasks"].get(s, [0, 0]), (None if (r.get("prog") or {}).get(s) is None else r["prog"][s] * r["tasks"].get(s, [0, 0])[1]))   # noqa: E731
+    ttl = lambda s: (f"<a href='{__import__('bmk_cards').cat_file(task_cat.get(s, '其他'))}#bk-{E(s)}'>{E((bmk_code or {}).get(s) or '')}<br>{E(strip_code(task_zh.get(s, s), (bmk_code or {}).get(s)))}</a>")   # noqa: E731
+    if not split:
+        specs = sorted({s for r in rows for s in r["tasks"]}, key=lambda s: ((bmk_code or {}).get(s) or "", s))
+        o.append(_table(rows, ref_row, specs + ["__total__"], lambda r, s: g(r, s) if s == "__total__" else gt(r, s),
+                        lambda s: title(s) if s == "__total__" else ttl(s), mode=modes[0]))
+        return "".join(o)
     for mi, mode in enumerate(modes):
         if len(modes) > 1:
             o.append(f"<h3 class='lbmode'>方案{'一二三'[mi]}：" + ("一格两行（成功率在上，过程分小字在下）" if mode == "stack" else "一格两栏（成功率 | 过程分）") + "</h3>")
@@ -306,8 +313,6 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
                        key=lambda s: ((bmk_code or {}).get(s) or "", s))
         if not specs:
             continue
-        gt = lambda r, s: (*r["tasks"].get(s, [0, 0]), (None if (r.get("prog") or {}).get(s) is None else r["prog"][s] * r["tasks"].get(s, [0, 0])[1]))   # noqa: E731
-        ttl = lambda s: (f"<a href='{__import__('bmk_cards').cat_file(task_cat.get(s, '其他'))}#bk-{E(s)}'>{E((bmk_code or {}).get(s) or '')}<br>{E(strip_code(task_zh.get(s, s), (bmk_code or {}).get(s)))}</a>")   # noqa: E731
         k_, n_ = me["by_cat"].get(c, [0, 0])[:2]
         o.append(f"<details class='lbd'><summary><b>{E(c)}</b>：{len(specs)} 个 BMK，本报告 {k_}/{n_}</summary>"
                  + _table(rows, ref_row, specs, gt, ttl, first="参评方", mode=modes[0]) + "</details>")

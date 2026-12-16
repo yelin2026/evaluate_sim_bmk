@@ -56,7 +56,7 @@ def summary(C):
             "point_out_of_image": po.get("pixel_out_of_image"), "point_n": po.get("n"), "point_rescaled": po.get("correct_rescaled")}
 
 
-def render(D, task_zh, task_cat, valid):
+def render(D, task_zh, task_cat, valid, split=True):
     C = load(D)
     o = ["<p>C 轨 = <b>只看图答题、不动手</b>：每题一张头部相机图（取自本批 A 轨回合的录像），问一个问题，标准答案取同一时刻的仿真状态。"
          "它把 A 轨的失败分成两类：C 轨也答错 = <b>看都看不懂</b>（感知是瓶颈）；C 轨答对、A 轨还是失败 = <b>看懂了但做不成</b>（问题在规划、执行或控制）。</p>"]
@@ -105,7 +105,7 @@ def render(D, task_zh, task_cat, valid):
     c_by = C.get("by_task") or {}
     cats = defaultdict(lambda: {"ak": 0, "an": 0, "ck": 0, "cn": 0})
     for t in set(a_by) | set(c_by):
-        g = cats[task_cat.get(t, "其他")]
+        g = cats[task_cat.get(t, "其他") if split else task_zh.get(t, t)]      # 任务少：不分类，逐任务对照
         es = a_by.get(t) or []
         g["ak"] += sum(e["success"] for e in es); g["an"] += len(es)
         c = c_by.get(t) or {}
@@ -121,17 +121,17 @@ def render(D, task_zh, task_cat, valid):
         if ar >= 0.5:
             return "看得懂、也做得成"
         return "看懂大半，做成的少"
-    o.append("<h3>和 A 轨对照（按任务类别）</h3><p class='note'>A 轨 = 实际动手的严格成功率；C 轨 = 同类任务录像出的题的准确率。"
+    o.append(f"<h3>和 A 轨对照（{'按任务类别' if split else '逐任务'}）</h3><p class='note'>A 轨 = 实际动手的严格成功率；C 轨 = 同类任务录像出的题的准确率。"
              "C 轨高、A 轨低，说明模型看懂了场景，失败出在动手环节；两个都低，先补感知。</p>"
-             "<div class='tbl'><table><thead><tr><th>类别</th><th>A 轨成功</th><th>C 轨答对</th><th>读法</th></tr></thead><tbody>")
-    for c, g in sorted(cats.items(), key=lambda kv: -(kv[1]["ck"] / kv[1]["cn"] if kv[1]["cn"] else 0)):
+             "<div class='tbl'><table><thead><tr><th>" + ("类别" if split else "任务") + "</th><th>A 轨成功</th><th>C 轨答对</th><th>读法</th></tr></thead><tbody>")
+    for c, g in sorted(cats.items(), key=lambda kv: (-(kv[1]["ck"] / kv[1]["cn"] if kv[1]["cn"] else 0), kv[0])):
         ar = g["ak"] / g["an"] if g["an"] else None
         cr = g["ck"] / g["cn"] if g["cn"] else None
         o.append(f"<tr><td><b>{E(c)}</b></td><td>{_bar(ar, color='var(--l-task)')}<span class='note'>{g['ak']}/{g['an']} = {_pct(ar)}</span></td>"
                  f"<td>{_bar(cr)}<span class='note'>{g['ck']}/{g['cn']} = {_pct(cr)}</span></td><td>{E(read(ar, cr))}</td></tr>")
     o.append("</tbody></table></div>")
     # 逐任务
-    o.append("<details><summary class='note' style='cursor:pointer'>逐任务明细（每个任务的 A 轨成功和各题型答对）</summary><div class='tbl'><table><thead><tr>"
+    o.append(f"<details{'' if split else ' open'}><summary class='note' style='cursor:pointer'>逐任务明细（每个任务的 A 轨成功和各题型答对）</summary><div class='tbl'><table><thead><tr>"
              "<th>任务</th><th>A 轨成功</th><th>C 轨答对</th><th>各题型</th></tr></thead><tbody>")
     for t in sorted(set(a_by) | set(c_by), key=lambda t: (task_cat.get(t, "其他"), task_zh.get(t, t))):
         es = a_by.get(t) or []
