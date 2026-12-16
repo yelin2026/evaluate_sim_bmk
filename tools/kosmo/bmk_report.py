@@ -41,6 +41,10 @@ MANIFEST = os.environ.get("MANIFEST", "configs/kosmo_g2m/open_microwave.json,con
 os.environ["MANIFEST"] = MANIFEST
 MAN = {m["task"]: m for f in MANIFEST.split(",") for m in json.load(open(CODE / f))}
 PY = sys.executable
+_lib = Path(os.environ.get("SIM_ROOT") or os.environ.get("SIM") or "/nonexistent") / "rootfs/usr/lib/x86_64-linux-gnu"
+if (_lib / "pulseaudio").is_dir():      # 开发机：镜像里的 ffmpeg 只能靠 LD_LIBRARY_PATH 找到这几个库（剪片、拼视频都要）
+    os.environ["LD_LIBRARY_PATH"] = ":".join([str(_lib / k) for k in ("pulseaudio", "blas", "lapack")] +
+                                             [x for x in [os.environ.get("LD_LIBRARY_PATH")] if x])
 
 
 def run(cmd, **kw):

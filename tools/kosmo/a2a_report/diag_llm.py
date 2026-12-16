@@ -45,7 +45,9 @@ def build_facts(D: Path) -> dict:
     models = Counter((e.get("planner") or {}).get("model") for e in V)
     efforts = Counter((e.get("planner") or {}).get("effort") for e in V)
     f = {"被测方": {"规划模型": [MODEL_ZH.get(m, m) for m in models if m], "推理强度": [x for x in efforts if x],
-                  "执行": "Agent2Act（genie_sim 自带），A 技能轨：模型只能调用原子技能（导航、接近、抓、移手等），执行器不读真值"},
+                  "执行": ("Agent2Act（genie_sim 自带），A 技能轨：模型只能调用原子技能（导航、接近、抓、移手等），执行器不读真值"
+                         if any(str(e.get("track") or "").startswith("A") for e in V) else      # 12-16：原来一律写成 A 轨
+                         "Agent2Act，动作轨（motion）：模型自己给手的目标位姿、底盘和腰的移动量、夹爪开合，没有抓取 / 导航这类技能可调；执行器只做逆解和限位检查，不读真值")},
          "总体": {"有效回合": len(V), "成功": sum(e["success"] for e in V), "成功率": _pct(sum(e["success"] for e in V), len(V)),
                 "没成功": len(fails), "其中做错结束": sum(1 for e in fails if not RA.is_unfinished(e)),
                 "其中没做完被截断": sum(1 for e in fails if RA.is_unfinished(e)), "被截断原因": RA.unfinished_txt(fails) or "无"}}

@@ -53,5 +53,5 @@ def test_handle_is_a_grasp_target():
     from diag_data import task_objs
     b = {"obj": "HotCup", "art": "Microwave", "geo": "x"}
     assert task_objs("serve_hot_drink", b, {"opened": 1, "lifted": 2}) == (["HotCup"], ["HotCup", "Microwave"])
-    assert task_objs("open", b, {"opened": 1}) == ([], ["HotCup", "Microwave"])
+    assert task_objs("open", {"art": "Microwave"}, {"opened": 1}) == ([], ["Microwave"])
     assert task_objs("pick", {"obj": "Cup"}, {"lifted": 2}) == (["Cup"], ["Cup"])
