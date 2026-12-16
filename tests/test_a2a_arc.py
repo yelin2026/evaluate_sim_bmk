@@ -100,6 +100,11 @@ out = {"compiler": m["compiler"], "issued": m["issued_steps"], "generated": m["g
        "turn": C.turned(start, fk.poses(home[:7] + rows[-1], torso)["right"], m["arc"]),
        "off": max(abs(C.radius(fk.poses(home[:7] + r, torso)["right"], m["arc"]) - m["arc"]["radius_m"]) for r in rows),
        "step": max(abs(x - y) for r, q in zip(rows, rows[1:]) for x, y in zip(r, q)), "prompt": "ARC MOTION" in SEEN[-1]}
+free = {k: v for k, v in arc.items() if k != "hand_angle_rad"}
+for k, w in (("auto", {}), ("rigid", {"hand_angle_rad": -1.4}), ("still", {"hand_angle_rad": 0.0})):
+    c = ask(req(home), {"arc": {**free, "angle_rad": -1.4, **w}})["agent2act"]["arc"]; out[k] = [c["issued_rad"], c["hand_angle_rad"]]
+c = ask(req(home), {"arc": {**free, "angle_rad": -0.15}})["agent2act"]["arc"]; out["short"] = [c["issued_rad"], c["hand_angle_rad"]]
+ask(req(home), {"arc": arc})
 half = rows[len(rows) // 2]
 b = ask(req(home[:7] + half, arc_stopped=[1]), {"right_pose": start})
 out["seen"] = C.turned(start, fk.poses(home[:7] + half, torso)["right"], m["arc"])
@@ -130,6 +135,8 @@ def test_through_agent2act(tmp_path):
     assert o["turn"] == pytest.approx(o["issued_rad"], abs=0.03) and o["left_still"] and o["prompt"]
     assert o["off"] < 0.012 and o["step"] < 0.05                                       # on the circle (IK accepts 1 cm), no jumps
     assert o["plain"] == "urdf_joint"
+    assert abs(o["auto"][0]) >= max(abs(o["rigid"][0]), abs(o["still"][0])) - 0.03 and abs(o["rigid"][0]) < abs(o["auto"][0])
+    assert o["short"] == [-0.15, -0.15]                                                # nothing in the way: the hand turns with the door
     assert '[-0.5,%s]' % round(o["seen"], 3) in o["result"] and "arc_stop" in o["result"] and "[1]" in o["result"]
     assert "[-0.5," not in o["after"]                                                  # only right after the arc
     assert "only grippers" in o["two fields"] and "must not be zero" in o["zero axis"] and "at most" in o["far"]

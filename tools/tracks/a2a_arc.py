@@ -24,6 +24,7 @@ RAMP_S, SETTLE_S = 0.4, 0.3        # 起停各 0.4 s 缓变；走完停 0.3 s �
 MAX_ANGLE, MAX_RADIUS = math.pi, 1.5
 SUB_M, SUB_RAD = 0.01, 0.035       # IK 点距：手每走 1 cm 或转 2 度解一次
 MAX_JUMP = 0.25                    # 相邻两点关节角最多差这么多（rad），再大就是换了手臂姿态，圆弧断了
+AUTO_TURN = (1.0, 0.6, 0.3, 0.0)   # 模型没给 hand_angle_rad 时依次试手跟着转的比例，取走得最远的（能走完就取最先的）
 MIN_RAD = 0.1                      # 够得到的部分不到这么多（且没走完）就整个退回，给出原因
 COMPILER = "hinge_arc"
 STOP = {"done": 0, "blocked": 1, "slipped": 2, "reach": 3}
@@ -31,11 +32,12 @@ STOP = {"done": 0, "blocked": 1, "slipped": 2, "reach": 3}
 INSTRUCTIONS = f"""
 
 ARC MOTION (turning about a hinge)
-A waypoint may be {{"arc": {{"arm":"left"|"right", "axis_point":[x,y,z], "axis":[ax,ay,az], "angle_rad":a, "hand_angle_rad":b}}}},
+A waypoint may be {{"arc": {{"arm":"left"|"right", "axis_point":[x,y,z], "axis":[ax,ay,az], "angle_rad":a}}}},
 optionally with grippers; it accepts no pose, torso, waist_yaw or base_move field. The hand moves from its measured pose along
 a circle about the line through axis_point with direction axis, both in base_link, by angle_rad (right-hand rule: about
-[0,0,1] positive is counterclockwise seen from above). hand_angle_rad is how far the hand's orientation turns about the
-same axis on the way; omitted = angle_rad (the hand turns like a part rigidly attached to the door), 0 keeps its orientation.
+[0,0,1] positive is counterclockwise seen from above). How far the hand's orientation turns about the same axis on the way
+is chosen by the controller between 0 and angle_rad: the turn with which the arm gets furthest along the circle. An optional
+field hand_angle_rad (radians, same sign rule) sets it instead; a large turn brings the wrist to its limits sooner.
 The hand moves at up to {SPEED} m/s; one arc can be at most {MAX_ANGLE:.2f} rad and about 0.9 m of hand travel, and it is issued whole,
 regardless of execute_steps. The other arm, the torso and the base hold still. The circle is exactly the one you give: the
 controller does not know where any hinge is. The arc ends early when the arm is held back by something, or when a
@@ -146,11 +148,32 @@ def parse(raw):
         raise ContractError("arc.axis must not be zero")
     angle = number(raw["angle_rad"], "arc.angle_rad")
     hand = raw.get("hand_angle_rad")
-    hand = angle if hand is None else number(hand, "arc.hand_angle_rad")
-    if not 1e-3 < abs(angle) <= MAX_ANGLE + 1e-9 or abs(hand) > MAX_ANGLE + 1e-9:
+    hand = None if hand is None else number(hand, "arc.hand_angle_rad")
+    if not 1e-3 < abs(angle) <= MAX_ANGLE + 1e-9 or abs(hand or 0.0) > MAX_ANGLE + 1e-9:
         raise ContractError(f"arc.angle_rad must be nonzero, and both arc angles within {MAX_ANGLE:.3f} rad")
     return {"arm": raw["arm"], "axis_point": vector(raw["axis_point"], 3, "arc.axis_point"), "axis": _unit(axis),
             "angle_rad": angle, "hand_angle_rad": hand}
+
+
+def follow(self, arc, start, q, body, travel):
+    """joint knots along the arc as far as the arm gets -> (knots, number of steps of the whole arc, why it ended)"""
+    side = arc["arm"]
+    turn = max(abs(arc["angle_rad"]), abs(arc["hand_angle_rad"]))
+    n = max(2, math.ceil(travel / SUB_M), math.ceil(turn / SUB_RAD))
+    knots, why = [list(q)], ""
+    for i in range(1, n + 1):
+        got, error, _ = self.ik._search(tool_shift(pose_at(start, arc, i / n), side, True), list(knots[-1]), body, side)
+        if not self.ik._converged(error):
+            at = [f"{side}_arm_joint{k}" for k, j in enumerate(self.ik.indices[side], 1)
+                  if min(got[j] - self.ik.bounds[j][0], self.ik.bounds[j][1] - got[j]) < 1e-3]
+            why = "the arm cannot reach the next part of the circle in this hand orientation" + (
+                f" (joints at their limits: {', '.join(at)})" if at else "")
+            break
+        if max(abs(a - b) for a, b in zip(got, knots[-1])) > MAX_JUMP:
+            why = "the arm would have to change its elbow posture on the way"
+            break
+        knots.append(list(got))
+    return knots, n, why
 
 
 def compile_arc(self, observation, waypoint, motion_frame):
@@ -175,21 +198,17 @@ def compile_arc(self, observation, waypoint, motion_frame):
     r = radius(start, arc)
     if r > MAX_RADIUS:
         raise ContractError(f"arc.axis_point is {r:.2f} m from the {side} hand; at most {MAX_RADIUS} m")
-    travel, turn = r * abs(arc["angle_rad"]), max(abs(arc["angle_rad"]), abs(arc["hand_angle_rad"]))
-    n = max(2, math.ceil(travel / SUB_M), math.ceil(turn / SUB_RAD))
-    knots, why = [list(q)], ""
-    for i in range(1, n + 1):
-        got, error, _ = self.ik._search(tool_shift(pose_at(start, arc, i / n), side, True), list(knots[-1]), body, side)
-        if not self.ik._converged(error):
-            at = [f"{side}_arm_joint{k}" for k, j in enumerate(self.ik.indices[side], 1)
-                  if min(got[j] - self.ik.bounds[j][0], self.ik.bounds[j][1] - got[j]) < 1e-3]
-            why = "the arm cannot reach the next part of the circle in this hand orientation" + (
-                f" (joints at their limits: {', '.join(at)})" if at else "")
+    travel = r * abs(arc["angle_rad"])
+    best = None
+    for hand in ([arc["hand_angle_rad"]] if arc["hand_angle_rad"] is not None else [arc["angle_rad"] * v for v in AUTO_TURN]):
+        got = follow(self, {**arc, "hand_angle_rad": hand}, start, q, body, travel)
+        if best is None or (len(got[0]) - 1) / got[1] > (len(best[0]) - 1) / best[1] + 0.02:
+            best, chosen = got, hand
+        if len(got[0]) - 1 == got[1]:
             break
-        if max(abs(a - b) for a, b in zip(got, knots[-1])) > MAX_JUMP:
-            why = "the arm would have to change its elbow posture on the way"
-            break
-        knots.append(list(got))
+    knots, n, why = best
+    arc = {**arc, "hand_angle_rad": chosen, "hand_angle_chosen": arc["hand_angle_rad"] is None}
+    turn = max(abs(arc["angle_rad"]), abs(chosen))
     m = len(knots) - 1
     reachable = arc["angle_rad"] * m / n
     if m < n and abs(reachable) < min(MIN_RAD, 0.5 * abs(arc["angle_rad"])):
