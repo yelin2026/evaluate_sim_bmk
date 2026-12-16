@@ -176,7 +176,7 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
                 else:
                     rec["ref_note"] = f"创建报告里登记了参考解录像，但文件不在：{src}"
             else:
-                rec["ref_note"] = "创建报告里这个 BMK 没有验收通过的参考解录像"
+                rec["ref_note"] = b.get("ref_note") or "创建报告里这个 BMK 没有验收通过的参考解录像"
         else:
             rec["ref_note"] = "本报告没有放参考解录像"
         for role, e in (("success", s), ("fail", f)):
