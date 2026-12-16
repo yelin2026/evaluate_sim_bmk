@@ -88,9 +88,10 @@ def parse_args(argv=None):
                          "waiting, hold the base where it is and tell the planner (state base_blocked)")
     ap.add_argument("--carry-v", type=float, default=0.2, help="base speed (m/s) while a gripper is closed")
     ap.add_argument("--carry-w", type=float, default=25.0, help="base turn rate (deg/s) while a gripper is closed")
-    ap.add_argument("--arm-stall-rad", type=float, default=0.12,
-                    help="an arm joint this far from its target after the rows were played: the arm is held by something, "
-                         "tell the planner (state arm_blocked)")
+    ap.add_argument("--arm-stall-rad", type=float, default=0.01,
+                    help="an arm joint this far from its target after the rows were played: the arm presses against something, "
+                         "tell the planner (state arm_blocked). 12-16, 250 decisions: free arm 95 % < 0.0001, carrying max 0.012, "
+                         "pressing with > 100 N median 0.016 (0.12 missed a gripper pushed onto the handbag with 370 N)")
     ap.add_argument("--base-tol-m", type=float, default=0.05)
     ap.add_argument("--base-tol-deg", type=float, default=5.0)
     ap.add_argument("--jpeg-quality", type=int, default=95)

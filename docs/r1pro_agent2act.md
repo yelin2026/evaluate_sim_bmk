@@ -82,7 +82,7 @@ CODE=$PWD bash tools/r1pro/a2a/smoke.sh <project> <layout> <out_dir> 18941 wave
   且夹爪合着 / 起止不到 0.25 m / 比两端低 3 cm 以上的动作直接拒绝，原因返回给模型。
 - **提示只写接口事实**（12-16）：`torso.py` 加给模型的文字不写操作建议，评测时所有模型用同一份。
 - **测距工具要一致**：Claude 的接入方式用不了 `enable_raw_depth_query`；跨模型比较时要么都开，要么都关。
-- **手臂受阻**：一段动作放完后，手臂关节离目标仍超过 0.12 rad（`--arm-stall-rad`），就把 `arm_blocked` [左, 右] 送到模型；
+- **手臂受阻**：一段动作放完后，手臂关节离目标仍超过 0.01 rad（`--arm-stall-rad`），就把 `arm_blocked` [左, 右] 送到模型；
   常见原因是手臂向外张开时顶到镜头外的墙。
 - **夹爪版**：机型 `r1pro_gripper`，相机 `configs/r1pro_gripper_interface.yaml`，用 `tools/r1pro/a2a/manifest_episode.sh` 跑评测包里的任务。
 - **验证情况**：夹爪版用 Gemini 跑过 3 个回合，模型都会自己弯腰（任务都没通过）。双灵巧手版共用这套代码，加弯腰后还没上仿真。

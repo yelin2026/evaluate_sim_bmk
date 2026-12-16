@@ -219,8 +219,8 @@ def patch_prompt():
         "After a drive, states.base_goal_done is 1 when the base arrived and states.base_goal_err is what is left,\n"
         "[forward_m, left_m, yaw_rad]. states.base_blocked 1 means an obstacle stopped the base; it may be outside the\n"
         "camera image. The base drives slower while a gripper is closed.\n"
-        "states.arm_blocked [left, right] is 1 when that arm stopped short of its last target because something is in the\n"
-        "way; it may be outside the camera image.\n")
+        "states.arm_blocked [left, right] is 1 when that arm stopped short of its last target because it presses against\n"
+        "something: an object, furniture or a wall; it may be outside the camera image.\n")
     keep = M._with_waist_control
 
     def with_states(result, execution):
