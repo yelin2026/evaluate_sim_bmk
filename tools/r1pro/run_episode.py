@@ -67,6 +67,10 @@ ap.add_argument("--interface", default=str(ROOT / "configs/r1pro_interface.yaml"
                 help="policy interface spec (camera mounts and intrinsics)")
 ap.add_argument("--video", default="")
 ap.add_argument("--video-fps", type=float, default=10.0)
+ap.add_argument("--video-cams", default="third,hand",
+                help="recorded views: third, hand (follow view of the right hand) and / or robot cameras (head, ...). A robot "
+                     "camera that is not in --cams is only recorded, the policy never gets it")
+ap.add_argument("--video-size", default="640x480", help="WxH of the recorded views (policy cameras keep their own size)")
 ap.add_argument("--physics-settings", default="canonical", choices=["canonical", "scene"])
 args = ap.parse_args()
 
@@ -83,6 +87,9 @@ if Path(args.interface).exists():
         CAM_SPECS[_k] = {**(_iface["cameras"][_v["same_as"]] if "same_as" in _v else {}),
                          **{kk: vv for kk, vv in _v.items() if kk != "same_as"}}
 POLICY_CAMS = [c for c in args.cams.split(",") if c]
+REC_CAMS = [c for c in args.video_cams.split(",") if c] if args.video else []
+REC_ROBOT = [c for c in REC_CAMS if c not in ("third", "hand") and c not in POLICY_CAMS]
+REC_SIZE = tuple(int(v) for v in args.video_size.lower().split("x"))
 # the hook's open / closed joint and its open end: Wuji index MCP flexion (open = lower limit side, the default) or the
 # R1 Pro gripper finger (configs/r1pro_gripper.json: open = upper limit 0.05 m)
 os.environ.setdefault("BMK_GRIP_OPEN", HAND_CFG.get("grip_open", "lower"))
@@ -391,11 +398,12 @@ if need_render:
         hand_op.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*heye), Gf.Vec3d(*hp), Gf.Vec3d(0, 0, 1)).GetInverse())
 
     place_third_cam()
-    cams["third"] = "/World/EvalCams/third"
-    cams["hand"] = "/World/EvalCams/hand"
+    for _c in ("third", "hand"):
+        if _c in REC_CAMS:
+            cams[_c] = f"/World/EvalCams/{_c}"
     # robot cameras the policy sees (configs/r1pro_interface.yaml): head on the torso, one per wrist
     with Usd.EditContext(stage, stage.GetSessionLayer()):     # the task files stay untouched
-        for name in POLICY_CAMS:
+        for name in POLICY_CAMS + REC_ROBOT:
             cs = CAM_SPECS.get(name)
             if not cs:
                 log(f"WARNING: no camera {name} in {args.interface}")
@@ -416,7 +424,9 @@ if need_render:
             c_.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
             cams[name] = path
     for name, path in cams.items():
-        cs = CAM_SPECS.get(name, {"width": 640, "height": 480})
+        cs = CAM_SPECS.get(name, {})
+        if name not in POLICY_CAMS:           # recorded only: same field of view across, at the recording size
+            cs = {**cs, "width": REC_SIZE[0], "height": REC_SIZE[1]}
         rp_ = rep.create.render_product(path, (cs["width"], cs["height"]))
         annots[name] = {"rgb": rep.AnnotatorRegistry.get_annotator("rgb")}
         if args.depth and cs.get("depth") and name in POLICY_CAMS:

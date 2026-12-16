@@ -53,5 +53,5 @@ cameras:
     look_at: [0.0, 0.0, 1.0]
     up: [-1.0, 0.0, 0.0]                  # jaw opens left-right in the image, fingertips at the bottom
     rgb: true
-    depth: false
+    depth: true                           # the RealSense has depth; without it Agent2Act marks the camera's calibration unavailable
     default_on: true

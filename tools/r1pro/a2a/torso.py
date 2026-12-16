@@ -64,21 +64,20 @@ DESCRIPTION = {
     "forward, moving the shoulders forward and down and pitching the head camera down by the same angle.",
 }
 
+# Interface facts only, no advice on how to solve a task: every model under evaluation must get the same neutral text, and
+# what works is for the model to find out (2026-12-16).
 INSTRUCTIONS = """
 
 TORSO BENDING
 context.execution.waist_control.torso_bend is present: a waypoint may add torso: [lower_m, lean_rad], the ABSOLUTE
 torso posture. lower_m is how far the body comes down from standing upright, lean_rad how far the trunk leans forward;
 [0, 0] stands upright. states.torso_posture is the measured posture. Shoulders, both arms and the head camera move with
-the torso; base_link does not. Bend whenever a target is too low or too far ahead for the arm, when the object you work
-on falls below the head image, or when local IK reports no solution at the current posture: lean forward to reach over
-and look down at a table, lower the body for low shelves. An arm pose in the same waypoint is solved at the new posture;
-an omitted arm keeps its joint angles and rides along. Like a waist turn the motion is not a straight line: bend with
-the hand and any carried object clear of furniture, then use a separate decision for the precise approach. Omit torso to
-keep the current posture; it is held while the base drives. Stand up again before driving when the bent trunk or the
-extended arm could hit furniture. After a bend the first reach may need another
-elbow posture and swing the whole arm widely: make it a high pose clear of furniture, then come down. torso and waist_yaw
-may be combined; a base_move waypoint accepts neither.
+the torso; base_link does not. An arm pose in the same waypoint is solved at the new posture; an omitted arm keeps its
+joint angles and rides along. Like a waist turn the motion is not a straight line. Omitting torso keeps the current
+posture; it is held while the base drives. torso and waist_yaw may be combined; a base_move waypoint accepts neither.
+A target may need another elbow posture; the hand then leaves the straight line to it. Such a swing of more than
+0.25 m is rejected when that gripper is closed, when start and target are less than 0.25 m apart, or when the hand would
+pass more than 0.03 m below both ends.
 """
 
 
@@ -88,6 +87,45 @@ def _replace(src, pairs):
             raise RuntimeError(f"Agent2Act changed, torso.py no longer fits ({src.count(a)}x): {a[:80]!r}")
         src = src.replace(a, b)
     return src
+
+
+# The IK may answer with another elbow posture. The joints are then interpolated straight to it and the hand leaves the
+# straight line by up to 0.9 m (hotel_tidy 2026-12-16: "descend 9 cm" swept the handbag off the table from the side).
+SWING_MAX = 0.25                  # m the hand may leave the straight line between its start and its target
+SWING_SHORT = 0.25                # m: a move shorter than this is an adjustment next to the object, it never needs a swing
+SWING_DIP = 0.03                  # m the hand may pass below both ends during a swing
+SWING_HINT = ("the arm would need another elbow posture for this target and the {side} hand would swing {off:.2f} m off "
+              "the straight path{why}; no motion issued.")
+
+
+def swing(fk, q0, q1, body0, body1, side, n=24):
+    """(largest distance of the hand from the straight line start -> target, how far it passes below both ends,
+    distance start -> target), m, for a joint-space interpolation"""
+    pts = [fk.poses([a + (b - a) * i / n for a, b in zip(q0, q1)],
+                    [a + (b - a) * i / n for a, b in zip(body0, body1)])[side][:3] for i in range(n + 1)]
+    s, e = pts[0], pts[-1]
+    d = [b - a for a, b in zip(s, e)]
+    ll = sum(v * v for v in d)
+
+    def off(p):
+        u = max(0.0, min(1.0, sum((x - y) * w for x, y, w in zip(p, s, d)) / ll)) if ll > 1e-9 else 0.0
+        return math.dist(p, [y + u * w for y, w in zip(s, d)])
+    return max(map(off, pts)), min(s[2], e[2]) - min(p[2] for p in pts), math.sqrt(ll)
+
+
+def check_swing(fk, q0, q1, body0, body1, grips0, grips1, waypoint, error):
+    """raise error(...) for a swing that can hit something: object in the hand, short adjustment, or passing low"""
+    for k, side in enumerate(("left", "right")):
+        if side + "_pose" not in waypoint:
+            continue
+        off, dip, net = swing(fk, q0, q1, body0, body1, side)
+        if off <= SWING_MAX:
+            continue
+        why = " with the gripper closed on something" if min(grips0[k], grips1[k]) > 0.3 else \
+            f" during a {net:.2f} m adjustment" if net < SWING_SHORT else \
+            f" and {dip:.2f} m below both ends" if dip > SWING_DIP else None
+        if why:
+            raise error(SWING_HINT.format(side=side, off=off, why=why))
 
 
 def patch_generate():
@@ -107,12 +145,17 @@ def patch_generate():
          '            except ValueError as exc:\n'
          '                raise ContractError(str(exc)) from exc\n'
          '        target_grips = (\n'),
+        ('        duration = number(waypoint.get("duration_s", dt)',
+         '        _check_swing(self.fk, q, target_q, body, target_body, grips, target_grips, waypoint, _swing_error)\n'
+         '        duration = number(waypoint.get("duration_s", dt)'),
         ('        limits = (\n',
          '        bend = max((abs(b - a) for a, b in zip(body[:3], target_body[:3])), default=0.0)\n'
          '        steps = max(steps, math.ceil(peak * bend / (_torso_speed * dt) - 1e-9))\n'
          '        limits = (\n'),
     ])
+    from agent2act.domain.errors import LocalIKConvergenceError
     U._torso_posture, U._torso_speed = posture, SPEED
+    U._check_swing, U._swing_error = check_swing, LocalIKConvergenceError
     ns = {}
     exec(compile(src, "<r1pro torso.py: UrdfJointMotion.generate>", "exec"), U.__dict__, ns)
     cls.generate = ns["generate"]
@@ -136,7 +179,7 @@ IK_SEEDS = [[j1, -3.0, 0.0, j4, 0.0, j6, 0.0] for j1 in (0.0, 0.8) for j4, j6 in
 
 def patch_ik():
     """NumericalIK.solve: when the search around the current arm fails, start again from IK_SEEDS and take the solution
-    with the smallest joint change. Targets the plain search solves are unaffected."""
+    on whose way the hand strays least from the straight line. Targets the plain search solves are unaffected."""
     import agent2act.adapters.kinematics.numerical as N
     solve = N.NumericalIK.solve
 
@@ -152,9 +195,9 @@ def patch_ik():
                     seed[i] = min(hi, max(lo, -v if side == "left" and k == 1 else v))
                 q, error, _ = self._search(target, seed, body, side)
                 if self._converged(error):
-                    change = max(abs(q[i] - joints[i]) for i in idx)
-                    if best is None or change < best[0]:
-                        best = (change, q)
+                    off = swing(self.fk, joints, q, body, body, side)[0]
+                    if best is None or off < best[0]:
+                        best = (off, q)
             if best is None:
                 raise
             return best[1]
@@ -164,7 +207,7 @@ def patch_ik():
 
 # states the bridge sends that Agent2Act's motion projection would drop before the request is built
 NORMALIZE = "_normalize_motion_decision"                # responses.py: drops null waypoint fields
-KEEP_STATES = ("torso_posture", "base_goal_err", "base_goal_done", "base_blocked")
+KEEP_STATES = ("torso_posture", "base_goal_err", "base_goal_done", "base_blocked", "arm_blocked")
 
 
 def patch_prompt():
@@ -174,9 +217,10 @@ def patch_prompt():
     P.WAIST_INSTRUCTIONS = P.WAIST_INSTRUCTIONS + INSTRUCTIONS
     P.BASE_INSTRUCTIONS = P.BASE_INSTRUCTIONS + (
         "After a drive, states.base_goal_done is 1 when the base arrived and states.base_goal_err is what is left,\n"
-        "[forward_m, left_m, yaw_rad]. states.base_blocked 1 means an obstacle stopped the base, often one outside the\n"
-        "camera image: do not repeat the same move, drive around it. The carried object and the extended arm sweep a wide\n"
-        "circle when the base turns; pull the arm in first.\n")
+        "[forward_m, left_m, yaw_rad]. states.base_blocked 1 means an obstacle stopped the base; it may be outside the\n"
+        "camera image. The base drives slower while a gripper is closed.\n"
+        "states.arm_blocked [left, right] is 1 when that arm stopped short of its last target because something is in the\n"
+        "way; it may be outside the camera image.\n")
     keep = M._with_waist_control
 
     def with_states(result, execution):

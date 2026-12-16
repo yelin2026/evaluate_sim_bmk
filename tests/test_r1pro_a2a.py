@@ -266,12 +266,69 @@ def test_torso_limits_match_robot():
 
 
 @pytest.mark.skipif(bridge is None, reason="needs msgpack / websockets / Pillow")
+class _Elbow:
+    """planar hand: joint 0 = height above / below, joint 1 = forward; joint 2 swings the hand sideways in the middle"""
+    def poses(self, q, body):
+        p = [q[1], 4 * q[2] * (1 - q[2]) * 0.8, q[0], 0, 0, 0, 1]
+        return {"left": p, "right": p}
+
+
+def _swing(q0, q1, grips0=(0, 0), grips1=(0, 0), wp=None):
+    torso.check_swing(_Elbow(), q0, q1, [], [], list(grips0), list(grips1), wp or {"right_pose": 1}, ValueError)
+
+
+def test_swing_next_to_the_object_or_with_it_in_the_hand_is_rejected():
+    off, dip, net = torso.swing(_Elbow(), [1.0, 0, 0], [0.9, 0, 1], [], [], "right")
+    assert abs(off - 0.8) < 0.01 and dip <= 0 and abs(net - 0.1) < 1e-9
+    with pytest.raises(ValueError, match="0.10 m adjustment"):
+        _swing([1.0, 0, 0], [0.9, 0, 1])
+    with pytest.raises(ValueError, match="gripper closed"):
+        _swing([1.0, 0, 0], [0.9, 0.6, 1], (0, 1), (0, 1))
+    _swing([1.0, 0, 0], [0.9, 0.6, 1])                    # a long move from a high pose may change the elbow
+    _swing([1.0, 0, 0], [0.5, 0, 0], (0, 1), (0, 1))      # straight: fine with an object
+    _swing([1.0, 0, 0], [0.9, 0, 1], wp={"torso": [0, 0.3]})   # no arm target: the arm rides along
+
+
+def test_text_for_the_model_has_the_current_limits_and_no_advice():
+    src = (A2A / "torso.py").read_text()
+    text = torso.INSTRUCTIONS + torso.SWING_HINT + src[src.index("P.BASE_INSTRUCTIONS ="):src.index("keep = M._with")]
+    flat = " ".join(text.split())
+    for v in (torso.SWING_MAX, torso.SWING_SHORT, torso.SWING_DIP):
+        assert f"{v} m" in flat
+    for advice in ("Bend whenever", "Stand up", "first move", "Choose", "do not repeat", "pull the arm", "Bring the hand",
+                   "make it a high pose", "drive around"):
+        assert advice.lower() not in flat.lower()
+
+
 def test_bridge_reports_torso_posture_and_blocked_base():
     b = bridge.Bridge.__new__(bridge.Bridge)
     b.args = type("A", (), {"base_tol_m": 0.05, "base_tol_deg": 5.0})()
     st = b.base_states({"base_pose": [0.0, 0.0, 0.0]}, [0.4, 0.0, 0.0], [0.0, 0.0, 0.0], True)
     assert st["base_blocked"] == [1] and st["base_goal_done"] == [0]
     assert set(st) - {"base_odom"} <= set(torso.KEEP_STATES)
+
+
+@pytest.mark.skipif(bridge is None, reason="needs msgpack / websockets / Pillow")
+def test_bridge_measures_a_blocked_arm():
+    names = R.ARM["left"] + R.ARM["right"]
+    cmd = {n: 0.0 for n in names}
+    q = [0.0] * len(names)
+    assert bridge.Bridge.arm_lag({"joint_names": names, "q": q}, cmd) == [0.0, 0.0]
+    cmd["right_arm_joint2"], q[names.index("right_arm_joint2")] = -3.09, -0.61      # the hand stopped at the wall
+    assert bridge.Bridge.arm_lag({"joint_names": names, "q": q}, cmd) == pytest.approx([0.0, 2.48])
+    assert "arm_blocked" in torso.KEEP_STATES
+
+
+@pytest.mark.skipif(bridge is None, reason="needs msgpack / websockets / Pillow")
+def test_base_is_paced_while_carrying():
+    path = bridge.Bridge.carry_path([0.0, 0.0, 170.0], [0.4, 0.0, -100.0], 0.2, 25.0, 30.0)
+    assert len(path) == 108 and path[-1] == [0.4, 0.0, -100.0]                 # 90 deg the short way round: 3.6 s
+    yaw = [170.0] + [p[2] for p in path[:-1]] + [260.0]
+    assert max(b - a for a, b in zip(yaw, yaw[1:])) <= 25.0 / 30.0 + 1e-6
+    rows, rest = bridge.Bridge.next_base(path, 50)
+    assert len(rows) == 50 and len(rest) == 58
+    rows, rest = bridge.Bridge.next_base(path[-3:], 50)
+    assert len(rows) == 50 and rows[-1] == [0.4, 0.0, -100.0] and rest == []
 
 
 def test_ik_limits_leave_the_bridge_margin():
