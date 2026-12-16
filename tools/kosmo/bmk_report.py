@@ -121,7 +121,7 @@ if not a.no_video:
     with ThreadPoolExecutor(nj) as pool:
         list(pool.map(run, jobs))
     # R1 Pro（tools/r1pro/a2a/episode.sh）和 G1 录的格式一样，回合目录名不一定是任务名（ep1、ep2…），所以按文件认，不按 MAN
-    n_g1 = n_g1 or sum(1 for rd in a.runs for _ in Path(rd).glob("*/video/third.mp4"))
+    n_g1 = n_g1 or sum(1 for rd in a.runs for x in Path(rd).iterdir() if (x / "video/third.mp4").exists() or (x / "video/third").is_dir())
     if n_g1:     # G1 / R1 Pro：第三人称 + 头部拼成全长视频（选片和 G2 一起由下面的 pick_clips.py 做）
         run([PY, CODE / "tools/g1/a2a/g1_clips.py", D, "--no-pick"])
     # 3) 选片剪片（每种失败模式挑代表回合，剪判失败前 8 s 到后 3 s）

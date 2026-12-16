@@ -60,7 +60,8 @@ for line in open(D / "episodes.jsonl", encoding="utf-8"):
     ep = Path(e["hook_dir"]).parents[1]
     vd = ep / "video"
     third, head, fj = vd / "third.mp4", vd / "head.mp4", vd / "frames.json"
-    if not (third.exists() and fj.exists()):
+    has = lambda cam: (vd / f"{cam}.mp4").exists() or any((ep / v / cam).glob("*.png") for v in ("video_png", "video"))   # noqa: E731
+    if not (has("third") and fj.exists()):      # a host without ffmpeg leaves only the frames
         print(f"{e['task']}: no recording")
         continue
     fr = json.load(open(fj))
@@ -71,7 +72,7 @@ for line in open(D / "episodes.jsonl", encoding="utf-8"):
         n_ok += 1
         continue
     left, (_, h1) = source(ep, "third", fps)
-    if head.exists():
+    if has("head"):
         right, (_, h2) = source(ep, "head", fps)
         h = max(h1, h2) + max(h1, h2) % 2          # never scaled: a lower picture gets a dark band above and below
         cmd = ["ffmpeg", "-loglevel", "error", "-y"] + left + right + ["-filter_complex",
