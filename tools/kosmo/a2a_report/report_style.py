@@ -41,7 +41,7 @@ ul{margin:0;padding-left:1.2em;display:grid;gap:4px}code{font-family:var(--f-mon
 .xs td.c small{display:block;font-size:11px;opacity:.75}
 .glance .gl-one{font-size:16px;line-height:1.6;margin:4px 0 10px}
 .gl-two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.gl-two ul{margin:2px 0;padding-left:1.2em;display:grid;gap:3px}
-.gl-h{font-weight:700;margin:6px 0 2px}.gl-h.ok{color:var(--ok)}.gl-h.bad{color:var(--bad)}
+.gl-box{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 14px}.gl-box ul{font-size:15px;gap:8px}.gl-h small{font-weight:400;color:var(--muted);font-size:13px}.gl-h{font-weight:700;margin:6px 0 2px}.gl-h.ok{color:var(--ok)}.gl-h.bad{color:var(--bad)}
 .gl-chips{display:flex;flex-wrap:wrap;gap:6px}.gl-chips .chip{display:grid;padding:6px 10px;border-radius:6px;border:1px solid var(--line);text-decoration:none;color:var(--fg);
 background:color-mix(in srgb,var(--ok) var(--a),var(--surface));min-width:7em}.gl-chips .chip span{font-size:12px;color:var(--muted)}
 .kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.kpis>div{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:2px}

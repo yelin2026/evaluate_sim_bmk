@@ -25,8 +25,6 @@ def test_pages_render():
     V = [ep("nav", True), ep("nav", True), ep("pour", False, er="false_claim"), ep("pour", False, ec="unfinished_wall")]
     html, c = I.owners_html(V, {"nav": "导航任务", "pour": "倒水"})
     assert "没成功的回合归谁" in html and "谎报完成" in html and c["model"] == 1
-    s = I.summary_html(V, {"nav": "导航任务", "pour": "倒水"}, {"nav": "导航", "pour": "液体"}, [("导航", 12, 0.9, 12, 0.92)], {}, {"control": "控制"}, 0.5, (0.2, 0.8), "M")
-    assert "一屏看懂" in s and "整类做不成：液体" in s and "导航任务" in s
     assert "可信吗" in I.trust_html(V, V, {"nav": "5/5"}, 0.7, 0.13)
     assert "每次规划平均耗时" in I.efficiency_html(V, {})
 
@@ -34,3 +32,25 @@ def test_pages_render():
 def test_styles_in_stylesheet():
     import report_style
     assert ".gl-two" in report_style.CSS and ".xs td.c" in report_style.CSS and ".kpis" in report_style.CSS
+
+
+def _pc(V, atoms, split):
+    link = lambda k, e=None, t=None: f"[{t}]"   # noqa: E731
+    return I.pros_cons(V, {"nav": "导航任务", "pour": "倒水"}, {"nav": "导航", "pour": "液体"}, atoms, lambda e: "没倒够", split, link)
+
+
+def test_pros_cons():
+    atoms = {"导航": {"att": 12, "ok": 11, "cond": 11 / 12}, "抬起": {"att": 5, "ok": 5, "cond": 1.0}, "倒液体": {"att": 10, "ok": 2, "cond": 0.2}}
+    V = [ep("nav", True)] * 2 + [ep("pour", False, er="false_claim")] * 4 + [ep("pour", False, rej=8)]
+    pros, cons = _pc(V, atoms, True)
+    assert "导航" in pros[0] and "抬起" not in "".join(pros) and "整任务成功 2/2" in pros[1]      # 样本不足 10 的不写
+    assert len(cons) == 3 and "液体 0/5（其中 1 个回合" in cons[0] and "4 个回合，占模型自己没做成的 100%" in cons[1]
+    assert "4 个模型自己没做成的回合里有 4 个（已剔除" in cons[2]
+    assert "[导航任务] 2/2" in _pc(V, atoms, False)[0][1] and "[倒水] 0/5" in _pc(V, atoms, False)[1][0]
+
+
+def test_pros_cons_only_model_fault():
+    V = [ep("pour", False, rej=8)] * 5       # 全是接口问题：不算模型的不足
+    pros, cons = _pc(V, {}, True)
+    assert pros == [] and cons == [] and "没有归到模型自己的失败" in I.pros_cons_html(pros, cons)
+    assert I.pros_cons([], {}, {}, {}, str, True, str) == ([], [])
