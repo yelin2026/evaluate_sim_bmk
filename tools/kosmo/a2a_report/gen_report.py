@@ -185,7 +185,8 @@ from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
 w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
-w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
+if os.environ.get("BMK_PIPELINE_LINK", "1") != "0":      # 链路数据没收齐的批次（手工批跑）不放这个链接
+    w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
 
 # 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径；总览的一屏摘要也用
 import scene_view  # noqa: E402
