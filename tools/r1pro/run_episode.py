@@ -466,7 +466,18 @@ if need_render:
     log(f"cameras {list(cams)} (policy: {[c for c in POLICY_CAMS if c in cams]})")
 
 
+TIMING = {"render": 0.0, "video_save": 0.0, "policy_wait": 0.0}      # wall seconds, into result.json runner.timing
+
+
 def render_frames():
+    t0 = time.time()
+    try:
+        return _render_frames()
+    finally:
+        TIMING["render"] += time.time() - t0
+
+
+def _render_frames():
     import carb
     import omni.replicator.core as rep
     if "third" in annots:
@@ -603,13 +614,38 @@ frame_log = []
 vid_every = max(1, int(round(args.control_hz / args.video_fps)))
 
 
-def save_video(frames):
+# PNG encoding + the shared file system take as long as the physics: done by a few threads next to the simulation
+VIDEO_POOL, VIDEO_JOBS = None, []
+VIDEO_PENDING_MAX = 64
+
+
+def _write_png(img, path):
     from PIL import Image
+    Image.fromarray(img).save(path, compress_level=1)
+
+
+def save_video(frames):
+    global VIDEO_POOL
+    t0 = time.time()
+    if VIDEO_POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        VIDEO_POOL = ThreadPoolExecutor(4)
     for name, img in frames.items():
         d = video_dir / name
         d.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(img).save(d / f"{len(frame_log):05d}.png")
+        VIDEO_JOBS.append(VIDEO_POOL.submit(_write_png, img, d / f"{len(frame_log):05d}.png"))
+    while len(VIDEO_JOBS) > VIDEO_PENDING_MAX:
+        VIDEO_JOBS.pop(0).result()
     frame_log.append(round(hook._t_now or 0.0, 4))
+    TIMING["video_save"] += time.time() - t0
+
+
+def finish_video():
+    """wait for the frames still being written; the first write error is raised"""
+    t0 = time.time()
+    while VIDEO_JOBS:
+        VIDEO_JOBS.pop(0).result()
+    TIMING["video_save"] += time.time() - t0
 
 
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
@@ -627,7 +663,9 @@ try:
         rows, base_rows = [target.copy()], [None]
         if client is not None:
             client.send(msgpack.packb(observe(step, frames), use_bin_type=True))
+            t0_ = time.time()
             act = msgpack.unpackb(client.recv(), raw=False)
+            TIMING["policy_wait"] += time.time() - t0_
             if act.get("done"):
                 done, end_reason = True, "policy_done"
             if act.get("grasp_type") is not None:
@@ -693,10 +731,14 @@ except Exception as e:
     log(end_reason)
     traceback.print_exc()
 finally:
+    try:
+        finish_video()
+    except Exception as e:
+        log(f"WARNING: video frames not written: {type(e).__name__}: {e}")
     hook.end_callback(env, None, reason=None if not end_reason.startswith("error") else end_reason)
     res = json.loads((hook.out_dir / "result.json").read_text(encoding="utf-8"))
     res["runner"] = {"robot": "r1pro_gripper" if HAND_CFG.get("end_effector") == "gripper" else "r1pro_wuji", "task": args.task, "scene": str(usd), "policy": args.policy, "end": end_reason,
-                     "control_steps": step, "sim_s": round(sim_time, 3), "wall_s": round(time.time() - t_wall, 1),
+                     "control_steps": step, "sim_s": round(sim_time, 3), "wall_s": round(time.time() - t_wall, 1), "timing": {k: round(v, 1) for k, v in TIMING.items()},
                      "physics_hz": args.physics_hz, "control_hz": args.control_hz, "start": START,
                      "base_end": [round(v, 4) for v in base_world()], "video": str(video_dir) if video_dir else None,
                      "physics_settings": SIM_SETTINGS or "scene", "env_contacts": ENV_CONTACTS}
