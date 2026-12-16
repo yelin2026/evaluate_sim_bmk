@@ -162,7 +162,8 @@ def task_objs(kid, bindings, subtasks=None):
     held = []
     if any(str(c).startswith(("grasp", "grip", "both_hands", "lift")) for c in subtasks or {}):
         held = g(["tool"]) or g(["obj"] + [f"d{i}" for i in range(1, 10)])
-    return held, held or g(["obj", "art"])
+    # 12-16：又开门又拿东西的任务（取热饮），握门把手也是该碰到的目标；原来只认物体，每次握把手都算抓空（62 次里误算了大半）
+    return held, (held + [x for x in g(["art"]) if x not in held]) or g(["obj", "art"])
 
 
 def state_series(raw, kid, bindings, dt=1.0, subtasks=None):

@@ -43,3 +43,15 @@ def test_door_checkpoints_are_articulation_not_placing():
     e = {**_ep("serve_hot_drink", "给客人取热饮", "L0", False, "opened"), "cp_zh": {"opened": "微波炉门打开到 ≥ 60°", "shut": "微波炉门关上", "placed": "纸杯放到台面上"}}
     assert RA.cp_category(e, "opened") == "铰接开合" and RA.cp_category(e, "shut") == "铰接开合"
     assert RA.cp_category(e, "placed") == "放置"
+
+
+def test_handle_is_a_grasp_target():
+    """a task that opens a door and carries an object: closing on the handle is no empty grasp (2026-12-16)"""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/kosmo/a2a_report"))
+    from diag_data import task_objs
+    b = {"obj": "HotCup", "art": "Microwave", "geo": "x"}
+    assert task_objs("serve_hot_drink", b, {"opened": 1, "lifted": 2}) == (["HotCup"], ["HotCup", "Microwave"])
+    assert task_objs("open", b, {"opened": 1}) == ([], ["HotCup", "Microwave"])
+    assert task_objs("pick", {"obj": "Cup"}, {"lifted": 2}) == (["Cup"], ["Cup"])
