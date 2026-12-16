@@ -39,6 +39,7 @@ REACH = 8.0                          # metres around the cup's path that can cat
 FLOOR_T = 0.05
 WALL_T = 0.014                       # only the liquid sees these walls: thick enough that a fast cup does not pass through it
 BOTTOM_T = 0.012
+RIM_DROP = float(os.environ.get("BMK_LIQUID_RIM", "0.005"))     # particles keep their contact distance from the rim, as if it were this much higher
 SEGS = 24
 # a thin drink; genie's own values (viscosity 2.5e6, cohesion 200) stand in a heap like paste
 PBD = {"viscosity": 0.002, "cohesion": 0.02, "surfaceTension": 0.0074, "friction": 0.1, "damping": 0.0}
@@ -177,7 +178,8 @@ class CupLiquid:
             cup.CreatePurposeAttr(UsdGeom.Tokens.guide)
             self._place(*pose)
             zs = [z for z, _ in prof]
-            levels = [zs[0] + (zs[-1] - zs[0]) * k / 5 for k in range(6)]
+            top = zs[-1] - RIM_DROP
+            levels = [zs[0] + (top - zs[0]) * k / 5 for k in range(6)]
             for k, (z0, z1) in enumerate(zip(levels[:-1], levels[1:])):
                 r = min(radius_at(prof, z0), radius_at(prof, z1))
                 rm = (radius_at(prof, z0) + radius_at(prof, z1)) / 2
