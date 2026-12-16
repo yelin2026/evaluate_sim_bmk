@@ -647,6 +647,8 @@ def _generic(row, S, rej_rate, viol, ev):
         return stages, ("efficiency" if unfinished else "control"), f"倒的量或方向不对：卡在「{lab}」"
     if kind == "handover":
         return stages, ("efficiency" if unfinished else "planning"), f"递交没完成：卡在「{lab}」"
+    if "tipped" in viol:
+        return stages, "control", f"要求立着的物体倒了（倾斜 ≥ 30°），卡在「{lab}」"
     if rels and ("drop_outside" in viol or not reached_prev):
         return stages, "planning", f"{rels[-1]['t']:.0f} s 在目标外张开夹爪：落点没对准，卡在「{lab}」"
     if "knock_over" in viol:
