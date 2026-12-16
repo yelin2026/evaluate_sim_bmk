@@ -1,0 +1,102 @@
+#usda 1.0
+(
+    defaultPrim = "liquid"
+)
+
+def Xform "liquid"
+{
+    def Xform "entity"
+    {
+        def PhysxParticleSystem "System" (
+            apiSchemas = ["MaterialBindingAPI", "PhysxParticleSmoothingAPI", "PhysxParticleIsosurfaceAPI"]
+        )
+        {
+            float contactOffset = 0.0025
+            bool enableCCD = 1
+            float fluidRestOffset = 0.001
+            rel material:binding = </liquid/entity/Looks/OpaqueLiquid>
+            rel material:binding:physics = </liquid/entity/Looks/FluidPhysics> (
+                bindMaterialAs = "weakerThanDescendants"
+            )
+            int maxNeighborhood = 256
+            float maxVelocity = 3
+            float particleContactOffset = 0.0025
+            float physxParticleIsosurface:gridSpacing = 0.0014
+            bool physxParticleIsosurface:isosurfaceEnabled = 1
+            uniform int physxParticleIsosurface:maxTriangles = 1000000
+            uniform int physxParticleIsosurface:maxVertices = 500000
+            int physxParticleIsosurface:numMeshNormalSmoothingPasses = 4
+            int physxParticleIsosurface:numMeshSmoothingPasses = 4
+            float physxParticleIsosurface:surfaceDistance = 0.0018
+            bool physxParticleSmoothing:particleSmoothingEnabled = 1
+            float physxParticleSmoothing:strength = 0.5
+            float restOffset = 0.0015
+            rel simulationOwner
+            float solidRestOffset = 0.00125
+            int solverPositionIterationCount = 20
+
+            def Mesh "Isosurface" (
+                apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </liquid/entity/Looks/OpaqueLiquid>
+            }
+        }
+
+        def PointInstancer "Particles" (
+            apiSchemas = ["PhysxParticleSetAPI", "PhysicsMassAPI"]
+        )
+        {
+            float physics:density = 0
+            float physics:mass = 0.18
+            bool physxParticle:fluid = 1
+            int physxParticle:particleGroup = 0
+            rel physxParticle:particleSystem = </liquid/entity/System>
+            bool physxParticle:selfCollision = 1
+            rel prototypes = </liquid/entity/Particles/particlePrototype0>
+
+            def Sphere "particlePrototype0" (
+                apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </liquid/entity/Looks/OpaqueLiquid>
+                double radius = 0.001
+            }
+        }
+
+        def Scope "Looks"
+        {
+            def Material "FluidPhysics" (
+                apiSchemas = ["PhysxPBDMaterialAPI"]
+            )
+            {
+                float physxPBDMaterial:adhesion = 0.01
+                float physxPBDMaterial:adhesionOffsetScale = 0
+                float physxPBDMaterial:cohesion = 200
+                float physxPBDMaterial:damping = 0
+                float physxPBDMaterial:density = 1000
+                float physxPBDMaterial:friction = 0.1
+                float physxPBDMaterial:particleAdhesionScale = 0.1
+                float physxPBDMaterial:surfaceTension = 0
+                float physxPBDMaterial:viscosity = 2500000
+            }
+
+            def Material "OpaqueLiquid"
+            {
+                token outputs:surface.connect = </liquid/entity/Looks/OpaqueLiquid/Shader.outputs:surface>
+
+                def Shader "Shader"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (0.26, 0.1, 0.035)
+                    float inputs:ior = 1.46
+                    float inputs:metallic = 0
+                    float inputs:opacity = 1
+                    float inputs:roughness = 0.27
+                    token outputs:surface
+                }
+            }
+        }
+    }
+}
+

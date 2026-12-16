@@ -185,6 +185,9 @@ per_ctrl = max(1, int(round(args.physics_hz / args.control_hz)))
 sim = SimulationContext(physics_dt=dt, rendering_dt=dt * per_ctrl, stage_units_in_meters=1.0)
 if SIM_SETTINGS is not None:
     log(f"physics settings canonical: {sim_settings.apply_physics_settings(stage, SIM_SETTINGS)}")
+from bmk.adapters import liquid_visual  # noqa: E402
+LIQUIDS = liquid_visual.build_all(stage, OBJECTS_ROOT, ROBOT_ROOT, log) if need_render else []      # for the pictures only
+n_phys = 0
 sim.initialize_physics()
 sim.play()
 robot = SingleArticulation(art_root)
@@ -230,9 +233,12 @@ target = q0.copy()
 
 
 def physics_step(api=None):
-    global sim_time
+    global sim_time, n_phys
     sim.step(render=False)
     sim_time += dt
+    n_phys += 1
+    for q_ in LIQUIDS:
+        q_.follow(n_phys * dt, draw=n_phys % per_ctrl == 0)
     if api is not None:
         api.tick(dt, sim_time)
 
