@@ -91,7 +91,7 @@ STAGE = {"touch": "没碰到目标", "door_20": "碰到了但拉不开门", "doo
          "carried": "没拿到目标处", "placed": "没放稳 / 放错", "in_cart_1": "没放进车", "in_cart_2": "没放进车",
          "in_cart_3": "没放进车", "cart_held": "推车（不考）", "cart_at_counter": "推车（不考）"}
 SKIP_CP = ("cart_held", "cart_at_counter")      # G2 版装饮料不推车：车一开始就停在台边
-VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
+VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "tipped": "杯子 / 容器倒了", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
            "collision_scene": "撞到场景", "collision_human": "碰到人", "damage": "损坏物体"}
 # 失败标签 / 扣分标签（判定卡 failure_tags；violation:* 用 VIOL_ZH）。K02 按 docs/kosmo_tasks/K02_orange.md（2026-11-25 改成橘子）
 PENALTY_ZH = {"never_touched": "没碰到微波炉", "insufficient_opening": "门开度不够", "door_closed_again": "门开够后又关回去",

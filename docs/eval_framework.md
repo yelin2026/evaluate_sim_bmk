@@ -29,7 +29,7 @@ python3 -m venv .venv && .venv/bin/pip install pyyaml jsonschema pytest
 | `bmk/state.py` | 与仿真器无关的 `WorldState` 快照；判定只读它 |
 | `bmk/predicates.py` | 谓词库 + 表达式求值（all / any / not / ever） |
 | `bmk/signals.py` | 补充谓词：答案细分比对，以及读机身接触、末端位置、关节限位、手臂连杆、视野历史等新信号 |
-| `bmk/monitors.py` | J4 违规监控：knock_over、push、damage、drop_outside、fallen、collision_scene、collision_human |
+| `bmk/monitors.py` | J4 违规监控：knock_over、push、damage、drop_outside、tipped（点名要立着的被操作物体倒了）、fallen、collision_scene、collision_human |
 | `bmk/judge.py` | `AtomJudge`：J1 谓词、J2 时限、J3 保持（含 0.1 s 去抖）、J4 违规 → 判定记录 |
 | `bmk/compiler.py` | 回合采样（参数 × 难度档 × 说法 × 种子）；导出 `instructions.json` / `problems.json` / `bmk_episode.json` |
 | `bmk/scenarios/` | 各原子操作的合成轨迹与预期（`ATOMS`），自动发现汇总成 `REGISTRY` |
