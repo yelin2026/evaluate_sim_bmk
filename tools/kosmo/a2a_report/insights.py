@@ -94,72 +94,71 @@ def trust_html(all_eps, valid, refs, mdd_task, mdd_all):
     return "".join(o)
 
 
-# ---------- 一屏摘要 ----------
-def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic, ci, dut, page_task="task.html", ctrack=None, brief=False):
-    """brief=True：只出强项 / 短板两栏（12-15 起放首页排行榜下面；一屏看懂整块不再出）。"""
-    n = len(valid); k = sum(e["success"] for e in valid)
+# ---------- 优势 / 不足 ----------
+ATOM_GOOD = 0.7      # 原子动作轮到时做成 ≥ 70% 才算优势
+MAX_ITEMS = 3
+
+
+def pros_cons(valid, task_zh, cat, atoms, stuck, split, link):
+    """详情页“本次测评结论”最前面的两栏（12-16 用户）。每栏最多 3 条，每条 = 结论 + 数据 + 明细 / 录像链接。
+    不足只算模型自己的：owner_of 归到接口、基础设施、判定存疑的回合先剔除，没剔干净的写明个数。
+    atoms：report_auto.atom_rates；stuck(e)：卡在哪（report_auto.fail_label）；link(spec, e, text)：录像链接（HTML）。返回 (优势, 不足)，都是 HTML。"""
+    ATOM_MIN_N = 10      # 同 report_auto：轮到不足 10 次的动作不下结论
     by_t = defaultdict(list); by_c = defaultdict(list)
     for e in valid:
         by_t[e["spec"]].append(e); by_c[cat.get(e["spec"], "其他")].append(e)
-    rate = lambda es: sum(x["success"] for x in es) / len(es)   # noqa: E731
-    crow = sorted(((c, rate(es), es) for c, es in by_c.items()), key=lambda x: -x[1])
-    good_t = sorted([(t, rate(es), es) for t, es in by_t.items() if rate(es) >= 0.6], key=lambda x: -x[1])
-    strong = []
-    if good_t:
-        strong.append("稳定做成的任务：" + "、".join(f"{task_zh.get(t, t)}（{sum(x['success'] for x in es)}/{len(es)}）" for t, _, es in good_t[:4]))
-    if crow and crow[0][1] > 0:
-        strong.append(f"类别最好：{crow[0][0]} {sum(x['success'] for x in crow[0][2])}/{len(crow[0][2])}")
-    # inst_rows：(原子动作, 样本, 原口径, 轮到的样本, 条件口径)；条件口径 = 轮到这一步时做成的比例（report_auto.atom_rates）
-    hi_steps = sorted([r for r in inst_rows if r[4] is not None and r[3] >= 10 and r[4] >= 0.8], key=lambda r: -r[4])
-    if hi_steps:
-        strong.append("原子动作做得好：" + "、".join(f"{r[0]} {_pct(r[4])}" for r in hi_steps[:3]) + "（轮到这一步时的成功率）")
-    caps = sorted([(cid, c) for cid, c in ((cap or {}).get("capabilities") or {}).items() if c.get("score") is not None], key=lambda x: -x[1]["score"])
-    if caps and caps[0][1]["score"] >= 0.3:
-        strong.append(f"能力分最高：{caps[0][1].get('name_zh', caps[0][0])} {caps[0][1]['score']:.2f}")
-    if ctrack and ctrack.get("n"):
-        strong.append(f"只看图答题（C 轨）答对 {ctrack['correct']}/{ctrack['n']}（{_pct(ctrack['accuracy'])}）：多数情况看得懂场景，失败多出在动手环节"
-                      if (ctrack.get("accuracy") or 0) >= 0.75 else
-                      f"只看图答题（C 轨）答对 {ctrack['correct']}/{ctrack['n']}（{_pct(ctrack['accuracy'])}）")
-    zero_c = [c for c, r, _ in crow if r == 0]
+    ok = lambda es: sum(bool(x["success"]) for x in es)   # noqa: E731
+    more = lambda href, t: f" <a class='bl' href='{href}'>{t}</a>"   # noqa: E731
+    vids = lambda es: " 录像：" + "、".join(link(e["spec"], e, f"{task_zh.get(e['spec'], e['spec'])} {e['layout']}") for e in es[:2])   # noqa: E731
+    enough = [(c, r) for c, r in atoms.items() if r["att"] >= ATOM_MIN_N and r["cond"] is not None]
+    pros, cons = [], []
+    # 优势
+    for c, r in sorted([x for x in enough if x[1]["cond"] >= ATOM_GOOD], key=lambda x: (-x[1]["cond"], -x[1]["att"]))[:2]:
+        pros.append(f"<b>“{E(c)}”做得稳</b>：轮到这一步时，{r['att']} 次做成 {r['ok']} 次（{_pct(r['cond'])}）。" + more("instruction.html", "看明细"))
+    if split:
+        c, es = max(by_c.items(), key=lambda kv: (ok(kv[1]) / len(kv[1]), len(kv[1]))) if by_c else ("", [])
+        if es and ok(es):
+            low = "，但仍不到一半" if ok(es) / len(es) < 0.5 else ""
+            pros.append(f"<b>“{E(c)}”类任务成功率最高</b>：整任务成功 {ok(es)}/{len(es)}（{_pct(ok(es) / len(es))}）{low}。" + more("task.html", "看明细"))
+    else:
+        good = sorted([(t, es) for t, es in by_t.items() if ok(es) / len(es) >= 0.6], key=lambda kv: -ok(kv[1]) / len(kv[1]))[:3]
+        if good:
+            pros.append("<b>多数回合能做成的任务</b>：" + "、".join(f"{link(t, None, task_zh.get(t, t))} {ok(es)}/{len(es)}" for t, es in good) + "。")
+    # 不足
     fails = [e for e in valid if not e["success"]]
-    mods = Counter((e.get("diag") or {}).get("module") for e in fails if (e.get("diag") or {}).get("module"))
-    weak = []
-    if zero_c:
-        weak.append("整类做不成：" + "、".join(f"{c}（0/{len(by_c[c])}）" for c in zero_c))
-    if mods:
-        weak.append("失败主要算在：" + "、".join(f"{mod_short.get(m, m)} {v} 个" for m, v in mods.most_common(3)) + f"（共 {len(fails)} 个没成功）")
-    fc = sum(1 for e in fails if e.get("end_reason") == "false_claim")
+    own = [e for e in fails if owner_of(e) in ("model", "model_slow")]
+    zero = []
+    for k, es in (by_c if split else by_t).items():
+        mine = sum(1 for e in es if owner_of(e) in ("model", "model_slow"))
+        if not ok(es) and len(es) >= (5 if split else 1) and mine * 2 >= len(es):
+            zero.append((k, len(es), len(es) - mine))
+    if zero:
+        zero.sort(key=lambda x: -x[1])
+        oth = sum(z[2] for z in zero)
+        nm = (lambda k: E(k)) if split else (lambda k: link(k, None, task_zh.get(k, k)))
+        cons.append(f"<b>有{'整类' if split else ''}任务一次都没做成</b>：" + "、".join(f"{nm(k)} 0/{n}" for k, n, _ in zero[:4])
+                    + (f" 等 {len(zero)} {'类' if split else '个'}" if len(zero) > 4 else "")
+                    + (f"（其中 {oth} 个回合受接口或评测环境影响，不全怪模型）" if oth else "") + "。" + more("task.html", "看明细"))
+    fc = [e for e in fails if owner_of(e) == "model" and e.get("end_reason") == "false_claim"]
     if fc:
-        weak.append(f"谎报完成 {fc} 个回合：模型说做完了，实际没做成")
-    if ctrack and ctrack.get("point_out_of_image") and ctrack.get("point_n") and ctrack["point_out_of_image"] / ctrack["point_n"] > 0.2:
-        weak.append(f"指点题 {ctrack['point_out_of_image']}/{ctrack['point_n']} 个点落在图外：坐标按 0–1000 归一化答的，不是像素（接口格式不稳）")
-    unf = sum(1 for e in valid if (e.get("end_class") or "").startswith("unfinished"))
-    if unf:
-        weak.append(f"没做完就被截断 {unf} 个回合（{_pct(unf / n)}）：太慢")
-    if brief:
-        return ("<div class='callout glance'><div class='gl-two'><div><p class='gl-h ok'>强项</p><ul>"
-                + "".join(f"<li>{E(x)}</li>" for x in strong or ["本轮没有成功率 ≥ 60% 的任务"]) + "</ul></div>"
-                + "<div><p class='gl-h bad'>短板</p><ul>" + "".join(f"<li>{E(x)}</li>" for x in weak or ["—"]) + "</ul></div></div></div>")
-    lvl = ("基本不可用" if k / max(1, n) < 0.2 else "只能做简单任务" if k / max(1, n) < 0.5 else "大部分任务能做" if k / max(1, n) < 0.8 else "接近可用")
-    o = ["<div class='callout glance'><h3>一屏看懂</h3>",
-         f"<p class='gl-one'><b>{E(dut)}</b> 在 {len(by_t)} 个任务、{n} 个有效回合上严格成功 <b>{k}/{n}（{_pct(k / n if n else None)}）</b>，"
-         f"官方总分 {_pct(official_basic)}（95% 区间 {_pct(ci[0])}–{_pct(ci[1])}）：<b>{lvl}</b>。</p>",
-         "<div class='gl-two'><div><p class='gl-h ok'>强项</p><ul>" + "".join(f"<li>{E(s)}</li>" for s in strong or ["本轮没有成功率 ≥ 60% 的任务"]) + "</ul></div>",
-         "<div><p class='gl-h bad'>短板</p><ul>" + "".join(f"<li>{E(s)}</li>" for s in weak) + "</ul></div></div>",
-         "<p class='gl-h'>各类别整任务成功率</p><div class='gl-chips'>"]
-    for c, r, es in crow:
-        o.append(f"<a href='{page_task}' class='chip' style='--a:{12 + 60 * r:.0f}%'><b>{E(c)}</b><span>{sum(x['success'] for x in es)}/{len(es)} · {_pct(r)}</span></a>")
-    atoms = [r for r in inst_rows if r[3]]
-    if atoms:
-        o.append("</div><p class='gl-h'>原子动作成功率（轮到这一步时做成的比例）</p>"
-                 "<p class='note'>上面是整任务成功率，按任务类别算：一个任务要连续做对好几个原子动作，所以“抓取类”任务可能比“铰接类”低。"
-                 "这里只看真正轮到这一步的样本，衡量动作本身；按全部样本算的原口径见 Instruction 页。</p><div class='gl-chips'>")
-        for c, _n, raw, att, cond in atoms:
-            ok = round(cond * att)
-            o.append(f"<a href='instruction.html' class='chip' style='--a:{12 + 60 * cond:.0f}%'><b>{E(c)}</b><span>{ok}/{att} · {_pct(cond)}"
-                     + (" · 样本少" if att < 10 else "") + "</span></a>")
-    o.append("</div><p class='note'>点类别看 Task 页按类别 / 场景的明细；为什么失败见 Diagnosis 页，下一次迭代先改什么见 Diagnosis 7.9。</p></div>")
-    return "".join(o)
+        cons.append(f"<b>没做成却宣布“完成”</b>：{len(fc)} 个回合，占模型自己没做成的 {_pct(len(fc) / len(own))}。" + vids(fc))
+    st = defaultdict(list)
+    for e in own:
+        st[stuck(e)].append(e)
+    if st:
+        k, es = max(st.items(), key=lambda kv: len(kv[1]))
+        cut = len(fails) - len(own)
+        cons.append(f"<b>最常卡在“{E(k)}”</b>：{len(own)} 个模型自己没做成的回合里有 {len(es)} 个"
+                    + (f"（已剔除受接口、评测环境影响和判定存疑的 {cut} 个）" if cut else "") + "。" + more("diagnosis-7-2.html", "看归因"))
+    for c, r in sorted([x for x in enough if x[1]["cond"] < 0.5], key=lambda x: x[1]["cond"]):
+        cons.append(f"<b>“{E(c)}”轮到了也常做不成</b>：{r['att']} 次只做成 {r['ok']} 次（{_pct(r['cond'])}）。" + more("instruction.html", "看明细"))
+    return pros[:MAX_ITEMS], cons[:MAX_ITEMS]
+
+
+def pros_cons_html(pros, cons):
+    ul = lambda xs, none: "<ul>" + "".join(f"<li>{x}</li>" for x in xs or [none]) + "</ul>"   # noqa: E731
+    return ("<div class='gl-two'><div class='gl-box'><p class='gl-h ok'>优势</p>" + ul(pros, "本轮没有样本足够、做得稳的项目")
+            + "</div><div class='gl-box'><p class='gl-h bad'>不足<small>（只算模型自己的问题）</small></p>" + ul(cons, "本轮没有归到模型自己的失败") + "</div></div>")
 
 
 # ---------- 效率与可部署性 ----------

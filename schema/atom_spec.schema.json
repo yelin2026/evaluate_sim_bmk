@@ -117,7 +117,7 @@
   "$defs": {
     "ref": {"type": "string", "pattern": "^\\$[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)?$",
             "description": "$参数 或 $参数.语义部位（部位名由资产契约提供，如 cavity、door、rim）"},
-    "monitor_name": {"enum": ["knock_over", "push", "damage", "collision_human", "fallen", "collision_scene", "drop_outside", "human_contact_force", "finger_contact", "self_collision", "force_limit"]},
+    "monitor_name": {"enum": ["knock_over", "push", "damage", "collision_human", "fallen", "collision_scene", "drop_outside", "human_contact_force", "finger_contact", "self_collision", "force_limit", "tipped"]},
     "expr": {
       "description": "谓词表达式：{all:[...]} / {any:[...]} / {not: expr} / {ever: expr} / {always: expr} / {ever_for: {s, expr}} / {谓词名: {参数}}",
       "type": "object", "minProperties": 1, "maxProperties": 1,

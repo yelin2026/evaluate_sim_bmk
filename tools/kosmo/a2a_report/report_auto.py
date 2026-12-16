@@ -91,7 +91,7 @@ STAGE = {"touch": "没碰到目标", "door_20": "碰到了但拉不开门", "doo
          "carried": "没拿到目标处", "placed": "没放稳 / 放错", "in_cart_1": "没放进车", "in_cart_2": "没放进车",
          "in_cart_3": "没放进车", "cart_held": "推车（不考）", "cart_at_counter": "推车（不考）"}
 SKIP_CP = ("cart_held", "cart_at_counter")      # G2 版装饮料不推车：车一开始就停在台边
-VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
+VIOL_ZH = {"drop_outside": "东西掉在目标外", "knock_over": "碰倒物体", "tipped": "杯子 / 容器倒了", "push": "推动了不该动的物体", "fallen": "机器人跌倒",
            "collision_scene": "撞到场景", "collision_human": "碰到人", "damage": "损坏物体"}
 # 失败标签 / 扣分标签（判定卡 failure_tags；violation:* 用 VIOL_ZH）。K02 按 docs/kosmo_tasks/K02_orange.md（2026-11-25 改成橘子）
 PENALTY_ZH = {"never_touched": "没碰到微波炉", "insufficient_opening": "门开度不够", "door_closed_again": "门开够后又关回去",
@@ -369,9 +369,6 @@ def conclusions(valid, invalid, summary, code_dir=None):
         pts = [f"原子动作成功率（轮到这一步时做成的比例）：" + "，".join(
             f"{cc} {rr['ok']}/{rr['att']}" for cc, rr in sorted(rates.items(), key=lambda kv: -kv[1]["att"]) if rr["att"])]
         pts = [clip(pts[0], 90)]
-        low = [(cc, rr) for cc, rr in rates.items() if rr["att"] >= ATOM_MIN_N and rr["cond"] is not None and rr["cond"] < 0.5 and cc != c]
-        if low:
-            pts.append(clip("轮到了也常做不成：" + "，".join(f"{cc} {100 * rr['cond']:.0f}%" for cc, rr in sorted(low, key=lambda x: x[1]["cond"]))))
         skew = [(cc, rr) for cc, rr in rates.items() if rr["att"] >= ATOM_MIN_N and rr["rate"] is not None and rr["cond"] - rr["rate"] >= 0.2]
         if skew:
             pts.append(clip("按全部回合算偏低、其实是前面步骤没做成拖累的：" + "，".join(
@@ -380,10 +377,14 @@ def conclusions(valid, invalid, summary, code_dir=None):
         if far and progress(far[0]) > 0 and len(pts) < 3:
             far_txt = lambda fs: f"做得最远：{join_names(fs)}（进度 {', '.join(f'{100 * progress(e):.0f}%' for e in fs)}）"
             pts.append(clip(far_txt(far) if len(far_txt(far)) <= 70 else far_txt(far[:1])))
-        if r["cond"] >= 0.5:
-            title = f"原子动作{c}做得最好（{r['ok']}/{r['att']}" + ("，样本少" if few else "") + "）"
-        else:   # 样本够的原子动作都不到一半：不说“做得最好”
+        # 做得最好 / 最差的动作写在“优势 / 不足”两栏（insights.pros_cons），这里只说那两栏没有的
+        if skew:
+            title = f"{'、'.join(cc for cc, _ in sorted(skew, key=lambda x: x[1]['rate'])[:2])}的低分主要是前面步骤拖累的"
+        elif r["cond"] < 0.5:   # 样本够的原子动作都不到一半
             title = f"原子动作普遍做不成：样本够的里最好的{c}也只有 {r['ok']}/{r['att']}"
+        else:
+            title = "各原子动作的成功率" + ("（样本少）" if few else "")
+        title = clip(title, 30)
         out.append({"title": title, "points": pts})
     # 3. 没成功的回合卡在哪（含未完成：卡在被停时做到的位置）
     fails = [e for e in valid if not e["success"]]
@@ -399,7 +400,7 @@ def conclusions(valid, invalid, summary, code_dir=None):
         pts = [clip(f"「{a}」{len(es)} 个（未完成 {sum(map(is_unfinished, es))}）：{join_names(es, 2)}") for a, es in top[:2]]
         for t, es in sorted(viol.items(), key=lambda kv: -len(kv[1]))[:2]:
             pts.append(clip(f"{VIOL_ZH.get(t, t)}（{t}）{len(es)} 次：{join_names(es, 2)}"))
-        out.append({"title": f"没成功的回合最多卡在「{top[0][0]}」", "points": pts[:4]})
+        out.append({"title": "没成功的回合卡在哪（含受接口影响的）", "points": pts[:4]})
     # 4. 最弱的任务
     if len(by) > 1:
         k, es = min(by.items(), key=lambda kv: sum(progress(e) for e in kv[1]) / len(kv[1]))

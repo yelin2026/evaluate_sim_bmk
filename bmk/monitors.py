@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Set, Type
 
-from .predicates import EvalContext
+from .predicates import EvalContext, tilted
 from .state import tilt_increase_deg
 
 
@@ -261,6 +261,29 @@ class DropOutside(Monitor):
         return False
 
 
+class Tipped(Monitor):
+    """要求全程立着的被操作物体（装了饮料的杯子）倒了：竖直轴偏离世界竖直方向 ≥ tilt_deg。参数 obj 支持 $引用。
+
+    knock_over 跳过 related 物体，所以手里 / 台面上的杯子倒了它不报；这条由规格卡点名要监控的物体（2026-12-16 取热饮：
+    杯子倒在台面上只打了失败标签，回合继续跑，夹起躺着的杯子还拿到了后面检查点的分）。
+    一旦倾斜过就不可挽回（之后扶正也算），但晚 confirm_s 才报：从台面边翻落到地上约 0.4 s，归 drop_outside。"""
+    name = "tipped"
+    defaults = {"tilt_deg": 30.0, "confirm_s": 1.0}
+
+    def update(self, ctx):
+        oid = ctx.obj(self.p["obj"])
+        if oid in self.fired or oid not in ctx.now.objects:
+            return []
+        t0 = self.__dict__.get("_t0")
+        if t0 is None:
+            if not tilted(ctx, oid, self.p["tilt_deg"], absolute=True):
+                return []
+            t0 = self._t0 = ctx.now.t
+        if ctx.now.t - t0 < self.p["confirm_s"] - 1e-9:
+            return []
+        return [self._event(ctx, oid, tipped_t=round(t0, 3), limit_deg=self.p["tilt_deg"])]
+
+
 class Fallen(Monitor):
     name = "fallen"
 
@@ -338,7 +361,7 @@ class ForceLimit(Monitor):
 
 MONITORS: Dict[str, Type[Monitor]] = {m.name: m for m in
                                       [KnockOver, Push, LooseDisturbed, Damage, DropOutside, Fallen, CollisionScene, CollisionHuman,
-                                       HumanContactForce, FingerContact, SelfCollision, ForceLimit]}
+                                       HumanContactForce, FingerContact, SelfCollision, ForceLimit, Tipped]}
 
 
 def build_monitors(spec_violations: list, related: Set[str]) -> List[Monitor]:

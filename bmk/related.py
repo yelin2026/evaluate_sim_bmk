@@ -2,7 +2,8 @@
 
 J4 违规监控对它们的语义（两者互补，同一物体不会两边都漏）：
 - knock_over / push / loose_disturbed 不监控 related 物体：被抓起来时本来就会倾斜、移动；
-- drop_outside 只监控 related 物体：被操作的物体掉到地上判失败；无关物体掉落由 knock_over 的 drop_m 判。
+- drop_outside 只监控 related 物体：被操作的物体掉到地上判失败；无关物体掉落由 knock_over 的 drop_m 判；
+- 被操作物体要求全程立着的（装了饮料的杯子），卡里另写 tipped: {obj: $obj}，否则它倒了不算违规。
 
 2026-12-01（能力冒烟 BMK 问题 related 漏写）：related 漏写时判反：正常抓起的积木在手里转 32° 被判 knock_over（致命），
 目标掉到地上又不报 drop_outside。框架层改为：
