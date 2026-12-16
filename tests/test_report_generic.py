@@ -55,3 +55,11 @@ def test_handle_is_a_grasp_target():
     assert task_objs("serve_hot_drink", b, {"opened": 1, "lifted": 2}) == (["HotCup"], ["HotCup", "Microwave"])
     assert task_objs("open", {"art": "Microwave"}, {"opened": 1}) == ([], ["Microwave"])
     assert task_objs("pick", {"obj": "Cup"}, {"lifted": 2}) == (["Cup"], ["Cup"])
+
+
+def test_going_back_with_an_open_gripper_is_noticing():
+    from diag_data import BACK_RE
+    assert BACK_RE.search("lower the open right gripper over the paper cup on the counter")
+    assert BACK_RE.search("reposition the open right gripper above and behind the paper cup")
+    assert not BACK_RE.search("carry the paper cup to the round table")
+    assert not BACK_RE.search("open the gripper")

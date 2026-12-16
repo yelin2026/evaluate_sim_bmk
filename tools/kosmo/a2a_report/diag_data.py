@@ -27,6 +27,8 @@ MODULES = {
 }
 MODULE_SHORT = {k: v.split("（")[0] for k, v in MODULES.items()}
 
+# 滑脱后的下一步就张着夹爪回去够东西，也是察觉了（12-16：取热饮 6 次滑脱有 5 次这样，没写“滑了”就被记成没察觉）
+BACK_RE = re.compile(r"\bopen (?:right |left )?gripper\b.{0,60}\b(?:over|around|onto|above|behind|beside|down|to)\b", re.I | re.S)
 AWARE_RE = re.compile(r"\b(drop|dropped|dropping|fell|fallen|falling|slip|slipped|slipping|lost|losing|no longer (?:held|holding|in)|"
                       r"not (?:held|holding|grasped|in (?:the )?gripper)|missed|empty|on the floor|rolled|rolling|knocked|tipped|"
                       r"tilted|toppled|escaped|released (?:unintentionally|accidentally)|without (?:grasping|capturing|holding))\b", re.I)
@@ -377,7 +379,7 @@ def episode_diag(segs, raw, row, bindings):
             continue
         nx = dec_after(e["t"], 2)
         txt = " ".join((d["reason"] + " " + d.get("evidence", "")) for d in nx)
-        aware.append({"t": e["t"], "type": e["type"], "obj": e["obj"], "noticed": bool(AWARE_RE.search(txt)) if nx else None,
+        aware.append({"t": e["t"], "type": e["type"], "obj": e["obj"], "noticed": bool(AWARE_RE.search(txt) or (e["type"] == "slip" and BACK_RE.search(nx[0]["instruction"] or ""))) if nx else None,
                       "next_t": nx[0]["t"] if nx else None, "next_instruction": nx[0]["instruction"] if nx else None,
                       "next_reason": nx[0]["reason"][:300] if nx else None,
                       "moving": (e.get("base_speed") or 0) > 0.05 or abs(e.get("yaw_rate") or 0) > 5})
