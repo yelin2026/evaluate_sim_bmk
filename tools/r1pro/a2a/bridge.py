@@ -86,6 +86,11 @@ def parse_args(argv=None):
     ap.add_argument("--base-stall-s", type=float, default=1.0,
                     help="base moved less than 5 mm / 0.5 deg for this long before the goal: blocked by something. Stop "
                          "waiting, hold the base where it is and tell the planner (state base_blocked)")
+    ap.add_argument("--carry-v", type=float, default=0.2, help="base speed (m/s) while a gripper is closed")
+    ap.add_argument("--carry-w", type=float, default=25.0, help="base turn rate (deg/s) while a gripper is closed")
+    ap.add_argument("--arm-stall-rad", type=float, default=0.12,
+                    help="an arm joint this far from its target after the rows were played: the arm is held by something, "
+                         "tell the planner (state arm_blocked)")
     ap.add_argument("--base-tol-m", type=float, default=0.05)
     ap.add_argument("--base-tol-deg", type=float, default=5.0)
     ap.add_argument("--jpeg-quality", type=int, default=95)
@@ -260,6 +265,28 @@ class Bridge:
             st["base_blocked"] = [1 if blocked else 0]      # 1 = the last base_move was stopped by an obstacle
         return st
 
+    @staticmethod
+    def next_base(path, n):
+        """(n rows of the paced path, the rest)"""
+        rows = [[round(v, 5) for v in p] for p in path[:n]]
+        return rows + [rows[-1]] * (n - len(rows)), path[n:]
+
+    @staticmethod
+    def carry_path(start, goal, v, w, hz):
+        """world [x, y, yaw_deg] targets, one per row, at v m/s and w deg/s: the runner alone turns at up to 90 deg/s, which
+        throws a held object out of the gripper"""
+        dyaw = (goal[2] - start[2] + 180.0) % 360.0 - 180.0
+        n = max(1, math.ceil(max(math.hypot(goal[0] - start[0], goal[1] - start[1]) / v, abs(dyaw) / w) * hz))
+        return [[start[0] + (goal[0] - start[0]) * i / n, start[1] + (goal[1] - start[1]) * i / n,
+                 start[2] + dyaw * i / n] for i in range(1, n)] + [list(goal)]
+
+    @staticmethod
+    def arm_lag(obs, last_cmd):
+        """[left, right] largest |target - measured| arm joint angle (rad) once the issued rows have been played"""
+        idx = {n: i for i, n in enumerate(obs["joint_names"])}
+        return [max((abs(last_cmd[n] - float(obs["q"][idx[n]])) for n in R.ARM[s] if n in idx and n in last_cmd),
+                    default=0.0) for s in R.SIDES]
+
     def arrived(self, err):
         return math.hypot(err[0], err[1]) <= self.args.base_tol_m and \
             abs(math.degrees(err[2])) <= self.args.base_tol_deg
@@ -284,6 +311,7 @@ class Bridge:
         queue, names, errors, done_after, n_dec = [], None, 0, False, 0
         last_cmd = {}              # joint -> last target sent to the runner (rate limit reference)
         base_goal, base_sent, base_wait_until, start_pose, rate_checked = None, None, None, None, False
+        base_path, base_last, stopped = [], None, False      # paced base targets still to send (carrying something)
         last_move, blocked, unblock = None, False, None      # (t, pose) of the last base motion; stall flag; hold pose
         try:
             for msg in ws:
@@ -318,7 +346,7 @@ class Bridge:
                     step = relative(last_move[1], pose) if last_move else None
                     if step is None or math.hypot(step[0], step[1]) > 0.005 or abs(math.degrees(step[2])) > 0.5:
                         last_move = (t_now, pose)
-                    blocked = not self.arrived(err) and t_now - last_move[0] >= a.base_stall_s
+                    blocked = not self.arrived(err) and (stopped or t_now - last_move[0] >= a.base_stall_s)
                     if not self.arrived(err) and not blocked and t_now < base_wait_until:
                         ws.send(msgpack.packb({"joint_names": [], "q": [[] for _ in range(a.base_wait_rows)]},
                                               use_bin_type=True))
@@ -332,7 +360,10 @@ class Bridge:
                 if not queue and not done_after:
                     t0 = time.time()
                     idx = {n: i for i, n in enumerate(obs["joint_names"])}
-                    req = self.to_request(obs, self.base_states(obs, base_sent, start_pose, blocked))
+                    lag = self.arm_lag(obs, last_cmd)
+                    st = self.base_states(obs, base_sent, start_pose, blocked)
+                    st["arm_blocked"] = [1 if v > a.arm_stall_rad else 0 for v in lag]
+                    req = self.to_request(obs, st)
                     waited, backoff = 0.0, 60.0
                     while True:
                         a2a.send(msgpack.packb(req, use_bin_type=True))
@@ -350,6 +381,8 @@ class Bridge:
                            "wall_s": round(time.time() - t0, 1),
                            "base_pose": [round(v, 3) for v in (obs.get("base_pose") or [])],
                            "hand": {s: round(self.closure(obs, s), 2) for s in R.SIDES}}
+                    if any(st["arm_blocked"]):
+                        rec["arm_blocked"] = {s: round(v, 3) for s, v in zip(R.SIDES, lag) if v > a.arm_stall_rad}
                     if waited:
                         rec["backend_waited_s"] = round(waited)
                     if self.clamped:
@@ -383,7 +416,18 @@ class Bridge:
                                    episode_done=done_after, **summary(meta))
                         if base_goal is not None:
                             rec["base_goal"] = [round(v, 4) for v in base_goal]
+                            if queue and max(queue[-1][1]) > 0.5:
+                                base_path = self.carry_path(list(obs["base_pose"]), base_goal, a.carry_v, a.carry_w,
+                                                            a.control_hz)
+                                queue = queue + [queue[-1]] * (len(base_path) - len(queue))
+                                rec["carry_rows"] = len(base_path)
                         self.log(rec)
+                if base_path and base_sent is not None and base_goal is None:      # on the paced path: still following?
+                    off = relative(list(obs["base_pose"]), base_last)
+                    if math.hypot(off[0], off[1]) > 0.15 or abs(math.degrees(off[2])) > 20.0:
+                        base_path, queue = [], queue[:1]                           # no: stop here, report below
+                        unblock = [round(v, 5) for v in obs["base_pose"]]
+                        stopped = True
                 if queue:
                     part, queue = queue[: a.max_rows], queue[a.max_rows:]
                     if part[0] is None:      # hold after an error: empty q rows keep the runner's last targets
@@ -395,9 +439,16 @@ class Bridge:
                         last_cmd.update(zip(names, part[-1][0]))
                     if base_goal is not None:
                         act["base"] = [[round(v, 5) for v in base_goal]] * len(part)
+                        if base_path:
+                            act["base"], base_path = self.next_base(base_path, len(part))
+                            base_last = act["base"][-1]
                         base_sent, base_goal = base_goal, None
                         base_wait_until = (obs.get("t") or 0) + a.base_wait_s
-                        last_move, blocked, unblock = None, False, None
+                        last_move, blocked, unblock, stopped = None, False, None, False
+                    elif base_path:
+                        act["base"], base_path = self.next_base(base_path, len(part))
+                        base_last = act["base"][-1]
+                        base_wait_until = (obs.get("t") or 0) + a.base_wait_s
                     elif unblock is not None:
                         act["base"], unblock = [unblock] * len(part), None
                 if done_after and not queue:

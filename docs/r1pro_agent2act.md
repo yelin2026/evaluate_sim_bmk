@@ -75,5 +75,14 @@ CODE=$PWD bash tools/r1pro/a2a/smoke.sh <project> <layout> <out_dir> 18941 wave
   直立时右夹爪朝下只够到前方 0.3 m，弯腰后到 0.7–0.8 m。
 - **逆解**：当前姿态附近找不到解时，再从 8 组起始手臂姿态找；关节上下限留 0.05 rad，和 bridge 的 `--arm-limit-margin` 一致。
 - **底盘受阻**：bridge 发现底盘推不动就停，并把 `base_blocked` / `base_goal_err` / `base_goal_done` 送到模型。
+- **拿着东西时底盘减速**：夹爪合着就按 0.2 m/s、25°/s 走（`--carry-v` / `--carry-w`，和参考解一致）；以前直接发终点，
+  底盘以 90°/s 转身，会把夹着的瓶子甩掉。
+- **深度查询**（12-16，夹爪版）：`enable_raw_depth_query: true`、`send_raw_depth_image: false`，和 Agent2Act 官方配置一致；右手腕相机也给深度（没有深度时 Agent2Act 会把它的标定标成不可用）。之前关着是沿用了 Claude 转发桥的配置（桥不支持工具调用）。关着时 15 个回合里模型估的瓶子位置水平误差中位数 6.3 cm，夹爪每侧余量约 1.7 cm。
+- **甩臂检查**（12-16）：逆解换了抬肘姿势时，关节插值会让手偏离直线最多 0.9 m。备选姿势按手扫过的距离挑；偏离超过 0.25 m，
+  且夹爪合着 / 起止不到 0.25 m / 比两端低 3 cm 以上的动作直接拒绝，原因返回给模型。
+- **提示只写接口事实**（12-16）：`torso.py` 加给模型的文字不写操作建议，评测时所有模型用同一份。
+- **测距工具要一致**：Claude 的接入方式用不了 `enable_raw_depth_query`；跨模型比较时要么都开，要么都关。
+- **手臂受阻**：一段动作放完后，手臂关节离目标仍超过 0.12 rad（`--arm-stall-rad`），就把 `arm_blocked` [左, 右] 送到模型；
+  常见原因是手臂向外张开时顶到镜头外的墙。
 - **夹爪版**：机型 `r1pro_gripper`，相机 `configs/r1pro_gripper_interface.yaml`，用 `tools/r1pro/a2a/manifest_episode.sh` 跑评测包里的任务。
 - **验证情况**：夹爪版用 Gemini 跑过 3 个回合，模型都会自己弯腰（任务都没通过）。双灵巧手版共用这套代码，加弯腰后还没上仿真。
