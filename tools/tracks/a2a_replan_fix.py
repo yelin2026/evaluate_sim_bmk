@@ -120,9 +120,30 @@ def install() -> bool:
     return True
 
 
+def diagnostics_off() -> bool:
+    """不让模型在每次决策后面再写一份诊断说明（Agent2Act 的 diagnostic_mode）。它不参与控制，却占回答文字的七成：同一批请求出决策
+    45 s -> 20 s，首选动作的差别在模型自己的随机波动以内（2026-12-16，用户定：所有模型一律关）。配置文件里写 true 也按关处理，
+    免得各机型、各模型不一致；A2A_DIAGNOSTICS=1 时按配置文件。"""
+    if os.environ.get("A2A_DIAGNOSTICS", "0") == "1":
+        return False
+    import agent2act.adapters.planners.responses as R
+    init = R.ResponsesPlanner.__init__
+    if "diagnostic_mode" not in inspect.signature(init).parameters:
+        raise RuntimeError("Agent2Act changed: ResponsesPlanner has no diagnostic_mode")
+
+    def quiet(self, *a, **k):
+        k["diagnostic_mode"] = False
+        init(self, *a, **k)
+
+    R.ResponsesPlanner.__init__ = quiet
+    print("a2a_replan_fix: diagnostics report off", flush=True)
+    return True
+
+
 def main():
     sys.path.insert(0, "src")
     install()
+    diagnostics_off()
     rest = sys.argv[1:]
     if rest[0] == "-m":
         sys.argv = rest[1:]

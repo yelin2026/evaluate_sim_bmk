@@ -70,7 +70,7 @@
   "concise_tracking_feedback": true,
   "current_observation_only": true,
   "decision_history_turns": 6,
-  "diagnostic_mode": true,
+  "diagnostic_mode": false,
   "enable_depth_measurement": false,
   "enable_raw_depth_query": true,
   "history_frames": 0,

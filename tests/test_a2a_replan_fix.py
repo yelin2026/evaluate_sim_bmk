@@ -127,5 +127,6 @@ print("SEARCH", N.NumericalIK._search.__name__, "ARGS", sys.argv[1:])
         return r.stdout
 
     out = go()
-    assert "SEARCH inset ARGS ['--port', '1']" in out and out.count("DIAG True True") == 3
+    assert "SEARCH inset ARGS ['--port', '1']" in out and out.count("DIAG False False") == 3
     assert "SEARCH _search" in go(A2A_REPLAN_FIX="0")
+    assert go(A2A_DIAGNOSTICS="1").count("DIAG True True") == 3
