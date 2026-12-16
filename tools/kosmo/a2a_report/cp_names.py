@@ -98,6 +98,11 @@ def label(expr, names=None) -> str:
         return f"{who}转过 ≥ {abs(v):g}°"
     if k == "in_local_box":
         return f"{o()}放进{_obj(a.get('frame'), names)}"
+    if k == "local_box_count_ge":       # 扫地 / 收纳类：几件东西进到容器里
+        objs = [_obj(x, names) for x in a.get("objs") or []]
+        n = int(float(a.get("n") or 0))
+        more = f"（≥ {n} 个）" if len(objs) > 1 and n else ""
+        return f"{'、'.join(objs) or '目标'}进到{_obj(a.get('frame'), names)}里{more}"
     if k == "on_polygon":
         return f"{o()}放到目标台面上"
     if k == "near_polygon":

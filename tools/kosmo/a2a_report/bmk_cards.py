@@ -197,6 +197,11 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
                                "video_note": err and f"录像转码失败：{err}", "duration": dur, "marks": marks})
         out["specs"][spec] = rec
         print(f"[bmk_cards] {spec}: 成功 {'有' if s else '无'} · 没成功 {'有' if f else '无'} · 示范 {'有' if rec['ref'] else '无'}", flush=True)
+    # 逐回合的“经过”（人看过录像和记录后写的一句话）：数据目录里放 notes.json {回合目录名: 文字}，显示在录像下面
+    if (D / "notes.json").exists():
+        notes = json.load(open(D / "notes.json", encoding="utf-8"))
+        for spec, es in by.items():
+            out["specs"][spec]["notes"] = {e["task"]: notes[e["task"]] for e in es if notes.get(e["task"])}
     json.dump(out, open(clips / "cards.json", "w"), ensure_ascii=False, indent=1)
     return out
 
@@ -335,7 +340,7 @@ def ordered_groups(specs, task_cat, code=None, split=True):
     return [(c, sorted(g[c], key=key)) for c in sorted(g, key=lambda c: min(key(k) for k in g[c]))]
 
 
-def _caption(x, ok_pill, ref_s):
+def _caption(x, ok_pill, ref_s, nth=None, note=None):
     """回合录像下面的文字：结果、进度（每个检查点达成时刻）、卡在哪、用时（12-15：沿用原“出错视频”页的视频 + 文字格式）。"""
     sub = x.get("subtasks") or {}
     g = sum(v is not None for v in sub.values())
@@ -347,11 +352,13 @@ def _caption(x, ok_pill, ref_s):
             steps.append(f"<span class='n'>✗ {E(cp_name(x, c))}</span>"); miss = True
         else:
             steps.append(f"<span class='g'>{E(cp_name(x, c))}</span>")
-    o = [f"<div class='r1'><b>布局 {E(x['layout'])}</b> {ok_pill(x)} <span class='pg'>进度 {g}/{len(sub)}</span></div>",
+    o = [f"<div class='r1'><b>布局 {E(x['layout'])}{f' · 第 {nth} 回合' if nth else ''}</b> {ok_pill(x)} <span class='pg'>进度 {g}/{len(sub)}</span></div>",
          "<div class='r2'>" + " → ".join(steps) + "</div>"]
     if not x["success"]:
         ff = first_failed(x)
         o.append(f"<div class='r3'>卡在：{E(cp_name(x, ff) if ff else '—')}（{E(fail_label(x))}）</div>")
+    if note:
+        o.append(f"<div class='r5'>经过：{E(note)}</div>")
     viol = [VIOL_ZH.get(v.get("type") if isinstance(v, dict) else str(v), str(v)) for v in x.get("violations") or []]
     o.append(f"<div class='r4'>仿真用时 {_s(x.get('sim_s'))}（时限 {_s(x.get('t_max_s'))}"
              + (f"，同布局参考解 {_s(ref_s)}" if ref_s else "") + "）" + (f" · 违规：{E('、'.join(viol))}" if viol else "") + "</div>")
@@ -388,11 +395,16 @@ def _card(k, es, rec, task_zh, ok_pill):
     else:
         o.append(f"<div class='none'>{E(rec.get('ref_note') or '没有参考解录像')}</div>")
     o.append(f"<h4 class='sec'>被测模型的回合录像 <small>{len(es)} 个回合，成功 {ok} 个</small></h4><div class='clips'>")
-    for x in sorted(es, key=lambda x: (not x["success"], -progress(x), x["layout"])):
+    lays = defaultdict(list)            # 同一布局跑了几个回合：标第几回合（按回合目录名的顺序）
+    for x in sorted(es, key=lambda x: x["task"]):
+        lays[x["layout"]].append(x["task"])
+    notes = rec.get("notes") or {}
+    for x in sorted(es, key=lambda x: (not x["success"], -progress(x), x["layout"], x["task"])):
+        same = lays[x["layout"]]
         fv = allv.get(x["task"])
         vid = (f"<video src='clips/{E(fv)}' controls muted playsinline preload='none'></video>" if fv
                else "<div class='none'>这个回合没有录像</div>")
-        o.append(f"<figure id='ep-{E(x['task'])}'>{vid}<figcaption>{_caption(x, ok_pill, refs.get(x['layout']))}</figcaption></figure>")
+        o.append(f"<figure id='ep-{E(x['task'])}'>{vid}<figcaption>{_caption(x, ok_pill, refs.get(x['layout']), same.index(x['task']) + 1 if len(same) > 1 else None, notes.get(x['task']))}</figcaption></figure>")
     o.append("</div></section>")
     return "".join(o)
 

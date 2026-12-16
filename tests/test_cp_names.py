@@ -38,3 +38,18 @@ def test_report_shows_the_instruction_the_run_used(tmp_path):
     assert run_instruction(tmp_path) is None
     (tmp_path / "agent2act.jsonl").write_text("x\n" + json.dumps({"a": 1}) + "\n" + json.dumps({"episode": ["id", "r1pro", "put it there"]}) + "\n")
     assert run_instruction(tmp_path) == "put it there"
+
+
+def test_swept_into_a_container():
+    names = {"d1": "可乐罐", "d2": "纸团", "pan": "簸箕"}
+    assert label({"local_box_count_ge": {"objs": ["$d1"], "frame": "$pan", "n": 1}}, names) == "可乐罐进到簸箕里"
+    assert label({"local_box_count_ge": {"objs": ["$d1", "$d2"], "frame": "$pan", "n": 2}}, names) == "可乐罐、纸团进到簸箕里（≥ 2 个）"
+
+
+def test_card_caption_names_the_round_and_the_note():
+    from bmk_cards import _caption
+    e = {"layout": "L0", "success": False, "subtasks": {"a": None}, "cp_zh": {"a": "抓住"}, "violations": [], "sim_s": 3.0, "t_max_s": 9.0,
+         "failure_tags": [], "end_class": "failed", "task": "x_r2", "spec": "x"}
+    h = _caption(e, lambda x: "", None, 2, "转身时碰倒")
+    assert "布局 L0 · 第 2 回合" in h and "经过：转身时碰倒" in h
+    assert "第" not in _caption(e, lambda x: "", None)
