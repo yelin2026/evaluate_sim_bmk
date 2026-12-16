@@ -12,6 +12,8 @@ export BMK_REPORT_DATA="${BMK_REPORT_DATA:-$D}"
 "$PY" "$HERE/build_meta.py" "$D" >/dev/null
 # Diagnosis 7.9 诊断结论：大模型按本页数据写（数据没变就沿用上次的；失败不拦报告，页面写明原因）
 "$PY" "$HERE/diag_llm.py" "$D" || echo "[make_reports] 诊断结论没写成（diag_llm.py），报告照出"
+# 逐个 BMK 卡片的素材（代表回合 + 参考解录像放到 clips/card_*.mp4 / ref_*.mp4（原画，不压缩），clips/cards.json）；已转过的不重转
+"$PY" "$HERE/bmk_cards.py" "$D" --ffmpeg "${FFMPEG:-ffmpeg}" || echo "[make_reports] 逐个 BMK 卡片素材没出成（bmk_cards.py），卡片页会写原因"
 "$PY" "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
 # 创建这批 BMK 时的报告（build_meta.py 找到的）：链接到 five_layer/bmk_report/，版本表“评测集”指向它（视频 100+ MB，不拷）
 CR=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bmk_create_report_dir") or "")' "$D/meta.json")
@@ -20,6 +22,7 @@ if [ -n "$CR" ] && [ -d "$CR" ]; then ln -sfn "$CR" "$OUT/five_layer/bmk_report"
 mkdir -p "$OUT/five_layer/clips"   # 只拷报告里引用的片段（pick_clips.py 出的 _fail / _success；旧数据是 _last11s），不拷全长视频
 rm -f "$OUT/five_layer/clips/"*.mp4   # 清掉上次留下的片段（选片变了不残留）
 cp -f "$D"/clips/*_fail.mp4 "$D"/clips/*_success.mp4 "$D"/clips/*_last11s.mp4 "$OUT/five_layer/clips/" 2>/dev/null || true
+cp -fl "$D"/clips/card_*.mp4 "$D"/clips/ref_*.mp4 "$OUT/five_layer/clips/" 2>/dev/null || cp -f "$D"/clips/card_*.mp4 "$D"/clips/ref_*.mp4 "$OUT/five_layer/clips/" 2>/dev/null || true   # 原画录像大：同盘先硬链
 # 单文件版（视频内嵌）：发给打不开 claude.ai 链接的人
 "$PY" "$HERE/standalone.py" "$OUT/five_layer/index.html" "$OUT/five_layer_standalone.html"
 "$PY" "$HERE/standalone.py" "$OUT/pipeline/index.html" "$OUT/pipeline_standalone.html"

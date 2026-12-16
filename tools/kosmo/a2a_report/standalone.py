@@ -14,6 +14,10 @@ from pathlib import Path
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 base = src.parent
 missing, n = [], 0
+# 视频原画（12-15 起不压缩）总共可达几个 GB：内嵌到上限为止，超出的不内嵌（单文件里那几段放不了，正式报告里能放）
+import os
+VIDEO_BUDGET = float(os.environ.get("STANDALONE_VIDEO_MB", "300")) * 1e6
+used, skipped = [0.0], []
 
 
 def inline(m):
@@ -26,6 +30,11 @@ def inline(m):
         missing.append(path)
         return m.group(0)
     mt = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+    if mt.startswith("video/"):
+        if used[0] + f.stat().st_size > VIDEO_BUDGET:
+            skipped.append(path)
+            return m.group(0)
+        used[0] += f.stat().st_size
     n += 1
     return f"{attr}={q}data:{mt};base64,{base64.b64encode(f.read_bytes()).decode()}{q}"
 
@@ -42,12 +51,13 @@ if pj.exists():
             head = h[:m.start()]                                  # title、字体、样式（各页相同），只留总览页的
         body = h[m.start():]
         for f2, hs in to_hash.items():
-            body = body.replace(f"href='{f2}'", f"href='{hs}'")
+            body = body.replace(f"href='{f2}'", f"href='{hs}'").replace(f"href='{f2}#", "href='#")
         parts.append(f"<div class='pg' id='pg-{sid}' data-pg='{sid}'" + ("" if i == 0 else " hidden") + f">{body}</div>")
     first = pages[0][0]
     router = ("<script>(()=>{const ids=" + json.dumps([p[0] for p in pages]) + ";const show=()=>{const h=location.hash.slice(1);"
-              f"const id=ids.includes(h)?h:'{first}';document.querySelectorAll('.pg').forEach(d=>d.hidden=d.dataset.pg!==id);"
-              "window.scrollTo(0,0);"
+              "const el=h&&!ids.includes(h)?document.getElementById(h):null;"
+              f"const id=ids.includes(h)?h:(el&&el.closest('.pg')?el.closest('.pg').dataset.pg:'{first}');document.querySelectorAll('.pg').forEach(d=>d.hidden=d.dataset.pg!==id);"
+              "if(el)el.scrollIntoView();else window.scrollTo(0,0);"
               "document.querySelectorAll('.pg[hidden] video').forEach(v=>v.pause());};"
               "addEventListener('hashchange',show);show();})();</script>")
     html = head + "".join(parts) + router
@@ -60,4 +70,5 @@ html = re.sub(r"<a href=(['\"])(?!https?:|#)[^'\"]*\1>(.*?)</a>", r"\2（另见�
 if "<meta charset" not in html:
     html = "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" + html
 dst.write_text(html, encoding="utf-8")
-print(f"wrote {dst}  内嵌 {n} 个文件，{dst.stat().st_size / 1e6:.1f} MB" + (f"；缺 {len(missing)} 个：{missing[:5]}" if missing else ""))
+print(f"wrote {dst}  内嵌 {n} 个文件，{dst.stat().st_size / 1e6:.1f} MB" + (f"；缺 {len(missing)} 个：{missing[:5]}" if missing else "")
+      + (f"；{len(skipped)} 段视频超出内嵌上限 {VIDEO_BUDGET / 1e6:.0f} MB 没内嵌（STANDALONE_VIDEO_MB 可调）" if skipped else ""))

@@ -41,7 +41,22 @@ def _f(x, n=2):
 
 
 # ---------- 决策记录 ----------
-def decisions_of(segs):
+BASE_KEYS = {"base_move", "navigate_to", "push_base"}                       # 会动底盘的动作
+GRIP_KEYS = {"grippers", "open_gripper", "close_gripper", "set_gripper"}    # 只动夹爪的动作
+
+
+def _action_keys(motion):
+    """一次决策里用到的动作名：原子动作写在 candidates[0]，技能轨写在 waypoints（每个路点一个技能）。
+    12-16 以前只看 candidates，技能轨的底盘决策恒为 0。"""
+    cs = motion.get("candidates") or [{}]
+    ks = {k for k, v in (cs[0] or {}).items() if v not in (None, [], {})}
+    for w in motion.get("waypoints") or []:
+        if isinstance(w, dict):
+            ks |= {k for k, v in w.items() if v not in (None, [], {})}
+    return ks
+
+
+def decisions_of(segs, req_files=None):
     """segs: [(回合目录, 该段第一帧之前的控制步偏移)]。返回每次下发 / 被拒的决策，按发生顺序。"""
     out = []
     for ep, step_off in segs:
@@ -50,20 +65,21 @@ def decisions_of(segs):
             continue
         cum = step_off
         diag_txt, http_err, cand_keys = {}, Counter(), {}
-        rejected = []
+        rejected, reqs = [], []
         for line in open(f, encoding="utf-8", errors="ignore"):
             try:
                 d = json.loads(line)
             except Exception:
                 continue
             k, x = d.get("kind"), d.get("data") or {}
-            if k == "decision-diagnostics":
+            if k == "simulator-request":
+                reqs.append((d.get("inference_id"), str(d.get("artifact_path") or "")))
+            elif k == "decision-diagnostics":
                 rep = x.get("report") or {}
                 diag_txt[x.get("sequence")] = " ".join(str(ev.get("finding", "")) for ev in rep.get("evidence") or [])[:1200]
             elif k == "planner-output-decision":
                 dec = x.get("decision") or {}
-                cs = (dec.get("motion") or {}).get("candidates") or [{}]
-                cand_keys[x.get("sequence")] = set((cs[0] if cs else {}).keys())
+                cand_keys[x.get("sequence")] = _action_keys(dec.get("motion") or {})
             elif k == "llm-http-error":
                 http_err[x.get("sequence")] += 1
             elif k == "runtime-event":
@@ -73,22 +89,24 @@ def decisions_of(segs):
                     steps = int(x.get("issued_steps") or 0)
                     dec = x.get("decision") if isinstance(x.get("decision"), dict) else {}
                     c0 = cand_keys.get(seq) or cand_keys.get(int(seq) if str(seq).isdigit() else seq) or set()
-                    out.append({"seq": int(seq) if str(seq).isdigit() else seq, "step0": cum, "steps": steps,
+                    out.append({"seq": int(seq) if str(seq).isdigit() else seq, "step0": cum, "steps": steps, "iid": d.get("inference_id"),
                                 "instruction": (x.get("instruction") or "")[:220],
                                 "reason": (x.get("reason") or "")[:700],
                                 "status": (dec.get("status") if isinstance(dec, dict) else None) or "continue",
-                                "base": "base_move" in c0, "waist": "waist_yaw" in c0,
+                                "base": bool(c0 & BASE_KEYS), "waist": "waist_yaw" in c0,
                                 "arm": "left" if "left_pose" in c0 else ("right" if "right_pose" in c0 else None),
-                                "gripper_only": bool(c0) and c0 <= {"grippers"},
+                                "gripper_only": bool(c0) and c0 <= GRIP_KEYS,
                                 "rejected_before": len([r for r in rejected if r == seq]),
                                 "latency_s": None})
                     cum += steps
                 elif st == "rejected":
                     rejected.append(seq)
-                    out.append({"seq": int(seq) if str(seq).isdigit() else seq, "step0": cum, "steps": 0, "rejected": True,
+                    out.append({"seq": int(seq) if str(seq).isdigit() else seq, "step0": cum, "steps": 0, "rejected": True, "iid": d.get("inference_id"),
                                 "error": _rej_kind(str(x.get("error") or "")), "latency_s": _f(x.get("latency_s"), 1)})
                 elif st == "episode_done":
                     pass
+        if req_files is not None:
+            req_files += [(i, ep / "agent2act.trace" / a.split("agent2act.trace/", 1)[1]) for i, a in reqs if "agent2act.trace/" in a]
         for o in out:
             if o.get("rejected"):
                 continue
@@ -120,16 +138,41 @@ def _closed(st):
     return {arm: bool(g.get("closed")) for arm, g in (st.get("grippers") or {}).items()}
 
 
+def _finger(st, arm):
+    """这只手的主动手指关节读数（关节名里带 gripper 和 _l_ / _r_）；机型没有这种关节时返回 None。"""
+    k = f"_{arm[:1]}_"
+    return next((v for n, v in (st.get("joints") or {}).items() if n.startswith("robot.") and "gripper" in n and k in n and v is not None), None)
+
+
 def _door_deg(st, mw):
     v = (st.get("joints") or {}).get(f"{mw}.door")      # 契约 Microwave.door 已是角度（0–106°，K01.yaml）
     return None if v is None else abs(v)
 
 
-def state_series(raw, kid, bindings, dt=1.0):
+def task_objs(kid, bindings, subtasks=None):
+    """(要拿在手里的物体, 合爪该碰到的目标)：前者算滑脱 / 松手 / 带物移动，后者判抓空。
+    12-16 以前只有 K01–K03 配了物体，其他卡的滑脱、带物移动恒为 0、碰到任何东西都算抓到；现在按卡的绑定和检查点推：
+    有抓 / 抬检查点的卡，物体 = tool（拧螺丝拿的是螺丝刀），否则 obj 和 d1–d9；拧盖、开门开抽屉没有“拿着”这回事，只有目标。"""
+    if kid in ("K01", "K02", "K03"):
+        o = {"K01": [], "K02": [bindings.get("orange") or bindings.get("thermos")],
+             "K03": [bindings.get("d1"), bindings.get("d2"), bindings.get("d3")]}[kid]
+        o = [x for x in o if x]
+        return o, o
+    g = lambda ks: [bindings[k] for k in ks if isinstance(bindings.get(k), str)]   # noqa: E731
+    held = []
+    if any(str(c).startswith(("grasp", "grip", "both_hands", "lift")) for c in subtasks or {}):
+        held = g(["tool"]) or g(["obj"] + [f"d{i}" for i in range(1, 10)])
+    return held, held or g(["obj", "art"])
+
+
+def state_series(raw, kid, bindings, dt=1.0, subtasks=None):
     """按 dt 秒取样的时间序列（报告画图、写证据用）+ 逐帧扫出的事件。"""
-    objs = {"K01": [], "K02": [bindings.get("orange") or bindings.get("thermos")],
-            "K03": [bindings.get("d1"), bindings.get("d2"), bindings.get("d3")]}.get(kid, [])
-    objs = [o for o in objs if o]
+    objs, targets = task_objs(kid, bindings, subtasks)
+    # 布料（FEM / 粒子）没有刚体接触记录，夹爪接触永远是空的：量不出来，报“没有记录”，不能报 0
+    cloth = any("cloth.n" in (st.get("coverage") or {}) for st in raw[:50])
+    hold = "norec" if cloth else ("ok" if objs else "na")
+    if cloth:
+        objs, targets = [], []
     mw = bindings.get("mw")
     series, events = [], []
     last_t = -1e9
@@ -141,6 +184,13 @@ def state_series(raw, kid, bindings, dt=1.0):
     prev_xy, prev_t = None, None
     first_fall = None
     impulse_events = []
+    open_ref, fing, fmax = {}, {}, {}             # 手指关节：张开时的值、离张开位置多远（随时间）、最大值
+
+    def opening(arm, t0):
+        """丢失前 0.2 s 到现在，手指明显往外张了（超过行程的 10%）。没有手指关节读数时返回 False。"""
+        h = fing.get(arm) or []
+        ref = next((v for tt, v in reversed(h) if tt <= t0 - 0.2), None)
+        return bool(h) and ref is not None and h[-1][1] < ref - 0.1 * (fmax.get(arm) or 1)
     for st in raw:
         t = st.get("t") or 0.0
         rob = st.get("robot") or {}
@@ -160,11 +210,18 @@ def state_series(raw, kid, bindings, dt=1.0):
         prev_xy, prev_t = (base[0], base[1]) if base[0] is not None else prev_xy, t
         cl = _closed(st)
         for arm, c in cl.items():
+            v = _finger(st, arm)
+            if v is not None:
+                if not c or arm not in open_ref:
+                    open_ref[arm] = v
+                fing.setdefault(arm, []).append((t, abs(v - open_ref[arm])))
+                fmax[arm] = max(fmax.get(arm, 0), fing[arm][-1][1])
+        for arm, c in cl.items():
             if c and not prev_closed.get(arm):
                 pending_close.append((arm, t))
         for arm, t0 in list(pending_close):
             g = (st.get("grippers") or {}).get(arm) or {}
-            got = [o for o in objs if o in (g.get("contacts") or [])] if objs else (g.get("contacts") or [])
+            got = [o for o in targets if o in (g.get("contacts") or [])] if targets else (g.get("contacts") or [])
             if got:
                 closes.append({"t": _f(t0), "arm": arm, "got": got[0]}); pending_close.remove((arm, t0))
             elif t - t0 > 1.0 or not g.get("closed"):
@@ -179,6 +236,10 @@ def state_series(raw, kid, bindings, dt=1.0):
             if pl and h:
                 if t - pl["t"] <= LOSS_DEBOUNCE_S:
                     pending_loss.pop(o)
+            elif pl and t - pl["t"] <= LOSS_DEBOUNCE_S:
+                # 张开夹爪时接触先断、“合着”标志后变。看手指往哪边走：松手时往外张，真滑脱时没了阻挡会继续合紧
+                if pl["type"] == "slip" and (not cl.get(pl["arm"]) or opening(pl["arm"], pl["t"])):
+                    pl["type"] = "release"
             elif pl and t - pl["t"] > LOSS_DEBOUNCE_S:
                 events.append(pending_loss.pop(o))
             if prev_held[o] and not h:
@@ -221,7 +282,37 @@ def state_series(raw, kid, bindings, dt=1.0):
     return {"series": series, "events": events, "closes": closes, "empty_closes": empty_closes,
             "first_fall_t": _f(first_fall), "hits": [{"t": _f(h["t0"]), "peak": _f(h["peak"], 1)} for h in hits],
             "moving_s": _f(moving_t, 1), "carry_move_s": _f(carry_move_t, 1), "dist_m": _f(dist), "carry_dist_m": _f(carry_dist),
-            "objs": objs}
+            "objs": objs, "hold": hold}
+
+
+def request_times(req_files, raw, tol=0.02):
+    """每次规划请求对应的仿真秒：请求里带着机器人当时的双臂关节角和夹爪读数，和逐帧状态里的对上就是那一刻（规划时仿真停着）。
+    A 技能轨一次决策会执行一整段技能，issued_steps 只记第一小段，按步数累加会把所有决策挤到开头几秒（12-16）。
+    → {inference_id: t}；对不上（误差 > tol rad、没有存请求、机型关节名不同）的不给，调用方退回按步数算。"""
+    rx = re.compile(r"_arm_([lr])_joint(\d)$")
+    names = sorted((m.group(1), int(m.group(2)), n) for n in (raw[0].get("joints") or {}) if n.startswith("robot.") for m in [rx.search(n)] if m) if raw else []
+    if len(names) != 14:
+        return {}
+    grip = [next((n for n in raw[0]["joints"] if "gripper" in n and f"_{a}_" in n), None) for a in "lr"]
+    cols = [n for _, _, n in names] + [g for g in grip if g]
+    pts = [(st.get("t") or 0.0, [(st.get("joints") or {}).get(c) or 0.0 for c in cols]) for st in raw]
+    out, i0 = {}, 0
+    for iid, f in req_files:
+        try:
+            s = json.load(open(f, encoding="utf-8"))["params"]["states"]
+            q = list(s["arm_joint_states"]) + (list(s.get("gripper_states") or []) if all(grip) else [])
+        except Exception:
+            continue
+        if len(q) != len(cols):
+            continue
+        cost = [max(abs(a - b) for a, b in zip(q, v)) for _, v in pts[i0:]]
+        if not cost or min(cost) > tol:
+            continue
+        # 手臂没动的那几次（开底盘、转腰）会有一整段都对得上：取最早的
+        j = next(n for n, c in enumerate(cost) if c <= min(cost) + 0.002)
+        i0 += j
+        out[iid] = pts[i0][0]
+    return out
 
 
 def step_to_t(raw):
@@ -244,11 +335,17 @@ def step_to_t(raw):
 # ---------- 汇总一回合 ----------
 def episode_diag(segs, raw, row, bindings):
     kid = row["spec"]
-    S = state_series(raw, kid, bindings)
+    S = state_series(raw, kid, bindings, subtasks=row.get("subtasks"))
     s2t = step_to_t(raw)
-    decs = decisions_of(segs)
+    req_files = []
+    decs = decisions_of(segs, req_files)
+    rt = request_times(req_files, raw)
+    last = 0.0
     for d in decs:
-        d["t"] = _f(s2t(d["step0"] + 1), 1)
+        t = rt.get(d.get("iid"))
+        t = s2t(d["step0"] + 1) if t is None else t
+        last = max(last, t or 0.0)            # 时刻不倒退（个别请求对不上、退回按步数算时）
+        d["t"] = _f(last, 1)
     issued = [d for d in decs if not d.get("rejected")]
     rej = [d for d in decs if d.get("rejected")]
     on = row.get("online_judge") if isinstance(row.get("online_judge"), dict) else {}
@@ -305,7 +402,7 @@ def episode_diag(segs, raw, row, bindings):
     out = {"agent": agent, "aware": aware, "misjudged": misjudged, "empty_closes": S["empty_closes"], "closes": S["closes"],
            "events": S["events"], "hits": S["hits"], "first_fall_t": S["first_fall_t"],
            "moving_s": S["moving_s"], "carry_move_s": S["carry_move_s"], "dist_m": S["dist_m"], "carry_dist_m": S["carry_dist_m"],
-           "series": S["series"], "losses": losses, "recoveries": on.get("recoveries"),
+           "dec_time_src": f"{len(rt)}/{len(req_files)}", "hold": S["hold"], "objs": S["objs"], "series": S["series"], "losses": losses, "recoveries": on.get("recoveries"),
            "decision_times": [d["t"] for d in issued], "reject_times": [d["t"] for d in rej]}
     if S["first_fall_t"] is not None:
         pb = dec_before(S["first_fall_t"], 1)
@@ -516,7 +613,9 @@ def _generic(row, S, rej_rate, viol, ev):
     reached_prev = ff is not None and list(sub).index(ff) > 0
     if S["first_fall_t"] is not None or "fallen" in viol:
         return stages, "whole_body", _fall_why(S["series"], S["first_fall_t"], S, S.get("objs") or [])
-    if slips:
+    # 只有“滑脱后没再抓起来”才是失败的原因；抓住这一步都没判到的，按抓取那条规则判
+    lastev = [e for e in S["events"] if e["type"] in ("pick", "slip", "release")]
+    if slips and lastev[-1]["type"] == "slip" and kind not in ("grasp", "reach"):
         e = slips[-1]
         mv = (e.get("base_speed") or 0) > 0.05 or abs(e.get("yaw_rate") or 0) > 5
         return stages, ("whole_body" if mv else "control"), (

@@ -77,6 +77,12 @@ EXTRA_CSS = """
 .verdict{background:var(--surface);border-left:3px solid var(--accent,#3b6fd8);padding:8px 12px;margin:8px 0;border-radius:4px}
 .chart{max-width:640px;margin:6px 0 14px}.chart svg{width:100%;height:auto}
 h5{margin:14px 0 6px;font-size:14px}
+.dgrp{border:1px solid var(--line);border-radius:10px;margin:10px 0;background:var(--bg)}
+.dgrp>summary{cursor:pointer;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;list-style:none;font-size:16px}
+.dgrp>summary::-webkit-details-marker{display:none}.dgrp>summary::before{content:"▸";color:var(--muted)}.dgrp[open]>summary::before{content:"▾"}
+.dgrp[open]>summary{border-bottom:1px solid var(--line)}.dgrp>.dcards{padding:4px 14px 14px}.dgrp>.tbl{margin:0;border:0;border-radius:0 0 10px 10px}.dgrp{scroll-margin-top:76px}
+.dbmk{margin:12px 0 0;font-size:15px}.dbmk small{font-weight:400;color:var(--muted);margin-left:8px}
+a.bl{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 60%,transparent);text-underline-offset:3px}a.bl:hover{color:var(--accent)}
 .dcards{display:grid;gap:10px}.dcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0}
 .dcard>summary{cursor:pointer;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;list-style:none}
 .dcard>summary::-webkit-details-marker{display:none}.dcard>summary::before{content:"▸";color:var(--muted);font-size:12px}
@@ -121,6 +127,12 @@ def _tn(k, task_zh):
     return z if z and z != k else k
 
 
+def _hold(e, d):
+    """拿着东西这件事量不量得出来：ok / na（任务里没有）/ norec（布料没有接触记录）。12-16 以前的数据没有这个字段，
+    那时只有 K02 / K03 真算了，其他卡的 0 是没算，不能当 0 显示。"""
+    return d.get("hold") or ("ok" if e["spec"] in ("K02", "K03") else "na")
+
+
 def _lab(e, task_zh):
     return f"{_tn(e['spec'], task_zh)} {e['layout']}"
 
@@ -147,6 +159,8 @@ def timeline_svg(e, d, stages_order):
     obj_names = {"o0": "物体 1", "o1": "物体 2", "o2": "物体 3"}
     if e["spec"] == "K02":
         obj_names["o0"] = "橘子在手里"
+    elif e["spec"] != "K03" and len(objs) == 1:
+        obj_names["o0"] = "物体在手里"
     elif e["spec"] == "K03":
         obj_names = {"o0": "第 1 瓶在手里", "o1": "第 2 瓶在手里", "o2": "第 3 瓶在手里"}
     rows += [obj_names[k] for k in objs]
@@ -227,7 +241,11 @@ def door_chart(k01):
     return f"<div class='tl'>{''.join(o)}</div><div class='lg'>{''.join(leg)}</div>"
 
 
-def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None, d2d3_why=None):
+def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None, d2d3_why=None,
+           link=None, groups=None):
+    """link(spec, e=None, text=None) → 链到录像页的名字（e 给了就链到这个回合的录像）；groups = [(任务组, [spec…])]，7.4 按它分组折叠。"""
+    link = link or (lambda spec, e=None, text=None: E(text or _tn(spec, task_zh)))
+    lab = lambda e: f"{link(e['spec'])} {link(e['spec'], e, e['layout'])}"   # noqa: E731
     o = []
     w = o.append
     fails = [e for e in valid if not e["success"]]
@@ -298,16 +316,17 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         w(f"<p class='note'>另有 {sum(sec.values())} 个回合同时记了次要责任“执行监控”：东西滑脱后，模型接下来的决策没有提到，按原计划继续。</p>")
     specs = sorted({e["spec"] for e in fails})
     ms = [m for m, _ in mods.most_common()]
-    w("<p class='note'>按任务拆开（没成功多的任务排前面）：格子里大数字是判给该模块的没成功回合数（个），小字是这些回合的布局；颜色越深回合越多，空格 = 0。</p>")
+    w("<p class='note'>按任务拆开（没成功多的任务排前面）：格子里大数字是判给该模块的没成功回合数（个），小字是这些回合的布局；颜色越深回合越多，空格 = 0。点任务名看这个 BMK 的任务说明和录像，点布局号看那个回合的录像。</p>")
     w("<div class='tbl'><table class='hm'><thead><tr><th>任务</th>" + "".join(f"<th class='m'>{MOD_ZH[m]}</th>" for m in ms) + "<th>没成功（个）</th></tr></thead><tbody>")
     for k in sorted(specs, key=lambda k: (-sum(1 for e in fails if e["spec"] == k), _tn(k, task_zh))):
         fk = [e for e in fails if e["spec"] == k]
         cells = []
         for m in ms:
             lays = sorted(e["layout"] for e in fk if D[e["task"]].get("module") == m)
-            cells.append(f"<td class='c' style='--mc:{MOD_COLOR[m]};--a:{min(14 + 12 * len(lays), 62)}%'><b>{len(lays)}</b><small>{E(' '.join(lays))}</small></td>"
+            by_l = {e["layout"]: e for e in fk}
+            cells.append(f"<td class='c' style='--mc:{MOD_COLOR[m]};--a:{min(14 + 12 * len(lays), 62)}%'><b>{len(lays)}</b><small>{' '.join(link(k, by_l[x], x) for x in lays)}</small></td>"
                          if lays else "<td></td>")
-        w(f"<tr><td>{E(_tn(k, task_zh))}</td>" + "".join(cells) + f"<td class='num'>{len(fk)}</td></tr>")
+        w(f"<tr><td>{link(k)}</td>" + "".join(cells) + f"<td class='num'>{len(fk)}</td></tr>")
     w("</tbody></table></div>")
     w("<details><summary class='note' style='cursor:pointer'>按判定检查点的现象归因（首个没达成的检查点）</summary><div class='tbl'><table><thead><tr><th>首个没达成的检查点</th><th>回合数</th><th>其中失败 / 未完成</th><th>占没成功</th></tr></thead><tbody>")
     for a, n in attr.most_common():
@@ -326,7 +345,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         names = list((D[es[0]["task"]].get("stages") or {}).keys())
         if not names:
             continue
-        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{E(_tn(k, task_zh))}</th><th>走到（回合）</th><th>首个失败（回合）</th></tr></thead><tbody>")
+        w(f"<div><div class='tbl'><table style='min-width:0'><thead><tr><th>{link(k)}</th><th>走到（回合）</th><th>首个失败（回合）</th></tr></thead><tbody>")
         for nm in names:
             got = sum(1 for e in es if (D[e["task"]].get("stages") or {}).get(nm) is not None)
             ff = sum(1 for e in es if not e["success"] and D[e["task"]].get("first_failed_stage") == nm)
@@ -339,13 +358,36 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     w(f"<h3>7.4 逐回合溯因（{len(fails)} 个没成功的回合） <span class='hmean'>——「逐个核对：失败的那一刻发生了什么」</span></h3>")
     w(legend(["decision", "reject", "hold", "empty", "slip", "release", "fall", "checkpoint", "door"]))
     w("<p class='note'>门角度曲线只在开微波炉的回合出现；鼠标停在标记上能看到时刻。</p>")
-    w("<div class='dcards'>")
-    for i, e in enumerate(sorted(fails, key=lambda e: (e["spec"], e["layout"]))):
+    # 一百多张卡平铺没法看（12-16 用户）：任务组 → BMK → 回合，默认全部收起
+    w("<p class='note'>按任务组折叠：点开一组看组内各 BMK，再点开一个回合看它的时间线和证据。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+    seq = []
+    for c, ks in (groups or [("", sorted({e["spec"] for e in fails}))]):
+        ges = [e for e in fails if e["spec"] in ks]
+        if ges:
+            seq += [("group", c, ges)]
+            for k in ks:
+                kes = sorted((e for e in ges if e["spec"] == k), key=lambda e: e["layout"])
+                if kes:
+                    seq += [("bmk", k, kes)] + [("ep", None, e) for e in kes]
+    opened = False
+    for typ, key, val in seq:
+        if typ == "group":
+            if opened:
+                w("</div></details>")
+            mc = Counter(D[e["task"]].get("module") for e in val if D[e["task"]].get("module"))
+            w(f"<details class='dgrp'{'' if groups and len(groups) > 1 else ' open'}><summary><b>{E(key or '全部任务')}</b><span class='note'>{len(val)} 个没成功</span>"
+              + "".join(f"<span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]} {n}</span>" for m, n in mc.most_common()) + "</summary><div class='dcards'>")
+            opened = True
+            continue
+        if typ == "bmk":
+            w(f"<h4 class='dbmk'>{link(key)}<small>{len(val)} 个没成功</small></h4>")
+            continue
+        e = val
         d = D[e["task"]]
         if not d or d.get("error"):
-            w(f"<div class='na-box'>{E(_lab(e, task_zh))}：溯因数据缺失 {E(str(d.get('error', '')))}</div>"); continue
+            w(f"<div class='na-box'>{lab(e)}：溯因数据缺失 {E(str(d.get('error', '')))}</div>"); continue
         m = d.get("module")
-        w(f"<details class='dcard'{' open' if i < 2 else ''}><summary><b>{E(_lab(e, task_zh))}</b>{pill(e)}"
+        w(f"<details class='dcard'><summary><b>{lab(e)}</b>{pill(e)}"
           + (f"<span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]}</span>" if m else "")
           + "".join(f"<span class='mtag' style='--mc:{MOD_COLOR[s]}'>次要：{MOD_ZH[s]}</span>" for s in d.get("secondary") or [])
           + f"<span class='note'>{E(planner_tag(e) or '')}</span></summary><div class='body'>")
@@ -366,35 +408,51 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         for lbl, t, ins, rsn in quotes:
             w(f"<div class='quote'><b>{E(lbl)}（{t:.0f} s）</b><br>instruction: {E(ins or '')}<br>reason: {E((rsn or '')[:300])}{'…' if len(rsn or '') > 300 else ''}</div>")
         w("</div></details>")
-    w("</div>")
+    if opened:
+        w("</div></details>")
 
     # 7.5 跨回合行为指标
     w("<h3>7.5 跨回合行为指标（全部回合） <span class='hmean'>——「不论成败的做事习惯，解释为什么反复犯错」</span></h3>")
-    w("<div class='tbl'><table><thead><tr><th>回合</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
-      "<th>滑脱 / 之后察觉</th><th>带物移动</th><th>底盘决策</th><th>每次决策推进</th></tr></thead><tbody>")
+    w("<p class='note'>按任务组折叠，点开一组看组内每个回合；标题行是这一组的合计。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
     T = Counter()
-    for e in sorted(ok_diag, key=lambda e: (e["spec"], e["layout"])):
-        d = D[e["task"]]; a = d.get("agent") or {}
-        slips = [x for x in d.get("aware") or [] if x.get("noticed") is not None]
-        noticed = sum(1 for x in slips if x["noticed"])
-        T.update({"dec": a.get("decisions", 0), "rej": a.get("rejected", 0), "close": len(d.get("closes") or []),
-                  "empty": len(d.get("empty_closes") or []), "mis": a.get("misjudged_empty", 0), "slip": len(slips), "noticed": noticed,
-                  "base": a.get("base_decisions", 0)})
-        w(f"<tr><td>{E(_lab(e, task_zh))}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
-          f"<td class='num'>{a.get('rejected', 0)}</td><td class='num'>{len(d.get('closes') or [])} / {len(d.get('empty_closes') or [])}</td>"
-          f"<td class='num'>{a.get('misjudged_empty', 0) or '·'}</td><td class='num'>{len(slips)} / {noticed}</td>"
-          f"<td class='num'>{(d.get('carry_dist_m') or 0):.1f} m</td><td class='num'>{a.get('base_decisions', 0)}</td>"
-          f"<td class='num'>{a.get('steps_per_decision') or '—'} 步</td></tr>")
-    w("</tbody></table></div>")
+    for c, ks in (groups or [("", sorted({e["spec"] for e in ok_diag}))]):
+        rows, G = [], Counter()
+        for k in ks:
+            kes = sorted((e for e in ok_diag if e["spec"] == k), key=lambda e: e["layout"])
+            for j, e in enumerate(kes):
+                d = D[e["task"]]; a = d.get("agent") or {}
+                hold = _hold(e, d)
+                slips = [x for x in d.get("aware") or [] if x.get("noticed") is not None]
+                noticed = sum(1 for x in slips if x["noticed"])
+                n_slip = sum(1 for x in d.get("events") or [] if x["type"] == "slip")
+                G.update({"n": 1, "dec": a.get("decisions", 0), "rej": a.get("rejected", 0), "close": len(d.get("closes") or []),
+                          "empty": len(d.get("empty_closes") or []), "mis": a.get("misjudged_empty", 0), "slip": n_slip, "chk": len(slips), "noticed": noticed,
+                          "base": a.get("base_decisions", 0), "hold": hold == "ok", "norec": hold == "norec"})
+                rows.append(f"<tr{' class=first' if j == 0 else ''}>" + (f"<td rowspan='{len(kes)}' class='bn'>{link(k)}</td>" if j == 0 else "")
+                            + f"<td>{link(k, e, e['layout'])}</td><td>{pill(e)}</td><td class='num'>{a.get('decisions', 0)}</td>"
+                            f"<td class='num'>{a.get('rejected', 0)}</td><td class='num'>" + ("—" if hold == "norec" else f"{len(d.get('closes') or [])} / {len(d.get('empty_closes') or [])}") + "</td>"
+                            + (f"<td class='num'>{a.get('misjudged_empty', 0) or '·'}</td><td class='num'>{n_slip} / {noticed if slips or not n_slip else '—'}</td>"
+                               f"<td class='num'>{(d.get('carry_dist_m') or 0):.1f} m</td>" if hold == "ok" else "<td class='num'>—</td>" * 3) +
+                            f"<td class='num'>{a.get('base_decisions', 0)}</td>"
+                            f"<td class='num'>{a.get('sim_s_per_decision') or '—'} s</td></tr>")
+        if not rows:
+            continue
+        T.update(G)
+        w(f"<details class='dgrp'{'' if groups and len(groups) > 1 else ' open'}><summary><b>{E(c or '全部任务')}</b><span class='note'>{G['n']} 个回合 · 规划决策 {G['dec']} 次 · 执行器拒绝 {G['rej']} 次"
+          + (" · 布料没有夹爪接触记录" if G["norec"] else f" · 合爪 {G['close']} 次，抓空 {G['empty']} 次{'（' + _pct(G['empty'] / G['close']) + '）' if G['close'] else ''}")
+          + (f" · 滑脱 {G['slip']} 次" + (f"，之后还有决策的 {G['chk']} 次里察觉 {G['noticed']} 次" if G["chk"] else "") if G["hold"] else "") + "</span></summary>"
+          "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
+          "<th>滑脱 / 之后察觉</th><th>带物移动</th><th>底盘决策</th><th>每次决策推进（仿真 s）</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div></details>")
     if T["close"]:
         w(f"<ul><li>合爪 {T['close']} 次里抓空 {T['empty']} 次（{_pct(T['empty'] / T['close'])}）：抓取位姿对不准是普遍问题，不只出现在失败回合。</li>"
           + (f"<li>{T['mis']} 次其实已经抓住，模型却判断“合空了”并张开夹爪：手里有没有东西的判断不可靠（感知）。</li>" if T["mis"] else "")
-          + (f"<li>东西滑脱 {T['slip']} 次，之后两次决策里提到的只有 {T['noticed']} 次（{_pct(T['noticed'] / T['slip'])}）：执行监控弱。</li>" if T["slip"] else "")
+          + (f"<li>东西滑脱 {T['slip']} 次；滑脱后还有决策的 {T['chk']} 次里，接下来两次决策提到的有 {T['noticed']} 次（{_pct(T['noticed'] / max(1, T['chk']))}）。</li>" if T["chk"] else "")
           + f"<li>执行器拒掉 {T['rej']} 次候选，占全部规划的 {_pct(T['rej'] / max(1, T['rej'] + T['dec']))}；底盘决策 {T['base']} 次，占 {_pct(T['base'] / max(1, T['dec']))}。</li></ul>")
     w("<ul class='note defs'>"
       "<li>抓空：夹爪合上后 1 s 内没接触到目标物体（开门、开抽屉类任务不计）。</li>"
       "<li>滑脱：夹爪合着却丢了和物体的接触；0.5 s 内又接上的不算。</li>"
       "<li>察觉：滑脱后的两次决策里，理由或模型自述证据提到东西掉了 / 滑了 / 没拿住。</li>"
+      "<li>“—”：这一项不适用或没有记录。开门、开抽屉、拧盖、导航、问答类任务没有“拿着东西”这回事；布料任务没有夹爪接触记录。</li>"
       "<li>误判抓空：模型下令张开夹爪时，理由写着“合空了”，而当时的状态显示物体就在手里。</li></ul>")
 
     # 7.6 专题

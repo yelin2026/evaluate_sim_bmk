@@ -3,6 +3,7 @@
 章节与写作规则见 report_spec.py（说明：docs/five_layer_report.md）；仿真链路测试另见 gen_pipeline_report.py。"""
 import html
 import json
+import os
 import math
 import random
 import sys
@@ -13,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
 from report_spec import SECTION, check_conclusions  # noqa: E402
-import compare_page  # noqa: E402  组内对比子页面
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed, fail_label,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
@@ -150,7 +150,7 @@ def pill(e):
 def head(sid):
     """章节标题统一来自 report_spec.SECTIONS（模版只在那里定义）。"""
     _, num, lv, lvname, title, _need = SECTION[sid]
-    CUR[0] = PAGE_OF.get(sid, "index")      # 每层、出错视频、逐回合记录各自一个子页面，其余章节在总览页
+    CUR[0] = PAGE_OF.get(sid, "index")      # 五层各一个子页面（详情下）；总览、时间、安全在详情页；封面不输出
     tag = f"<span class='lv' style='--l:var(--l-{lv})'>{lvname}</span>" if lv else ""
     return f"<section id='{sid}'><h2><span class='sec-n'>{num}</span>{tag}{title}</h2>"
 
@@ -160,14 +160,18 @@ if _cerr:
     sys.exit("conclusions.json 不符合 report_spec 的写法：\n  " + "\n  ".join(_cerr))
 
 # 页面：总览（index.html：封面、总览、时间、安全与版本）+ 子页面（一页太长，12-07 拆开）
-SUBPAGES = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
-            ("capability", "capability.html"), ("ctrack", "ctrack.html"), ("diagnosis", "diagnosis.html"), ("videos", "videos.html"),
-            ("appendix", "episodes.html")]
-if (D / "peers.json").exists():
-    SUBPAGES.insert(0, ("compare", "compare.html"))
+# 12-15 老板：首页 = 一句话结论 + 四项总分图；逐个 BMK 看录像；详情 = 五层结果，五层各层是详情下的子页面。
+# 一屏看懂、封面、C 轨、组内对比、逐回合记录不再出（封面那段代码还要算 headline.json，内容写进不输出的 _drop）
+LAYERS = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
+          ("capability", "capability.html"), ("diagnosis", "diagnosis.html")]
+DET_EXTRA = [("ctrack", "ctrack.html"), ("appendix", "episodes.html")]   # 详情下、五层之外的子页面（12-15 用户：这两页保留）
+SUBPAGES = [("bmks", "bmks.html"), ("details", "details.html")] + LAYERS + DET_EXTRA
+LAYER_FILES = {f for _, f in LAYERS}
+DET_FILES = LAYER_FILES | {f for _, f in DET_EXTRA}
 PAGE_OF = dict(SUBPAGES)
-PAGE_OF.update({k: "index" for k in ("cover", "overview", "time", "safety")})
-PAGES = {"index": []}
+PAGE_OF.update({k: "details.html" for k in ("overview", "time")})   # 安全、运营与版本 12-15 起不出
+PAGE_OF["cover"] = "_drop"
+PAGES = {"index": [], "_drop": []}
 PAGES.update({f: [] for _, f in SUBPAGES})
 CUR = ["index"]
 
@@ -190,10 +194,6 @@ from diag_data import MODULE_SHORT as _MS  # noqa: E402
 REFS = scene_view.create_refs(META)
 _sv, TASK_CAT, TASK_SCENE = scene_view.render(VALID, TASK_ZH, KIND_ZH, bar, fail_label, _RA.progress, _MS, REFS)
 
-# 一屏看懂：页面最上方（12-08 用户：第一屏就能看到结论）
-import ctrack_report  # noqa: E402
-w(insights.summary_html(VALID, TASK_ZH, TASK_CAT, inst_rows, cap, _MS, official_basic, official_basic_ci, DUT,
-                        ctrack=ctrack_report.summary(ctrack_report.load(D))))
 
 # 01 封面
 w(head("cover") + "<div class='cover'>")
@@ -260,10 +260,10 @@ if PEERS:
     for m in PEERS.get("members", []):
         md = Path(m["dir"])
         if md.resolve() == D.resolve():
-            rows.append(dict(HEADLINE, label=m.get("label") or HEADLINE["label"], me=True)); continue
+            rows.append(dict(HEADLINE, label=m.get("label") or HEADLINE["label"], me=True, dir=str(D))); continue
         hf = md / "headline.json"
         if hf.exists():
-            rows.append(dict(json.load(open(hf)), label=m.get("label") or md.name, me=False))
+            rows.append(dict(json.load(open(hf)), label=m.get("label") or md.name, me=False, dir=str(md)))
         else:
             missing.append(m.get("label") or md.name)
     rows = [r for r in rows if r.get("official_basic") is not None]
@@ -272,6 +272,36 @@ if PEERS:
         me_i = next(i for i, r in enumerate(rows) if r["me"])
         same_tasks = len({json.dumps(sorted(r["tasks"]), ensure_ascii=False) for r in rows}) == 1
         RANK = {"rows": rows, "me": me_i, "missing": missing, "same_tasks": same_tasks, "group": PEERS.get("group", "同组")}
+# 首页：一句话结论 + 四项总分图 + 两个入口（12-16 用户：强项 / 短板先移走，详情页“本次测评结论”里有；按任务类别的对比表挪到 Task 页）
+import leaderboard  # noqa: E402
+# 过程分：各参评方 headline.json 的 layers.task.per_task[spec].progress（Subtask 层的平均进度分）
+_prog = lambda h: {s: v.get("progress") for s, v in ((h.get("layers") or {}).get("task", {}).get("per_task") or {}).items()}   # noqa: E731
+_lb_rows = ([{"label": r["label"], "me": r["me"], "tasks": r["tasks"], "prog": _prog(r), "layers": r.get("layers"), "iso": leaderboard.iso_steps(r["dir"])} for r in RANK["rows"]] if RANK
+            else [{"label": HEADLINE["label"], "me": True, "tasks": HEADLINE["tasks"], "prog": _prog(HEADLINE), "layers": HEADLINE["layers"], "iso": leaderboard.iso_steps(D)}])
+_ref_t, _codes = leaderboard.bmk_meta(META, VALID)
+import bmk_cards  # noqa: E402
+_GROUPS = bmk_cards.ordered_groups({e["spec"] for e in VALID}, TASK_CAT, _codes)
+
+_HAS = {e["spec"] for e in VALID}
+
+
+def bmk_link(spec, e=None, text=None):
+    """BMK 名 → 录像页对应卡片；给了 e → 这个回合的那段录像。"""
+    code = _codes.get(spec) or ""
+    if spec not in _HAS:      # 没有有效回合 → 录像页没有它的卡片
+        return E(text or TASK_ZH.get(spec, spec))
+    t = text or (code + " " + leaderboard.strip_code(TASK_ZH.get(spec, spec), code)).strip()
+    href = bmk_cards.ep_href(e) if e else bmk_cards.spec_href(spec)
+    return f"<a class='bl' href='{E(href)}' title='{'看这个回合的录像' if e else '看这个 BMK 的任务说明和录像'}'>{E(t)}</a>"
+PAGES["index"].append(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED),
+                                         modes=tuple(os.environ.get("BMK_LB_MODES", "split").split(","))))
+PAGES["index"].append(
+    "<a class='bk-cta' href='bmks.html'><b>先看录像 →</b> 逐个 BMK：要做什么、参考解示范、被测模型每个布局的结果和录像</a>"
+    "<a class='bk-cta sub' href='details.html'><b>详情 →</b> 五层测评结果：Task / Subtask / Instruction / Capability / Diagnosis，点每层看明细</a>"
+    "<style>.bk-cta{display:block;margin:12px 0;padding:12px 16px;border-radius:8px;text-decoration:none;color:var(--fg);"
+    "border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));font-size:15px}"
+    ".bk-cta b{color:var(--accent);margin-right:6px}.bk-cta:hover{background:color-mix(in srgb,var(--accent) 18%,var(--surface))}"
+    ".bk-cta.sub{border-color:var(--line);background:var(--surface)}</style>")
 if RANK:
     _me = RANK["rows"][RANK["me"]]
     _others = [r for r in RANK["rows"] if not r["me"]]
@@ -284,7 +314,6 @@ if RANK:
       + ("95% 区间不重叠，排名可信。" if _sep else "95% 区间重叠，差异在误差内，排名只作参考。")
       + ("" if RANK["same_tasks"] else "各方测的任务集不同，只能粗比。")
       + (f"缺 {E('、'.join(RANK['missing']))} 的结果（还没生成）。" if RANK["missing"] else "")
-      + "<br><a href='compare.html'>组内对比：五层各项指标逐项排名 →</a>"
       + "</span></div>")
 else:
     w("<div><span class='k'>组内排名</span><div class='big' style='font-size:20px'>—</div><span class='note'>"
@@ -293,14 +322,6 @@ else:
 w("</div><p class='note'>官方总分 = 各任务严格成功率的等权平均，基础与长程分开报。样本：" + E(SAMPLE_TXT) + "，区间很宽，只能看大致水平。" + (f"本轮未测：{'、'.join(f'{k} {TASK_ZH[k]}' for k in UNTESTED)}（官方总分只按测了的任务算）。" if UNTESTED else "") + "</p>")
 
 w("</section>")
-if PEERS:
-    w(head("compare"))
-    if RANK:
-        w(compare_page.render(RANK["rows"], RANK["missing"], RANK["same_tasks"], RANK["group"]))
-    else:
-        w("<p class='note'>同组其他评测的结果还没生成（它们的数据目录里还没有 headline.json）；那几份报告生成后，再生成一次本报告。</p>")
-    w("</section>")
-
 # 02 总览
 sub_mean = [e["progress"] or 0 for e in VALID]
 inst_any = [r for r in inst_rows if r[2] is not None]
@@ -324,6 +345,8 @@ w("</section>")
 
 # 03 Task
 w(head("task"))
+w(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED), part="cat"))
+w("<h3 style='margin-top:22px'>本报告被测方的细分</h3>")
 w(_sv)
 w(scene_view.stats_html(VALID, TASK_CAT))
 w("<h3>逐任务</h3>")
@@ -451,10 +474,10 @@ else:
     from followup_status import why_missing as _why
     w(f"<div class='na-box'>这批只有链式结果。{_why(D, 'ISOLATION')}。"
       "下表是链式：每个检查点的达成率，以及“前一个检查点达成时，这个检查点也达成”的条件成功率。</div>")
-w("<div class='tbl'><table><thead><tr><th>任务</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
-  + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>")
+_sub_rows = {}                # 任务 → 各检查点那几行（第一格 BMK 名留到最后按行数合并）
 for k in TASKS:
     done_cps = set()
+    _rw = _sub_rows.setdefault(k, []).append
     for _ri, r in enumerate(sub.get(k, [])):
         if r["checkpoint"] in ("cart_held", "cart_at_counter"):
             continue
@@ -468,7 +491,7 @@ for k in TASKS:
                     if cell else ("<td class='note'>起点就是开局，同链式</td><td class='note'>—</td>" if _ri == 0
                                 else "<td class='note'>不跑（原因见上）</td><td class='note'>—</td>" if k in ((ISO or {}).get("skipped") or {})
                                 else "<td class='note'>未跑</td><td class='note'>—</td>"))
-        w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
+        _rw(f"<td>{E(cpn(k, r['checkpoint']))}</td><td class='num'>{r['achieved']}/{r['n']}</td>"
           f"<td>{bar(r['rate'], color='var(--l-sub)')}</td><td class='num'>{pct(r['chain_cond'])}</td>{isoc}</tr>")
     # 只有隔离、链式里没有对应检查点的步：判定卡是一张原子卡时链式一个检查点都没有，隔离却是按任务
     # 自己的里程碑切的，照样列出来，否则整张表只剩表头（12-14）
@@ -478,10 +501,28 @@ for k in TASKS:
         iv, cell = _iso_cell(_iso.get((k, cid)) or {})
         if cell is None:
             continue
-        w(f"<tr><td>{E(TASK_ZH.get(k, k)) if CPZ.get(k) else k}</td><td>{E(cpn(k, cid))}</td>"
+        _rw(f"<td>{E(cpn(k, cid))}</td>"
           f"<td class='note'>—</td><td class='note'>链式判定卡没有这个检查点</td><td class='note'>—</td>"
           f"{cell}<td class='note'>—</td></tr>")
-w("</tbody></table></div>" + ("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>"))
+# 按任务组折叠，默认收起（12-16 用户：表太长）
+_sg = [(c, [k for k in ks if _sub_rows.get(k)]) for c, ks in bmk_cards.ordered_groups(TASKS, TASK_CAT, _codes)]
+_sg = [(c, ks) for c, ks in _sg if ks]
+_gp = lambda ks: [e["progress"] or 0 for e in VALID if e["spec"] in ks]   # noqa: E731
+_gps = lambda ks: pct(sum(_gp(ks)) / len(_gp(ks))) if _gp(ks) else "—"   # noqa: E731
+if _sg:
+    w("<p class='note'>各任务组默认收起，点标题或下面的目录展开；小字是这一组的过程分（平均做到判定步骤的百分之几）。点 BMK 名看任务说明和录像。</p>")
+    w(bmk_cards.group_nav("sub", [(c, _gps(ks)) for c, ks in _sg]))
+for i, (c, ks) in enumerate(_sg, 1):
+    w(f"<details class='dgrp' id='sub-{i}'{' open' if len(_sg) == 1 else ''}><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK · 过程分 {_gps(ks)} · "
+      + "、".join(f"{E(_codes.get(k) or TASK_ZH.get(k, k))} {_gps([k])}" for k in ks) + "</span></summary>"
+      "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
+      + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>"
+      + "".join(f"<tr{' class=first' if j == 0 else ''}>" + (f"<td rowspan='{len(_sub_rows[k])}' class='bn'>{bmk_link(k)}</td>" if j == 0 else "") + r_ + "</tr>"
+                for k in ks for j, r_ in enumerate(_sub_rows[k]))
+      + "</tbody></table></div></details>")
+if _sg:
+    w(bmk_cards.fold_js("sub"))
+w(("" if ISO else "<p class='note'>误差累积（隔离成功率 − 链式条件成功率）要有隔离结果才能算，这批不报。</p>"))
 if ISO and not any(sub.get(k) for k in TASKS):
     # 只在确实有隔离结果时解释；原因写成「判定结果里没有分步检查点」，不替它断定是原子卡（12-14 复查）
     w("<p class='note'>链式那几列是空的：本轮回合的判定结果里没有分步检查点（判定卡是单张原子卡、整件事只判成 / 不成时就是这样），"
@@ -553,7 +594,7 @@ if nodata:
     w(f"<div class='na-box'>本轮 {len(TASKS)} 个任务的判定卡都没有标注下列能力，这些能力没有数据：{E('、'.join(nodata))}。</div>")
 w("</section>")
 
-# C 轨（离线推理题）：只看图答题，和 A 轨对照（12-08 用户：C 轨结果并进这份报告）
+# C 轨（离线推理题）：只看图答题，和 A 轨对照（详情下的子页面）
 import ctrack_report  # noqa: E402
 w(head("ctrack"))
 w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID))
@@ -565,10 +606,11 @@ D2D3 = json.load(open(D / "diag_d2d3.json")) if (D / "diag_d2d3.json").exists() 
 DCON = json.load(open(D / "diag_conclusion.json", encoding="utf-8")) if (D / "diag_conclusion.json").exists() else None   # 7.8（diag_llm.py）
 import robust_report  # noqa: E402  7.8 抗干扰与难例（robustness.json，扰动 / 难例跟进批次汇总）
 w(diag_report.render(VALID, TASK_ZH, planner_tag, pill, bar, attr, attr_unf, nfail, D2D3, DCON, robust_report.render(D, TASK_ZH, "7.8"),
-                       d2d3_why=__import__("followup_status").why_missing(D, "DIAG")))
+                       d2d3_why=__import__("followup_status").why_missing(D, "DIAG"),
+                       link=bmk_link, groups=_GROUPS))
 w(f"<p class='note'>没成功的 {ALL_F + ALL_U} 个回合里，失败（做错结束）{ALL_F} 个，未完成（没做完就被截断）{ALL_U} 个"
   + (f"：{E(unfinished_txt(VALID))}" if ALL_U else "") + "。" + (f"批跑截止 {E(META['deadline'])}。" if META.get("deadline") not in (None, "", "—") else "") + "</p>")
-w("<p class='note'>整份测评的结论在<a href='index.html'>总览页</a>“本次测评结论”。</p></section>")
+w("<p class='note'>整份测评的结论在<a href='details.html'>详情页</a>“本次测评结论”。</p></section>")
 
 # 08 时间
 w(head("time"))
@@ -608,77 +650,42 @@ else:
     w("<div class='na-box'>本轮没有成功回合，任务用时对比无数据。遥操作人类基线本轮也没有。</div>")
 w("</section>")
 
-# 09 出错视频
-w(head("videos"))
-clips = META.get("clips", [])
-if not clips:
-    # 以前这里什么都不写，页面空一片，看不出是没录像还是出报告时出错了（12-14）
-    _n_vid = sum(1 for e in VALID if e.get("has_video"))
-    w("<div class='na-box'>这批没有可放的片段："
-      + ("没有一个回合带录像（回合目录里没有 video/*/head.webm + hook/*/frames.json）：运行器没开录像，"
-         "或者出报告时加了 --no-video。要看录像得重跑回合并开录制，再重出报告。"
-         if not _n_vid else f"{_n_vid} 个回合有录像，但没剪出片段，原因见 clips/clips_plan.json。")
-      + "</div>")
-if clips:
-    # 默认按 BMK 分组（静态页面就是这个样子）；切到“按错误类型”时脚本把同一批视频重新归组，不重复加载视频
-    w("<div class='seg' role='group' aria-label='视频分组'><button type='button' class='on' data-by='bmk'>按 BMK</button>"
-      "<button type='button' data-by='err'>按错误类型</button></div><div id='clipgroups'>")
-    for g in sorted({c.get("bmk", "") for c in clips}):
-        w(f"<div class='cg'><h3>{E(g)}</h3><div class='clips'>")
-        for c in [c for c in clips if c.get("bmk", "") == g]:
-            # preload=none：页面经慢链路（隧道）打开时 46 段视频不抢带宽，点播放才下载（12-07）
-            w(f"<figure data-bmk='{E(c.get('bmk', ''))}' data-err='{E(c.get('err', ''))}'><video src='{E(c['src'])}' controls muted playsinline preload='none'></video>"
-              f"<figcaption>{E(c['caption'])}</figcaption><button type='button' class='zoom'>放大查看</button></figure>")
-        w("</div></div>")
-    w("</div>")
-    w("""<script>(()=>{const box=document.getElementById('clipgroups');const figs=[...box.querySelectorAll('figure')];
-document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{
-document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));const k=b.dataset.by;
-const keys=[...new Set(figs.map(f=>f.dataset[k]))].sort();box.innerHTML='';
-keys.forEach(v=>{const g=document.createElement('div');g.className='cg';const h=document.createElement('h3');h.textContent=v;
-const c=document.createElement('div');c.className='clips';figs.filter(f=>f.dataset[k]===v).forEach(f=>c.appendChild(f));
-g.append(h,c);box.appendChild(g);});}));})();</script>""")
-    # 放大查看：正文最宽 1000 px，网格里每段视频只有一半宽左右；点开在遮罩里按原尺寸（最大 1920 宽）播放，接着当前进度
-    w("""<div id='lb' role='dialog' aria-modal='true' aria-label='放大查看视频'><div class='in'><div class='bar'><span id='lbcap'></span>
-<button type='button' id='lbx'>关闭（Esc）</button></div><video id='lbv' controls muted playsinline></video></div></div>
-<script>(()=>{const lb=document.getElementById('lb'),v=document.getElementById('lbv'),cap=document.getElementById('lbcap');let src=null;
-const close=()=>{if(!src)return;src.currentTime=v.currentTime;v.pause();v.removeAttribute('src');v.load();lb.classList.remove('on');src=null;};
-document.getElementById('clipgroups').addEventListener('click',e=>{const b=e.target.closest('.zoom');if(!b)return;
-const f=b.closest('figure');src=f.querySelector('video');src.pause();cap.textContent=f.querySelector('figcaption').textContent;
-const t0=src.currentTime;v.src=src.currentSrc||src.src;v.addEventListener('loadedmetadata',()=>{v.currentTime=t0;v.play().catch(()=>{});},{once:true});
-lb.classList.add('on');document.getElementById('lbx').focus();});
-document.getElementById('lbx').addEventListener('click',close);lb.addEventListener('click',e=>{if(e.target===lb)close();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});})();</script>""")
-w("</section>")
-
-# 10 安全、运营与版本
-w(head("safety") + "<div class='two'><div><div class='tbl'><table><thead><tr><th>安全与运营</th><th>数值</th></tr></thead><tbody>")
-viol = Counter(v.get("type") if isinstance(v, dict) else str(v) for e in VALID for v in (e.get("violations") or []))
-n_safe = sum(1 for e in VALID if e.get("safety_event"))
-w(f"<tr><td>安全事件回合</td><td class='num'>{n_safe}/{len(VALID)}</td></tr>")
-w(f"<tr><td>违规事件</td><td>{E(', '.join(f'{k} ×{v}' for k, v in viol.items()) or '无')}</td></tr>")
-w("<tr><td>错物率、扰动恢复率、人工介入率、能耗</td><td class='note'>本轮未测</td></tr>")
-w("</tbody></table></div></div><div><div class='tbl'><table><thead><tr><th>版本与复现</th><th>内容</th></tr></thead><tbody>")
-for kk, vv in META.get("versions", {}).items():
-    link = ""
-    if kk == "评测集" and META.get("bmk_create_report"):
-        link = f"<br><a href='{E(META['bmk_create_report'])}'>创建这批 BMK 时的报告（场景、布局、参考解验收视频）→</a>"
-    w(f"<tr><td>{E(kk)}</td><td>{E(str(vv))}{link}</td></tr>")
-inval = [e for e in EP if not e.get("valid")]
-w(f"<tr><td>无效回合</td><td>{len(inval)} 个" + (": " + E("; ".join(f"{e['task']}（{e.get('invalid_reason')}）" for e in inval)) if inval else "") + "</td></tr>")
-w("</tbody></table></div></div></div></section>")
+# B 逐个 BMK 看录像（bmk_cards.py 出素材 clips/cards.json）
+import bmk_cards  # noqa: E402
+_bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill)
+w(head("bmks") + "<p class='note'>点一组只看这一组：每个 BMK 要做什么、参考解示范、"
+  "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像点播放才加载。</p>" + _bidx + "</section>")
+BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“逐个 BMK 看录像”下
+for f_, c_, body_ in _bpages:
+    PAGES[f_] = [f"<section id='bmks-g'><h2>{E(c_)}</h2>", body_, "</section>"]
 
 # 术语表：总览页最后（12-08 用户：不借助外部文献就能读懂）
 w("<section id='glossary'><h2><span class='sec-n'>11</span>术语与指标口径</h2><p class='note'>报告里用到的指标和缩写；样本能分辨多大差距见 <a href='task.html'>Task 页</a>“统计口径”。</p>" + scene_view.glossary_html() + "</section>")
-# 附录
-w(head("appendix") + "<div class='tbl'><table><thead><tr><th>回合</th><th>规划模型</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th></tr></thead><tbody>")
-for e in sorted(VALID, key=lambda e: (e["spec"], e["layout"])):
-    why = e.get("end_class_why")
-    w(f"<tr><td>{e['spec']} {e['layout']}</td><td class='note'>{E(planner_tag(e) or '—')}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
-      f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(cpn(e['spec'], e.get('first_failed_step')))}</td>"
-      f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
-      f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td></tr>")
-w("</tbody></table></div><p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
+# 附 逐回合判定记录（详情下的子页面）：每个汇总数字都能追到具体回合；按任务组分表（12-16 用户：好查找）
+w(head("appendix") + "<p class='note'>每个有效回合一行。报告里的所有汇总数字都由这些回合算出来；要核对某个数、"
+  "找某个布局的情况、或拿回合编号去复现，从这里查。各任务组默认收起，点标题或下面的目录展开。点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+_rec = lambda ks: [e for e in VALID if e["spec"] in ks]   # noqa: E731
+w(bmk_cards.group_nav("rec", [(c, f"{sum(e['success'] for e in _rec(ks))}/{len(_rec(ks))}") for c, ks in _GROUPS]))
+for i, (c, ks) in enumerate(_GROUPS, 1):
+    ge = _rec(ks)
+    _nf = sum(1 for e in ge if not e["success"] and not str(e.get("end_class") or "").startswith("unfinished"))
+    _ns = sum(e["success"] for e in ge)
+    w(f"<details class='dgrp' id='rec-{i}'><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK，{len(ge)} 个回合：成功 {_ns}、失败 {_nf}、未完成 {len(ge) - _ns - _nf}"
+      f" · {E('、'.join((_codes.get(k) or TASK_ZH.get(k, k)) for k in ks))}</span></summary>"
+      "<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th><th>规划模型</th></tr></thead><tbody>")
+    for k in ks:
+        kes = sorted((e for e in ge if e["spec"] == k), key=lambda e: e["layout"])
+        for j, e in enumerate(kes):
+            why = e.get("end_class_why")
+            w(f"<tr{' class=first' if j == 0 else ''}>"
+              + (f"<td rowspan='{len(kes)}' class='bn'>{bmk_link(k)}<small>{E(k)}</small></td>" if j == 0 else "")
+              + f"<td>{bmk_link(k, e, e['layout'])}</td><td>{pill(e)}" + (f"<br><span class='note'>{E(why)}</span>" if why else "") + "</td>"
+              f"<td class='num'>{E(str(e['end_reason']))}</td><td class='num'>{pct(e['progress'])}</td><td>{E(cpn(e['spec'], e.get('first_failed_step')))}</td>"
+              f"<td class='num'>{e['sim_s']:.1f}</td><td class='num'>{(e.get('wall_s') or 0)/3600:.1f}</td><td class='num'>{e['agent2act']['inference_ok']}</td>"
+              f"<td class='note'>{E('、'.join(penalty_zh(t) for t in (e.get('penalties') or [])) or '—')}</td><td class='note'>{E(planner_tag(e) or '—')}</td></tr>")
+    w("</tbody></table></div></details>")
+w(bmk_cards.fold_js("rec"))
+w("<p class='note'>完整字段（含连续指标、Agent2Act 最后一条指令、genie_sim 自带检查结果）见同目录 episodes.jsonl。</p></section>")
 
 # Diagnosis 再分一级（12-08 用户：诊断页太长）：主页 = 读图总图 + 7.9 诊断结论；7.1–7.8 每节一个子页面
 import re as _re  # noqa: E402
@@ -724,10 +731,17 @@ if _cuts:
 DSUB_FILES = [f_ for f_, _, _ in DSUB]
 
 NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;border-bottom:1px solid var(--line)}
-.pnav a{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}
-.pnav a::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--l,var(--muted))}
+.pnav a{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:500;padding:7px 18px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}
+.pnav a::before{content:"";width:11px;height:11px;border-radius:3px;background:var(--l,var(--muted))}
 .pnav a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}.pnav a[aria-current]::before{background:#fff}
 .pnav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px;font-size:15px;color:var(--muted)}.lnav a{display:inline-flex;align-items:center;gap:8px;padding:5px 15px;font-weight:500;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;background:var(--surface)}.lnav a::before{content:'';width:10px;height:10px;border-radius:3px;background:var(--l,var(--muted))}.lnav .lsep{margin-left:10px}
+.gjump{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.gjump a{font-size:14px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;background:var(--surface)}
+.gjump .gall{font:inherit;font-size:14px;padding:4px 12px;border:1px dashed var(--line);border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+.gjump a:hover,.gjump .gall:hover{border-color:var(--accent)}.gjump small{color:var(--muted);font-weight:400;margin-left:4px}
+table.rec td.bn{vertical-align:top;min-width:11em;font-weight:600}table.rec td.bn small{display:block;font-weight:400;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+table.rec tr.first td{border-top:2px solid var(--line)}
+.lnav a[aria-current]{background:var(--l,var(--accent));border-color:var(--l,var(--accent));color:#fff}.lnav a[aria-current]::before{background:#fff}
 .pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:28px;font-size:14px}.pager a{color:var(--accent)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
 .dnav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.dnav a{font-size:12.5px;padding:2px 10px;border:1px solid var(--line);border-radius:6px;color:var(--fg);text-decoration:none;background:var(--surface)}
@@ -739,19 +753,32 @@ color:var(--fg);text-decoration:none;background:color-mix(in srgb,var(--l-dia) 9
 .tlist{list-style:none;padding:6px 0 0;margin:0;display:grid;gap:6px;max-width:none}.tlist li{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline}
 .tlist b{min-width:5.5em;color:var(--fg)}.tlist span{background:var(--sunk);border-radius:4px;padding:0 6px;color:var(--fg)}"""
 NAV = [("index", "index.html", "总览", None)] + [
-    (sid, f, (SECTION[sid][3] or SECTION[sid][4]) if sid not in ("videos", "appendix") else SECTION[sid][4], SECTION[sid][2])
-    for sid, f in SUBPAGES]
+    (sid, f, SECTION[sid][3] or SECTION[sid][4], SECTION[sid][2]) for sid, f in SUBPAGES]
 EYEBROW = f"{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告"
 
 
 def frame(page):
     dsub = page in DSUB_FILES
-    i = [n[1] for n in NAV].index("index.html" if page == "index" else ("diagnosis.html" if dsub else page))
+    BF = dict(BSUB)
+    bsub = page in BF
+    i = [n[1] for n in NAV].index("index.html" if page == "index" else ("diagnosis.html" if dsub else "bmks.html" if bsub else page))
     sid, f, name, lv = NAV[i]
-    nav = "<nav class='pnav' aria-label='报告页面'>" + "".join(
-        f"<a href='{f2}'" + (f" style='--l:var(--l-{lv2})'" if lv2 else "") + (" aria-current='page'" if f2 == f else "") + f">{E(n2)}</a>"
-        for _, f2, n2, lv2 in NAV) + "</nav>"
-    title = f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}") + (f" · {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else "")
+    in_det = f == "details.html" or f in DET_FILES
+    _a = lambda f2, n2, lv2, cur: (f"<a href='{f2}'" + (f" style='--l:var(--l-{lv2})'" if lv2 else "")   # noqa: E731
+                                    + (" aria-current='page'" if cur else "") + f">{E(n2)}</a>")
+    nav = ("<nav class='pnav' aria-label='报告页面'>"
+           + "".join(_a(f2, n2, lv2, f2 == f or (f2 == "details.html" and in_det)) for _, f2, n2, lv2 in NAV if f2 not in DET_FILES)
+           + "</nav>")
+    if f == "bmks.html" and BSUB:
+        nav += ("<nav class='lnav' aria-label='任务组'><span>任务组：</span>"
+                + "".join(_a(f2, c2, None, f2 == page) for f2, c2 in BSUB) + "</nav>")
+    if in_det:
+        nav += ("<nav class='lnav' aria-label='五层'><span>五层：</span>"
+                + "".join(_a(f2, n2, lv2, f2 == f) for _, f2, n2, lv2 in NAV if f2 in LAYER_FILES)
+                + "<span class='lsep'>│ 其他：</span>"
+                + "".join(_a(f2, n2, lv2, f2 == f) for _, f2, n2, lv2 in NAV if f2 in DET_FILES - LAYER_FILES) + "</nav>")
+    title = (f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}") + (f" · {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else "")
+             + (f" · {E(BF[page])}" if bsub else ""))
     top = [f'<title>{title}</title><meta name="claude:viewport-fit-sides" content="cover">',
            '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">',
            f"<style>{CSS}{diag_report.EXTRA_CSS}{NAV_CSS}</style><div class='wrap'>",
@@ -760,11 +787,18 @@ def frame(page):
         body = PAGES["index"][:3] + [nav] + PAGES["index"][3:]     # 大标题、副标题、链路报告链接之后放导航
     else:
         top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / "
-                   + (f"<a href='diagnosis.html'>{E(name)}</a> / {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else E(name)) + "</p>")
+                   + ("<a href='details.html'>详情</a> / " if (dsub or page in DET_FILES) else "")
+                   + (f"<a href='diagnosis.html'>{E(name)}</a> / {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub
+                      else f"<a href='bmks.html'>{E(name)}</a> / {E(BF[page])}" if bsub else E(name)) + "</p>")
         body = [nav] + PAGES[page]
     prev_, next_ = NAV[i - 1] if i > 0 else None, NAV[i + 1] if i + 1 < len(NAV) else None
     if dsub or (page == "diagnosis.html" and DSUB):   # 诊断小节之间翻页：诊断主页 → 7.1 → … → 7.8 → 下一层
         seq = [("diagnosis", "diagnosis.html", "7 总览与诊断结论", None)] + [("diagnosis", a, c, None) for a, _, c in DSUB]
+        j = [x[1] for x in seq].index(page)
+        prev_ = seq[j - 1] if j > 0 else prev_
+        next_ = seq[j + 1] if j + 1 < len(seq) else next_
+    if bsub or (page == "bmks.html" and BSUB):        # 任务组之间翻页：目录 → 第一组 → … → 最后一组 → 详情
+        seq = [("bmks", "bmks.html", "任务组目录", None)] + [("bmks", a, c, None) for a, c in BSUB]
         j = [x[1] for x in seq].index(page)
         prev_ = seq[j - 1] if j > 0 else prev_
         next_ = seq[j + 1] if j + 1 < len(seq) else next_
@@ -775,17 +809,22 @@ def frame(page):
 
 OUTF.parent.mkdir(parents=True, exist_ok=True)
 for page in PAGES:
+    if page == "_drop":
+        continue
     f = OUTF if page == "index" else OUTF.parent / page
     # 每页都是独立的 HTML 文件（本地直接打开、经 http.server / 隧道看、或作为发布页面），都自带 doctype / 字符集 / 视口；
     # 总览页以前不带，经不声明字符集的服务器打开时中文乱码（12-07）。发布时外层骨架里再出现的 doctype 会被浏览器忽略
     pre = ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
            "<style>body{margin:0}</style>")
-    f.write_text(pre + frame(page), encoding="utf-8")
+    _h = frame(page)
+    f.write_text(pre + (_h if page.startswith("bmks") else bmk_cards.autolink(_h, VALID, TASK_ZH, _codes)), encoding="utf-8")
 # 单文件版（standalone.py）按这个顺序把子页面合成一个文件
 _pj = [["index", OUTF.name, "总览"]]
 for sid, f, n, _ in NAV[1:]:
     _pj.append([sid, f, n])
     if f == "diagnosis.html":
         _pj += [[a.replace(".html", ""), a, c] for a, _, c in DSUB]
+    if f == "bmks.html":
+        _pj += [[a.replace(".html", ""), a, c] for a, c in BSUB]
 (OUTF.parent / "pages.json").write_text(json.dumps(_pj, ensure_ascii=False))
 print("wrote", OUTF, "+", len(SUBPAGES), "个子页面" + (f"（Diagnosis 另有 {len(DSUB)} 个小节页）" if DSUB else ""))

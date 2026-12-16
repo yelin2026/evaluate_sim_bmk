@@ -95,7 +95,8 @@ def trust_html(all_eps, valid, refs, mdd_task, mdd_all):
 
 
 # ---------- 一屏摘要 ----------
-def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic, ci, dut, page_task="task.html", ctrack=None):
+def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic, ci, dut, page_task="task.html", ctrack=None, brief=False):
+    """brief=True：只出强项 / 短板两栏（12-15 起放首页排行榜下面；一屏看懂整块不再出）。"""
     n = len(valid); k = sum(e["success"] for e in valid)
     by_t = defaultdict(list); by_c = defaultdict(list)
     for e in valid:
@@ -135,6 +136,10 @@ def summary_html(valid, task_zh, cat, inst_rows, cap, mod_short, official_basic,
     unf = sum(1 for e in valid if (e.get("end_class") or "").startswith("unfinished"))
     if unf:
         weak.append(f"没做完就被截断 {unf} 个回合（{_pct(unf / n)}）：太慢")
+    if brief:
+        return ("<div class='callout glance'><div class='gl-two'><div><p class='gl-h ok'>强项</p><ul>"
+                + "".join(f"<li>{E(x)}</li>" for x in strong or ["本轮没有成功率 ≥ 60% 的任务"]) + "</ul></div>"
+                + "<div><p class='gl-h bad'>短板</p><ul>" + "".join(f"<li>{E(x)}</li>" for x in weak or ["—"]) + "</ul></div></div></div>")
     lvl = ("基本不可用" if k / max(1, n) < 0.2 else "只能做简单任务" if k / max(1, n) < 0.5 else "大部分任务能做" if k / max(1, n) < 0.8 else "接近可用")
     o = ["<div class='callout glance'><h3>一屏看懂</h3>",
          f"<p class='gl-one'><b>{E(dut)}</b> 在 {len(by_t)} 个任务、{n} 个有效回合上严格成功 <b>{k}/{n}（{_pct(k / n if n else None)}）</b>，"

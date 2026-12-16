@@ -25,7 +25,7 @@ def test_pages_render():
     V = [ep("nav", True), ep("nav", True), ep("pour", False, er="false_claim"), ep("pour", False, ec="unfinished_wall")]
     html, c = I.owners_html(V, {"nav": "导航任务", "pour": "倒水"})
     assert "没成功的回合归谁" in html and "谎报完成" in html and c["model"] == 1
-    s = I.summary_html(V, {"nav": "导航任务", "pour": "倒水"}, {"nav": "导航", "pour": "液体"}, [("导航", 12, 0.9)], {}, {"control": "控制"}, 0.5, (0.2, 0.8), "M")
+    s = I.summary_html(V, {"nav": "导航任务", "pour": "倒水"}, {"nav": "导航", "pour": "液体"}, [("导航", 12, 0.9, 12, 0.92)], {}, {"control": "控制"}, 0.5, (0.2, 0.8), "M")
     assert "一屏看懂" in s and "整类做不成：液体" in s and "导航任务" in s
     assert "可信吗" in I.trust_html(V, V, {"nav": "5/5"}, 0.7, 0.13)
     assert "每次规划平均耗时" in I.efficiency_html(V, {})
