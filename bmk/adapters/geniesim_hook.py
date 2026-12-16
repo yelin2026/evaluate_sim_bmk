@@ -885,6 +885,8 @@ class BmkJudgeHook(HookBase):
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         self.diag["env_step_start"] = getattr(env, "current_step", None)
         self.diag["wall_start"] = time.time()
+        from .sleep_guard import PhysxIO, SleepGuard
+        self.sleep_guard = SleepGuard(PhysxIO(sorted(set(self.reader.objects.values())))) if self.reader else None
         env.api_core.register_physics_tick_callback(self._name, self._on_tick)
         _log(f"钩子已启动，输出 {self.out_dir}")
 
@@ -1072,6 +1074,12 @@ class BmkJudgeHook(HookBase):
             if len(self.errors) < 20:
                 self.errors.append(f"contacts {type(e).__name__}: {e}")
         d["physics_dt"] = physics_dt
+        if getattr(self, "sleep_guard", None) is not None:     # 物体还在动就被 PhysX 判休眠（停在半空）：唤醒
+            try:
+                self.sleep_guard.step(physics_dt, sim_time_s - (self._t0 if self._t0 is not None else sim_time_s))
+            except Exception as e:
+                self.errors.append(f"sleep_guard {type(e).__name__}: {e}")
+                self.sleep_guard = None
         if self.control_hz is None and physics_dt:
             # Genie Sim 每个控制步推进 2 个物理步（2026-11-23 实测：物理 120 Hz → 控制 60 Hz，60 Hz → 30 Hz）
             self.control_hz = float(os.environ.get("BMK_CONTROL_HZ") or 1.0 / (2.0 * physics_dt))
@@ -1260,7 +1268,8 @@ class BmkJudgeHook(HookBase):
                "perturb": self.perturb.report if self.perturb else None,
                "robust": (self.robust.finish() or self.robust.summary()) if self.robust else None,
                "snapshots": self.snapshotter.n if self.snapshotter else 0,
-               "stain_visual": self.stain_counts}
+               "stain_visual": self.stain_counts,
+               "sleep_wakes": self.sleep_guard.events if getattr(self, "sleep_guard", None) else None}
         (self.out_dir / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
         if self.frame_log:
             (self.out_dir / "frames.json").write_text(json.dumps(self.frame_log), encoding="utf-8")
