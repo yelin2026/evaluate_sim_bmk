@@ -1,0 +1,116 @@
+"""Agent2Act 的三处修正，减少“整次退回、让模型重想”：所有模型（Gemini / Anthropic / OpenAI 接口）、所有机型同一份，都在共用的启动
+包装 tools/tracks/a2a_usage_serve.py 里装上；Agent2Act 源码不动。A2A_REPLAN_FIX=0 关掉（复现旧成绩用）。
+
+1. 关节限位误判。IK 的解可以正好落在限位上，插值 a + (b - a) * 1.0 的舍入误差让最后一步比限位多出约 1e-16，校验器按
+   “lower <= value <= upper” 判整个动作超限（"joint limit exceeded at step 44"）。合法的目标被退回，模型还据此去改姿态。
+   改：IK 搜索的解离限位至少 INSET（1e-9 rad，远小于 IK 容差 1e-4）。限位本身不变。
+2. 查询次数的口径。给模型的说明是 "at most 2 tool rounds per decision"，代码却按总次数 2 算，一轮里查两个相机再补一次就整次作废。
+   改：按轮数算，和说明一致；一轮里的几个查询依次回答，第 2 轮之后不再开放工具，模型必须给出决策。
+3. 说明里补一句接口事实：一轮可以放几个查询，一轮是一次模型请求。不写该怎么用。
+
+每处都核对原文，Agent2Act 换了版本对不上就直接报错，不会悄悄失效。
+"""
+from __future__ import annotations
+
+import inspect
+import os
+import textwrap
+
+INSET = 1e-9                       # rad
+MAX_CALLS_PER_ROUND = 8            # 防失控，正常用不到
+VERSION = "replan-fix-1"
+ROUND_FACT = (" One round may contain several calls (for example one per camera); all of them are answered together, and "
+              "each round is one more model request.")
+
+
+def _swap(src, pairs, where):
+    for a, b in pairs:
+        if src.count(a) != 1:
+            raise RuntimeError(f"Agent2Act changed, a2a_replan_fix.py no longer fits {where} ({src.count(a)}x): {a[:80]!r}")
+        src = src.replace(a, b)
+    return src
+
+
+def _patch_method(module, cls, name, pairs):
+    src = _swap(textwrap.dedent(inspect.getsource(getattr(cls, name))), pairs, f"{cls.__name__}.{name}")
+    ns = {}
+    exec(compile(src, f"<a2a_replan_fix: {cls.__name__}.{name}>", "exec"), module.__dict__, ns)
+    setattr(cls, name, ns[name])
+
+
+def patch_joint_bounds():
+    import agent2act.adapters.kinematics.numerical as N
+    search = N.NumericalIK._search
+
+    def inset(self, target, q, body, side):
+        out, error, n = search(self, target, q, body, side)
+        out = list(out)
+        for i in self.indices[side]:
+            lo, hi = self.bounds[i]
+            if hi - lo > 4 * INSET:
+                out[i] = min(hi - INSET, max(lo + INSET, out[i]))
+        return out, error, n
+
+    N.NumericalIK._search = inset
+
+
+def patch_tool_rounds():
+    import agent2act.adapters.planners.anthropic as A
+    import agent2act.adapters.planners.embodied as E
+    import agent2act.adapters.planners.gemini as G
+    over = f"turn == 2 or len(calls) > {MAX_CALLS_PER_ROUND}"
+    _patch_method(G, G.GeminiPlanner, "_tool_decision_response", [
+        ("if tool_calls + len(calls) > 2:", f"if {over}:"), ("if tool_calls == 2:", "if turn == 1:")])
+    _patch_method(A, A.AnthropicPlanner, "_tool_decision_response", [
+        ("if turn == 2 or tool_calls + len(calls) > 2:", f"if {over}:"), ("if tool_calls == 2:", "if turn == 1:")])
+    _patch_method(E, E.EmbodiedPlanner, "_tool_decision_response", [
+        ("if turn == 2 or len(calls) > 1:", f"if {over}:"),
+        ("        call = calls[0]\n", "        for call in calls:\n            self._check_geometry_call(call)\n"),
+        ('        if call.get("name") not in {s["name"] for s in self._geometry_tools()} or not isinstance(\n'
+         '            call.get("call_id"), str\n'
+         '        ):\n'
+         '            raise ContractError("unsupported geometry tool call")\n', ""),
+        ("result = self._execute_geometry_call(call, observation)",
+         "results = [(c, self._execute_geometry_call(c, observation)) for c in calls]"),
+        ('                {\n'
+         '                    "type": "function_call_output",\n'
+         '                    "call_id": call["call_id"],\n'
+         '                    "output": json.dumps(result, allow_nan=False),\n'
+         '                },\n',
+         '                *({"type": "function_call_output", "call_id": c["call_id"],\n'
+         '                   "output": json.dumps(r, allow_nan=False)} for c, r in results),\n'),
+    ])
+
+    def check(self, call):
+        if call.get("name") not in {s["name"] for s in self._geometry_tools()} or not isinstance(call.get("call_id"), str):
+            raise E.ContractError("unsupported geometry tool call")
+
+    E.EmbodiedPlanner._check_geometry_call = check
+
+    # 一轮多个查询：三种接口一样放开（Gemini 本来就允许）
+    e_body, a_body = E.EmbodiedPlanner._request_body, A.AnthropicPlanner._request_body
+
+    def embodied_body(self, content):
+        body = e_body(self, content)
+        if "parallel_tool_calls" in body:
+            body["parallel_tool_calls"] = True
+        return body
+
+    def anthropic_body(self, content):
+        body = a_body(self, content)
+        if body.get("tool_choice", {}).get("disable_parallel_tool_use"):
+            body["tool_choice"] = {"type": "auto"}
+        return body
+
+    E.EmbodiedPlanner._request_body, A.AnthropicPlanner._request_body = embodied_body, anthropic_body
+    old = "at most 2 tool rounds per decision."
+    E.RAW_DEPTH_INSTRUCTIONS = _swap(E.RAW_DEPTH_INSTRUCTIONS, [(old, old + ROUND_FACT)], "RAW_DEPTH_INSTRUCTIONS")
+
+
+def install() -> bool:
+    if os.environ.get("A2A_REPLAN_FIX", "1") == "0":
+        return False
+    patch_joint_bounds()
+    patch_tool_rounds()
+    print(f"a2a_replan_fix: {VERSION} installed", flush=True)
+    return True
