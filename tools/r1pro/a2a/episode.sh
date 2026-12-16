@@ -72,7 +72,8 @@ BMK_OUT="$W/hook" timeout "$LEFT" python3 "$CODE/tools/r1pro/run_episode.py" --t
 echo $? > "$W/sim_rc"
 date +%s > "$W/end_epoch"
 kill $BR $SRV 2>/dev/null
-# png frames -> mp4 per camera, then drop the pngs
+# png frames -> a preview mp4 per camera. The frames stay: the joined third-person + head video is made from them at native
+# quality (join_video.py); KEEP_PNG=0 drops them
 if [ -d "$W/video" ] && command -v ffmpeg > /dev/null; then
   # devboxes: the image's ffmpeg finds these only through LD_LIBRARY_PATH
   R=${SIM:-}/rootfs/usr/lib/x86_64-linux-gnu
@@ -81,7 +82,8 @@ if [ -d "$W/video" ] && command -v ffmpeg > /dev/null; then
   for d in "$W"/video/*/; do
     c=$(basename "$d")
     ffmpeg -loglevel error -y -framerate "$FPS" -i "$d%05d.png" -c:v libx264 -pix_fmt yuv420p -crf 23 "$W/video/$c.mp4" \
-      && rm -rf "$d" || echo "video $c: no mp4, the png frames stay in $d" >> "$W/video_failed"
+      || { echo "video $c: no mp4, the png frames stay in $d" >> "$W/video_failed"; continue; }
+    [ "${KEEP_PNG:-1}" = 1 ] || rm -rf "$d"
   done
 fi
 grep -E "RESULT_DIR|done:" "$W/sim.log" | tail -2
