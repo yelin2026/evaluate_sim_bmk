@@ -273,7 +273,7 @@ if PEERS:
         me_i = next(i for i, r in enumerate(rows) if r["me"])
         same_tasks = len({json.dumps(sorted(r["tasks"]), ensure_ascii=False) for r in rows}) == 1
         RANK = {"rows": rows, "me": me_i, "missing": missing, "same_tasks": same_tasks, "group": PEERS.get("group", "同组")}
-# 首页：一句话结论 + 四项总分图 + 两个入口（12-16 用户：强项 / 短板先移走，详情页“本次测评结论”里有；按任务类别的对比表挪到 Task 页）
+# 首页：一句话结论 + 四项总分图 + 两个入口（12-16 用户：优势 / 不足放详情页“本次测评结论”最前面；按任务类别的对比表挪到 Task 页）
 import leaderboard  # noqa: E402
 # 过程分：各参评方 headline.json 的 layers.task.per_task[spec].progress（Subtask 层的平均进度分）
 _prog = lambda h: {s: v.get("progress") for s, v in ((h.get("layers") or {}).get("task", {}).get("per_task") or {}).items()}   # noqa: E731
@@ -330,8 +330,10 @@ w(head("overview") + "<div class='five'>")
 for lvl, color, name, val, metric, concl in META.get("five", []):
     w(f"<a href='{PAGE_OF.get(lvl, '#' + lvl)}' style='--l:var(--l-{color})'><span class='lv' style='--l:var(--l-{color})'>{E(name)}</span><span class='v'>{E(val)}</span><span class='m'>{E(metric)}</span><span class='c'>{E(concl)}</span></a>")
 w("</div>")
+import report_auto  # noqa: E402
+_pc = insights.pros_cons(VALID, TASK_ZH, TASK_CAT, report_auto.atom_rates(VALID), report_auto.fail_label, SPLIT, bmk_link)
 if META.get("conclusions"):
-    w("<div class='callout concl big-concl'><h3>本次测评结论</h3><ol>" + "".join(
+    w("<div class='callout concl big-concl'><h3>本次测评结论</h3>" + insights.pros_cons_html(*_pc) + "<ol>" + "".join(
         f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
         for c in META.get("conclusions", [])) + "</ol><p class='note'>以上是整份测评（五层）的结论，由评测代码按本轮数据自动写出；"
       "各条的明细见对应子页面。</p></div>")
