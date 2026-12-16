@@ -121,6 +121,7 @@ print("OUT" + json.dumps(out))
 def test_through_agent2act(tmp_path):
     robot = ROOT / "tools/r1pro/a2a/robots/r1pro_gripper"
     env = {k: v for k, v in os.environ.items() if not k.startswith("A2A_")}
+    env["A2A_ARC"] = "1"
     env["PYTHONPATH"] = os.pathsep.join(map(str, (A2A / "src", ROOT / "tools/tracks", ROOT / "tools/r1pro/a2a")))
     r = subprocess.run([sys.executable, "-c", CHECK, str(robot), "x"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=170)
     assert "OUT" in r.stdout, r.stderr[-3000:]
@@ -133,3 +134,11 @@ def test_through_agent2act(tmp_path):
     assert "[-0.5," not in o["after"]                                                  # only right after the arc
     assert "only grippers" in o["two fields"] and "must not be zero" in o["zero axis"] and "at most" in o["far"]
     assert o["unreachable"] != C.COMPILER
+
+
+def test_only_robots_whose_bridge_stops_early_turn_it_on(monkeypatch):
+    monkeypatch.delenv("A2A_ARC", raising=False)
+    assert not C.enabled()
+    for f in ("tools/r1pro/a2a/episode.sh", "tools/g1/a2a/episode.sh", "tools/kosmo/p110_a2a_episode.sh", "tools/agent_bench.sh"):
+        assert ("A2A_ARC=${A2A_ARC:-1}" in (ROOT / f).read_text()) == ("r1pro" in f), f
+    assert "ARC.StopRule" in (ROOT / "tools/r1pro/a2a/bridge.py").read_text()

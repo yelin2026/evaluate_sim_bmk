@@ -44,9 +44,10 @@ cat > "$W/episode.json" <<JSON
  "a2a_config": "$A2A_CFG", "control_hz": $CONTROL_HZ, "grasp": "$GRASP", "torso_ready": "${TORSO_READY:-}", "cams": "$CAMS", "max_s": $MAX_S,
  "planner": $(python3 -c "import json;p=json.load(open('$W/a2a_config.json'))['planner'];print(json.dumps({k:p.get(k) for k in ('type','model','endpoint','reasoning_effort')}))"),
  "scene": "$SCENE", "spec": "$SPEC", "contract": "$CONTRACT", "urdf": "$URDF", "hand_cfg": "$HAND_CFG",
- "port_base": $PB, "host": "$(hostname)", "gpu": "${BMK_GPU:-}"}
+ "arc": "${A2A_ARC:-1}", "port_base": $PB, "host": "$(hostname)", "gpu": "${BMK_GPU:-}"}
 JSON
 cd "$A2A_DIR"
+export A2A_ARC=${A2A_ARC:-1}     # arc motion (tools/tracks/a2a_arc.py); 0 = without it, as before 2026-12-16
 PYTHONPATH="$A2A_DIR/src${PYTHONPATH:+:$PYTHONPATH}" nohup /usr/bin/python3.12 "$CODE/tools/tracks/a2a_usage_serve.py" \
   "$CODE/tools/tracks/a2a_replan_fix.py" "$A2A/torso.py" "$A2A_DIR/scripts/serve_llm.py" --config "$W/a2a_config.json" --port "$PB" \
   --log-file "$W/agent2act.jsonl" --trace-dir "$W/agent2act.trace" > "$W/server.log" 2>&1 &
