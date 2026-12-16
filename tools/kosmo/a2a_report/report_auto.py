@@ -181,8 +181,12 @@ def fail_label(e):
     """没成功的回合卡在哪（跨任务汇总用）：有判定卡翻译名的（generative-sim-bmk）按首个没达成检查点的动作类别归，
     K01–K03 沿用现象名 STAGE（12-08：原来直接出英文检查点 id，done / in_1 看不懂）。"""
     ff = first_failed(e)
+    if any("tipped" in str(p) for p in (e.get("penalties") or [])):      # 判违规结束的，原因是倒了，不是停在哪一步
+        return "杯子 / 容器倒了"
     if e.get("cp_zh") and ff:
         from diag_data import _cp_kind
+        if str(ff).startswith(("shut", "closed")):
+            return "门 / 抽屉没关上"
         return _KIND_FAIL.get(_cp_kind(ff, e["cp_zh"].get(ff, "")), "其他")
     return STAGE.get(ff, ff or "未知")
 
