@@ -52,6 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r1pro as R  # noqa: E402
 import torso as TB  # noqa: E402
 from arm_rate import keep_off_limits, limit_rows  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tracks"))
+import a2a_arc as ARC  # noqa: E402
 
 BACKEND_ERR = re.compile(r"LLM HTTP status (429|5\d\d)|overloaded|rate.?limit", re.I)
 INTERFACE = "r1pro-bmk/0.1"
@@ -77,6 +79,8 @@ def parse_args(argv=None):
                     help="max arm / torso target speed, rad/s (0 = off); applied by interpolating rows")
     ap.add_argument("--arm-limit-margin", type=float, default=0.05,
                     help="arm joint targets are kept this far (rad) inside the URDF limits (0 = off)")
+    ap.add_argument("--arc-rows", type=int, default=10,
+                    help="rows per reply while an arc (a2a_arc.py) is played: between them the arm and the gripper are checked")
     ap.add_argument("--base-wait-s", type=float, default=15.0,
                     help="after a base target, hold until it is reached or this many sim seconds")
     ap.add_argument("--base-wait-rows", type=int, default=5, help="rows per hold reply while waiting for the base")
@@ -313,6 +317,7 @@ class Bridge:
         last_cmd = {}              # joint -> last target sent to the runner (rate limit reference)
         base_goal, base_sent, base_wait_until, start_pose, rate_checked = None, None, None, None, False
         base_path, base_last, stopped = [], None, False      # paced base targets still to send (carrying something)
+        arc, arc_side, arc_code = None, None, None           # arc being watched (StopRule), its arm, result for the planner
         last_move, blocked, unblock = None, False, None      # (t, pose) of the last base motion; stall flag; hold pose
         try:
             for msg in ws:
@@ -358,12 +363,26 @@ class Bridge:
                               "t": obs.get("t"), "goal_err": [round(v, 4) for v in err],
                               "base_pose": obs.get("base_pose")})
                     base_wait_until = None
+                if arc is not None:
+                    k = R.SIDES.index(arc_side)
+                    stop = arc.check(self.arm_lag(obs, last_cmd)[k], self.closure(obs, arc_side))
+                    if stop:                    # hold the arm where it is, gripper command unchanged
+                        idx = {n: i for i, n in enumerate(obs["joint_names"])}
+                        hold = [float(obs["q"][idx[n]]) if n in R.ARM[arc_side] else last_cmd[n] for n in names]
+                        left, queue = len(queue), [(hold, last_grip)] * a.arc_rows
+                        arc_code = ARC.STOP[stop]
+                    if stop or not queue:
+                        self.log({"arc": stop or "done", "t": obs.get("t"), "rows_left": left if stop else 0,
+                                  "max_lag": round(arc.max_lag, 3), "hand": round(self.closure(obs, arc_side), 3)})
+                        arc = None
                 if not queue and not done_after:
                     t0 = time.time()
                     idx = {n: i for i, n in enumerate(obs["joint_names"])}
                     lag = self.arm_lag(obs, last_cmd)
                     st = self.base_states(obs, base_sent, start_pose, blocked)
                     st["arm_blocked"] = [1 if v > a.arm_stall_rad else 0 for v in lag]
+                    if arc_code is not None:
+                        st["arc_stopped"] = [arc_code]          # a2a_arc.py turns it into states.arc_stop
                     req = self.to_request(obs, st)
                     waited, backoff = 0.0, 60.0
                     while True:
@@ -422,6 +441,11 @@ class Bridge:
                                                             a.control_hz)
                                 queue = queue + [queue[-1]] * (len(base_path) - len(queue))
                                 rec["carry_rows"] = len(base_path)
+                        arc_code = None
+                        if meta.get("compiler") == ARC.COMPILER:
+                            arc_side, arc_code = meta["arc"]["arm"], 0
+                            arc = ARC.StopRule(closed=rows[0][1][R.SIDES.index(arc_side)] > 0.5)
+                            rec["arc"] = meta["arc"]
                         self.log(rec)
                 if base_path and base_sent is not None and base_goal is None:      # on the paced path: still following?
                     off = relative(list(obs["base_pose"]), base_last)
@@ -430,7 +454,8 @@ class Bridge:
                         unblock = [round(v, 5) for v in obs["base_pose"]]
                         stopped = True
                 if queue:
-                    part, queue = queue[: a.max_rows], queue[a.max_rows:]
+                    n_part = a.max_rows if arc is None else a.arc_rows
+                    part, queue = queue[:n_part], queue[n_part:]
                     if part[0] is None:      # hold after an error: empty q rows keep the runner's last targets
                         act = {"joint_names": [], "q": [[] for _ in part]}
                     else:
@@ -438,6 +463,7 @@ class Bridge:
                                "hand": [{"left": r[1][0], "right": r[1][1]} for r in part],
                                "grasp_type": "power" if a.grasp == "gripper" else a.grasp}
                         last_cmd.update(zip(names, part[-1][0]))
+                        last_grip = part[-1][1]
                     if base_goal is not None:
                         act["base"] = [[round(v, 5) for v in base_goal]] * len(part)
                         if base_path:

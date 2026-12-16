@@ -144,6 +144,9 @@ def main():
     sys.path.insert(0, "src")
     install()
     diagnostics_off()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import a2a_arc
+    a2a_arc.install()             # 绕轴转动的动作；A2A_ARC=0 关
     rest = sys.argv[1:]
     if rest[0] == "-m":
         sys.argv = rest[1:]
