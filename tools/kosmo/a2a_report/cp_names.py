@@ -70,6 +70,12 @@ def label(expr, names=None) -> str:
             if reg == "lift":
                 return "毛巾被提起离开台面"
             return f"{REGION_ZH.get(reg, reg)}超过 {100 * float(ia.get('max_ratio') or 0):.0f}%"
+        if ik == "joint_ge" and float(ia.get("deg") or 0) >= 1:
+            return label({"joint_le": ia}, names)
+        if ik == "joint_le" and float(ia.get("deg") or 0) >= 1:
+            return label({"joint_ge": ia}, names)
+        if ik == "on_polygon":
+            return f"{_obj(ia.get('obj'), names)}离开台面"
         return "不" + label(inner, names)
     a = a or {}
     if k == "holding":
@@ -87,7 +93,8 @@ def label(expr, names=None) -> str:
         if abs(v) < 1:            # 平移关节（单位米）：抽屉拉出、盖子抬起
             return f"{who}拉出 ≥ {100 * abs(v):.0f} cm" if j.endswith(".door") else f"{who}抬起 ≥ {100 * abs(v):.0f} cm"
         if j.lstrip("$").startswith("art."):   # 柜门 / 微波炉门 / 冰箱门
-            return f"{who}门打开到 ≥ {abs(v):g}°"
+            # joint_le 是“关到”；开门方向为负的关节，正负号反过来
+            return f"{who}门关到 ≤ {abs(v):g}°" if (k == "joint_le") == (v > 0) else f"{who}门打开到 ≥ {abs(v):g}°"
         return f"{who}转过 ≥ {abs(v):g}°"
     if k == "in_local_box":
         return f"{o()}放进{_obj(a.get('frame'), names)}"

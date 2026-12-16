@@ -85,6 +85,22 @@ def states_of(path):
     return out
 
 
+def run_instruction(ep: Path) -> str | None:
+    """这个回合实际发给模型的任务指令（agent2act.jsonl 的 episode[2]）；评测包之后改过指令时，以当时的为准。"""
+    f = ep / "agent2act.jsonl"
+    if not f.exists():
+        return None
+    with open(f, errors="ignore") as fh:
+        for _, line in zip(range(400), fh):
+            try:
+                e = json.loads(line).get("episode")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(e, list) and len(e) > 2 and isinstance(e[2], str) and e[2].strip():
+                return e[2].strip()
+    return None
+
+
 def a2a_stats(ep):
     """Agent2Act server.log：规划请求次数 / 用时、下发的动作段数、模型宣布完成、规划耗尽、IK 问题。"""
     s = {"inference_ok": 0, "inference_s": 0.0, "inference_err": 0, "issued": 0, "issued_steps": 0,
@@ -411,7 +427,7 @@ for task, plist in sorted(parts.items()):
         ecls, ewhy = end_class(ep, run.name, task, rep, online, states[-1].t, tmx, WD_EVENTS)
         row = {
             "task": task, "kosmo_task": m.get("kosmo_task") or m.get("task_id"), "layout": m["layout"], "spec": kid, "run": run.name,
-            "instruction": m.get("instruction") or ("Open the microwave door fully." if kid == "K01" else None),
+            "instruction": run_instruction(ep) or m.get("instruction") or ("Open the microwave door fully." if kid == "K01" else None),
             "task_name_zh": (spec_d or {}).get("name_zh"), "task_kind": (spec_d or {}).get("kind") or KIND.get(kid),
             "track": (ep / "track").read_text().strip() if (ep / "track").exists() else None,
             "platform": m.get("platform"), "project": m.get("project"), "scene_bg": scene_bg(m),

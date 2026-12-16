@@ -178,7 +178,7 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
             else:
                 rec["ref_note"] = "创建报告里这个 BMK 没有验收通过的参考解录像"
         else:
-            rec["ref_note"] = "数据目录没有 BMK 创建报告（meta.json 的 bmk_create_report_dir），没有参考解录像"
+            rec["ref_note"] = "本报告没有放参考解录像"
         for role, e in (("success", s), ("fail", f)):
             if not e:
                 continue
@@ -387,7 +387,7 @@ def _card(k, es, rec, task_zh, ok_pill):
                  f"<figcaption><div class='r1'><b>布局 {E(ref['layout'])}</b></div><div class='r4'>用时 {_s(ref.get('ref_s'))}</div></figcaption></figure></div>")
     else:
         o.append(f"<div class='none'>{E(rec.get('ref_note') or '没有参考解录像')}</div>")
-    o.append(f"<h4 class='sec'>被测模型的回合录像 <small>{len(es)} 个布局，成功 {ok} 个</small></h4><div class='clips'>")
+    o.append(f"<h4 class='sec'>被测模型的回合录像 <small>{len(es)} 个回合，成功 {ok} 个</small></h4><div class='clips'>")
     for x in sorted(es, key=lambda x: (not x["success"], -progress(x), x["layout"])):
         fv = allv.get(x["task"])
         vid = (f"<video src='clips/{E(fv)}' controls muted playsinline preload='none'></video>" if fv

@@ -529,6 +529,9 @@ def conclusion_html(c):
     o.append("</ol>")
     if r.get("priorities"):
         o.append("<p class='dpri-h'>下一次迭代的顺序</p><ol class='dpri'>" + "".join(f"<li>{E(p)}</li>" for p in r["priorities"]) + "</ol>")
+    if c.get("checked_by"):        # 人工核对后改写过的结论：不能再署原模型的名
+        o.append(f"<p class='note'>由 {E(c['checked_by'])} 核对存档数据后改写；根因和改法是推断，请结合 7.2–7.7 的证据看。</p></div>")
+        return "".join(o)
     o.append(f"<p class='note'>由 {E(c.get('model', '大模型'))} 根据本页的诊断数据撰写（{E(c.get('written_at', ''))}）；文中每个数字都已和数据核对过，"
              "根因和改法是模型的判断，请结合 7.2–7.7 的证据看。被测模型本身也是 Gemini 时，这段由同一家模型点评，注意这一点。</p></div>")
     return "".join(o)

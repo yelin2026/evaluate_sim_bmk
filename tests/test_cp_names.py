@@ -23,3 +23,18 @@ def test_labels_from_card():
     out = labels(spec, {"obj": "WaterGlass"})
     assert out["pouring"] == "倒进目标的液体 ≥ 2%"
     assert out["weird"] == "unknown_pred"
+
+
+def test_door_closed_is_not_called_open():
+    for e in ({"not": {"joint_ge": {"joint": "$art.door", "deg": 5}}}, {"joint_le": {"joint": "$art.door", "deg": 5}}):
+        assert label(e, N) == "微波炉门关到 ≤ 5°"
+    assert label({"not": {"joint_le": {"joint": "$art.door", "deg": 3}}}, N) == "微波炉门打开到 ≥ 3°"
+    assert label({"not": {"on_polygon": {"obj": "$obj", "region": "r"}}}, N) == "水杯离开台面"
+
+
+def test_report_shows_the_instruction_the_run_used(tmp_path):
+    import json
+    from a2a_report_data import run_instruction
+    assert run_instruction(tmp_path) is None
+    (tmp_path / "agent2act.jsonl").write_text("x\n" + json.dumps({"a": 1}) + "\n" + json.dumps({"episode": ["id", "r1pro", "put it there"]}) + "\n")
+    assert run_instruction(tmp_path) == "put it there"
