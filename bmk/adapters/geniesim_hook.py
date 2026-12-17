@@ -230,6 +230,9 @@ class ContactCollector:
         self.pairs: Dict[Tuple[str, str], float] = {}   # 当前接触中的对 → 最近一次冲量模长
         self.peak: Dict[Tuple[str, str], float] = {}    # 自上次 snapshot 以来的峰值冲量
         self.normals: Dict[Tuple[str, str], Tuple[float, float, float]] = {}   # 当前接触对 → 接触点单位法向之和（按 key[0] → key[1] 定向）
+        # PhysX 按碰撞块逐对上报，一对刚体可以有很多条（凸分解的物体、手指）：各块相加，LOST 只去掉那一块（同 stage-saucer adbbdf3）
+        self._parts: Dict[Tuple[str, str], Dict[Tuple[int, int], tuple]] = {}
+        self._paths: Dict[int, str] = {}
         self.lock = threading.Lock()
         self.sub = None
         self.mode = "none"
@@ -257,34 +260,56 @@ class ContactCollector:
             self._on_report(headers, data)
 
     def _on_report(self, headers, data):
-        from pxr import PhysicsSchemaTools
+        # 每个物理步都跑，液体任务一步有几千个接触点：直接取 .x/.y/.z，路径查缓存（2026-12-16 量到逐点 getattr 占回合时间 90 %）
+        path = self._path
         with self.lock:
             for h in headers:
-                a = str(PhysicsSchemaTools.intToSdfPath(h.actor0))
-                b = str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+                a, b = path(h.actor0), path(h.actor1)
                 key = (a, b) if a < b else (b, a)
                 t = int(h.type)   # 0 FOUND, 1 LOST, 2 PERSIST（omni.physx ContactEventType 的取值）
+                cols = (int(getattr(h, "collider0", 0)), int(getattr(h, "collider1", 0)))
+                parts = self._parts.setdefault(key, {})
                 if t == 1:
-                    self.pairs.pop(key, None)
-                    self.normals.pop(key, None)
+                    parts.pop(cols, None)
+                    self._merge(key, parts)
                     continue
-                ix = iy = iz = 0.0
-                nx = ny = nz = 0.0
+                n = h.num_contact_data
+                ix = iy = iz = nx = ny = nz = 0.0
                 sgn = 1.0 if key[0] == a else -1.0   # 法向按 key 的顺序定向；PhysX 的正负约定不影响“是否相对”的判断
-                for d in data[h.contact_data_offset:h.contact_data_offset + h.num_contact_data]:
-                    imp = d.impulse
-                    ix += float(getattr(imp, "x", imp[0])); iy += float(getattr(imp, "y", imp[1]))
-                    iz += float(getattr(imp, "z", imp[2]))
-                    nv = getattr(d, "normal", None)
-                    if nv is not None:
-                        u = _unit((float(getattr(nv, "x", nv[0])), float(getattr(nv, "y", nv[1])), float(getattr(nv, "z", nv[2]))))
-                        if u is not None:
-                            nx += sgn * u[0]; ny += sgn * u[1]; nz += sgn * u[2]
+                for d in (data[h.contact_data_offset:h.contact_data_offset + n] if n else ()):
+                    v = d.impulse
+                    ix += v.x; iy += v.y; iz += v.z
+                    v = d.normal
+                    x, y, z = v.x, v.y, v.z
+                    q = math.sqrt(x * x + y * y + z * z)
+                    if q > 1e-9:
+                        nx += sgn * x / q; ny += sgn * y / q; nz += sgn * z / q
                 m = math.sqrt(ix * ix + iy * iy + iz * iz)
-                self.pairs[key] = m
-                if h.num_contact_data:
-                    self.normals[key] = (nx, ny, nz)
+                old = parts.get(cols)
+                parts[cols] = (m, (nx, ny, nz) if n else old and old[1])
+                self._merge(key, parts)
                 self.peak[key] = max(self.peak.get(key, 0.0), m)
+
+    def _merge(self, key, parts) -> None:
+        """一对刚体各碰撞块的合计写回 pairs / normals；一块都不剩才算分开"""
+        if not parts:
+            for d in (self._parts, self.pairs, self.normals):
+                d.pop(key, None)
+            return
+        self.pairs[key] = sum(m for m, _ in parts.values())
+        ns = [n for _, n in parts.values() if n is not None]
+        if ns:
+            self.normals[key] = tuple(map(sum, zip(*ns)))
+        else:
+            self.normals.pop(key, None)
+
+    def _path(self, i) -> str:
+        """prim 路径的整数句柄 → 字符串（缓存）"""
+        p = self._paths.get(i)
+        if p is None:
+            from pxr import PhysicsSchemaTools
+            p = self._paths[i] = str(PhysicsSchemaTools.intToSdfPath(i))
+        return p
 
     def snapshot(self) -> Tuple[Dict[Tuple[str, str], float], Dict[Tuple[str, str], float]]:
         """返回（当前接触对, 区间峰值冲量），并清空峰值。"""

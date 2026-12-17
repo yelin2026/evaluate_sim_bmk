@@ -14,6 +14,8 @@ export BMK_REPORT_DATA="${BMK_REPORT_DATA:-$D}"
 "$PY" "$HERE/diag_llm.py" "$D" || echo "[make_reports] 诊断结论没写成（diag_llm.py），报告照出"
 # 逐个 BMK 卡片的素材（代表回合 + 参考解录像放到 clips/card_*.mp4 / ref_*.mp4（原画，不压缩），clips/cards.json）；已转过的不重转
 "$PY" "$HERE/bmk_cards.py" "$D" --ffmpeg "${FFMPEG:-ffmpeg}" || echo "[make_reports] 逐个 BMK 卡片素材没出成（bmk_cards.py），卡片页会写原因"
+# 录像闪烁检查：有物体反复闪就在这里列出时间和位置，结果写 clips/flicker.json（要 numpy、scipy；缺了只提示，不拦报告）
+"$PY" "$HERE/../../flicker_check.py" "$D"/clips/card_*.mp4 "$D"/clips/ref_*.mp4 --ffmpeg "${FFMPEG:-ffmpeg}" --json "$D/clips/flicker.json" || echo "[make_reports] 录像闪烁检查没通过或没跑成，见上面的 FLICKER 行"
 "$PY" "$HERE/gen_report.py" "$D" "$OUT/five_layer/index.html"
 # 创建这批 BMK 时的报告（build_meta.py 找到的）：链接到 five_layer/bmk_report/，版本表“评测集”指向它（视频 100+ MB，不拷）
 CR=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bmk_create_report_dir") or "")' "$D/meta.json")

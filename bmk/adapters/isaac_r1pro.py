@@ -156,7 +156,7 @@ class R1Env:
         self.api_core = api
         self.sub_task_name = task_name
         import os
-        self.cfg = {"gripper_joints": [GRIPPER_JOINTS["left"], os.environ.get("BMK_R1_GRIP_JOINT") or GRIPPER_JOINTS["right"]]}
+        self.cfg = {"gripper_joints": [os.environ.get("BMK_R1_GRIP_JOINT_L") or GRIPPER_JOINTS["left"], os.environ.get("BMK_R1_GRIP_JOINT") or GRIPPER_JOINTS["right"]]}
         self.current_step = 0
 
 

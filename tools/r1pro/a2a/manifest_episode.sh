@@ -23,6 +23,9 @@ SCALE=${BMK_T_MAX_SCALE:-1}
 MAX_S=${MAX_S:-$(/usr/bin/python3.12 -c "print(int(float('$TMAX') * float('$SCALE')))")}
 if [ "$EE" = gripper ]; then
   export ROBOT=r1pro_gripper GRASP=gripper CAMS=${CAMS:-head,right_wrist} HAND_CFG=$CODE/$HAND INTERFACE=$CODE/configs/r1pro_gripper_interface.yaml
+  case "$HAND" in *r1pro_gripper_both.json)      # both grippers: the left one is commanded too and its wrist camera is on
+    export ROBOT=r1pro_gripper_both CAMS=head,left_wrist,right_wrist INTERFACE=$CODE/configs/r1pro_gripper_both_interface.yaml ;;
+  esac
 fi
 exec "$SIM/bin/geniesim-host-env.sh" env CODE="$CODE" BMK_R1_VIDEO_CAMS="$VCAMS" BMK_GPU="$GPU" BMK_T_MAX_SCALE="$SCALE" \
   SPEC="$SPEC" CONTRACT="$CONTRACT" BINDINGS_FILE="$W/bindings.json" MAX_S="$MAX_S" \

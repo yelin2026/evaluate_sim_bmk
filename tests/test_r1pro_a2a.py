@@ -338,3 +338,20 @@ def test_ik_limits_leave_the_bridge_margin():
     assert len(lim) == 14 and abs(lim[8][0] - (-3.1416 + 0.05)) < 1e-3
     if bridge is not None:
         assert bridge.parse_args(["--port", "1", "--a2a", "x"]).arm_limit_margin == cfgmod.ARM_LIMIT_MARGIN
+
+
+# ---------------------------------------------------------------- gripper reading
+def test_gripper_reading_uses_both_fingers():
+    """an off-centre object leaves one finger at its open end: the reading must still say how far the jaw is closed"""
+    h = _load("r1pro_hand_reading", ROOT / "tools/r1pro/hand_reading.py")
+    for name, sides in (("r1pro_gripper", ("right",)), ("r1pro_gripper_both", ("left", "right"))):
+        cfg = json.loads((ROOT / f"configs/{name}.json").read_text())
+        o, c = cfg["types"]["power"]["open"], cfg["types"]["power"]["closed"]
+        for side in sides:
+            js = cfg["read_joints"][side]
+            assert len(js) == 2 and all(j in o and j in c and j.startswith(side) for j in js)
+            read = lambda a, b: h.closure(js, dict(zip(js, (a, b))), o, c)
+            assert read(0.05, 0.05) == pytest.approx(0.0) and read(0.0, 0.0) == pytest.approx(1.0)
+            assert read(0.05, 0.0) == read(0.0, 0.05) == pytest.approx(0.5)      # 5 cm object, all travel on one finger
+            assert read(0.025, 0.025) == pytest.approx(0.5)                      # same gap, centred
+    assert h.closure(["x"], {}, {}, {}) is None
