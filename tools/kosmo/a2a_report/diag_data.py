@@ -377,7 +377,7 @@ def episode_diag(segs, raw, row, bindings):
             continue
         if e["type"] != "slip":
             continue
-        nx = dec_after(e["t"], 2)
+        nx = dec_after(e["t"] - 0.5, 2)       # 滑脱要连续几帧没接触才确认，时刻会晚于看到画面的那次决策
         txt = " ".join((d["reason"] + " " + d.get("evidence", "")) for d in nx)
         aware.append({"t": e["t"], "type": e["type"], "obj": e["obj"], "noticed": bool(AWARE_RE.search(txt) or (e["type"] == "slip" and BACK_RE.search(nx[0]["instruction"] or ""))) if nx else None,
                       "next_t": nx[0]["t"] if nx else None, "next_instruction": nx[0]["instruction"] if nx else None,
