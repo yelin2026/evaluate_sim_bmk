@@ -21,9 +21,9 @@ def movie(n=120, flash=(), moving=False, pan=False):
 
 
 def test_flashes_are_found_at_their_place():
-    r = fc.analyse(movie(flash=(30, 55, 56, 80)), 10)
+    r = fc.analyse(movie(flash=(30, 45, 55, 56, 80)), 10)
     p = fc.places(r["events"])
-    assert len(p) == 1 and p[0]["count"] >= 3
+    assert len(p) == 1 and p[0]["count"] >= 4
     x0, y0, x1, y1 = p[0]["box"]
     assert x0 <= 125 <= x1 and y0 <= 125 <= y1
 

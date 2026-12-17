@@ -41,7 +41,7 @@ def keep(now, last, shown):
 
 class RenderHold:
     def __init__(self, stage, root: str, log=print):
-        self.stage, self.bodies, self.writes = stage, [], 0
+        self.stage, self.bodies, self.writes, self.shells = stage, [], 0, 0
         try:
             self._build(root, log)
         except Exception as e:                       # a picture problem never stops an episode
@@ -94,10 +94,28 @@ class RenderHold:
                             UsdShade.MaterialBindingAPI.Apply(q).Bind(m)
                     rec["parts"].append((p, op, local))
                 for p, _, _ in rec["parts"]:
+                    self._keep_bounds(p, cache)
                     UsdGeom.Imageable(p).MakeInvisible()
                 (self.bodies if rec["parts"] else skipped).append(rec)
         log(f"render hold: {len(self.bodies)} bodies drawn still at rest, parts {[len(b['parts']) for b in self.bodies]}"
             + (f"; not possible for {[b['path'] for b in skipped]}" if skipped else ""))
+
+    def _keep_bounds(self, part, cache):
+        """The judge measures an object by the bounds of what is visible in it (Isaac's compute_aabb), and `part` is about to
+        be hidden: leave a mesh without faces in its place for each shape in it, with the same extent - nothing to draw"""
+        from pxr import Usd, UsdGeom
+        inv = cache.GetLocalToWorldTransform(part.GetParent()).GetInverse()
+        for q in [q for q in Usd.PrimRange(part, Usd.TraverseInstanceProxies()) if q.IsA(UsdGeom.Boundable)]:
+            if UsdGeom.Imageable(q).ComputeVisibility() == UsdGeom.Tokens.invisible:
+                continue
+            b = UsdGeom.Boundable(q)
+            ext = b.GetExtentAttr().Get() or UsdGeom.Boundable.ComputeExtentFromPlugins(b, Usd.TimeCode.Default())
+            if not ext:
+                continue
+            m = UsdGeom.Mesh.Define(self.stage, part.GetParent().GetPath().AppendChild(f"BmkBounds_{self.shells}"))
+            m.CreateExtentAttr(ext); m.CreatePurposeAttr(UsdGeom.Imageable(q).ComputePurpose())
+            m.AddTransformOp().Set(cache.GetLocalToWorldTransform(q) * inv)
+            self.shells += 1
 
     @staticmethod
     def _visual_parts(body):

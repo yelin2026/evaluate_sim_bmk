@@ -533,7 +533,9 @@ if need_render:
             c_.GetFocalLengthAttr().Set(float(cs["focal_length_mm"]))
             c_.GetHorizontalApertureAttr().Set(float(cs["horizontal_aperture_mm"]))
             c_.GetVerticalApertureAttr().Set(float(cs["horizontal_aperture_mm"]) * cs["height"] / cs["width"])
-            c_.GetClippingRangeAttr().Set(Gf.Vec2f(*map(float, cs["clipping_m"])))
+            # scanned rooms are half-transparent points: cut at the sensor's 20 m, the environment light shone through them as
+            # white (or black) grain on curtains and floor. The picture reaches 200 m like the third view's
+            c_.GetClippingRangeAttr().Set(Gf.Vec2f(float(cs["clipping_m"][0]), max(200.0, float(cs["clipping_m"][1]))))
             cams[name] = path
     # extra views of the video: {"name": {"eye": [...], "tgt": [...], "f": 14, "size": [w, h]}} fixed in the world, or
     # {"name": {"link": "zed_link", "pos": [x, y, z], "f": ..}} riding on a robot link whose frame is optical (+z forward,
@@ -608,7 +610,9 @@ def _render_frames():
         if "depth" in a:
             d = a["depth"].get_data()
             if d is not None and getattr(d, "size", 0):
-                LAST_DEPTH[name] = np.asarray(d, dtype=np.float32)
+                d = np.asarray(d, dtype=np.float32)
+                far = float((cam_spec(name) or {}).get("clipping_m", (0, 20.0))[1])
+                LAST_DEPTH[name] = np.where(d > far, np.inf, d)       # the picture reaches further than the depth sensor
     return out
 
 

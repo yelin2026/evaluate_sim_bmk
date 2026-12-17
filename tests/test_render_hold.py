@@ -27,7 +27,14 @@ def test_twin_follows_body_and_materials_survive(monkeypatch):
     v = UsdGeom.Cube.Define(st, "/World/Objects/Cup/Visuals/body"); UsdGeom.Xform.Define(st, "/World/Objects/Cup/Visuals")
     m = UsdShade.Material.Define(st, "/World/Objects/Cup/Looks/red"); UsdShade.MaterialBindingAPI.Apply(v.GetPrim()).Bind(m)
     c = UsdGeom.Cube.Define(st, "/World/Objects/Cup/Collisions/box"); UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+    v.AddRotateXYZOp().Set(Gf.Vec3f(10, 20, 30)); v.AddScaleOp().Set(Gf.Vec3f(.1, .2, .3)); b.AddRotateZOp().Set(40)
+
+    def box(path):                                               # what the judge measures (isaacsim compute_aabb)
+        r = UsdGeom.BBoxCache(0, [UsdGeom.Tokens.default_], useExtentsHint=True).ComputeWorldBound(st.GetPrimAtPath(path)).ComputeAlignedRange()
+        return [*r.GetMin(), *r.GetMax()]
+    c.AddScaleOp().Set(Gf.Vec3f(.01, .01, .01)); before = box("/World/Objects/Cup")
     h = rh.RenderHold(st, "/World/Objects", lambda *_: None)
+    assert h.shells == 1 and box("/World/Objects/Cup") == pytest.approx(before, abs=1e-9)
     assert len(h.bodies) == 1
     tw = st.GetPrimAtPath(rh.ROOT + "/b0_0")
     cube = next(p for p in Usd.PrimRange(tw) if p.IsA(UsdGeom.Cube))

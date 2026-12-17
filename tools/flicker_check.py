@@ -3,10 +3,10 @@
 calm before and stays calm after, and so do the patches around it. Motion does not count (it makes a long chain of changing
 patches), neither does a camera that moves (then no patch is calm; see the share of the picture that could be judged).
 
-    flicker_check.py <dir with 00000.png ...  |  video.mp4> ...  [--fps 10] [--json out.json] [--times 3] [--all]
+    flicker_check.py <dir with 00000.png ...  |  video.mp4> ...  [--fps 10] [--json out.json] [--times 4] [--all]
 
-A place that flashes --times times or more is a fault (exit code 2); single ones are only counted (a thin line of a scanned
-wall may twinkle once). Calibrated 12-17 on the hot cup in the microwave: the cup is found (9 times), and nothing when the
+A place that flashes --times times within 15 s is a fault (exit code 2). Less is only counted: a thin line of a scanned wall
+may twinkle once, the shading of a slow arm steps now and then, nobody sees either. Calibrated 12-17 on the hot cup in the microwave: the cup is found (9 times), and nothing when the
 cup is fixed.
 """
 from __future__ import annotations
@@ -103,20 +103,24 @@ def analyse(it, fps=10.0):
     return {"frames": n, "calm_share": round(calm_n / max(calm_d, 1), 3), "events": sorted(ev, key=lambda e: e["frame"])}
 
 
-def places(events, times=3):
-    """flashes at one place, again and again: [{box, count, t}] - the object there flickers"""
+def places(events, times=4, window=15.0):
+    """one place that flashes `times` times within `window` seconds: [{box, count, t}] - the thing there flickers"""
     out, left = [], sorted(events, key=lambda e: -e["jump"])
     meet = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
     while left:
         box = left[0]["box"]
         g = [e for e in left if meet(e["box"], box)]
         left = [e for e in left if not meet(e["box"], box)]
-        if len(g) >= times:
-            out.append({"box": box, "count": len(g), "t": sorted(e["t"] for e in g)})
+        t = []
+        for x in sorted(e["t"] for e in g):      # parts of one flash count once
+            if not t or x - t[-1] > 0.35:
+                t.append(x)
+        if any(t[i + times - 1] - t[i] <= window for i in range(len(t) - times + 1)):
+            out.append({"box": box, "count": len(t), "t": t})
     return out
 
 
-def check_recording(video_dir, fps, log=print, times=3):
+def check_recording(video_dir, fps, log=print, times=4):
     """all cameras of one recording (one folder of frames each): writes flicker.json next to them, logs what flickers"""
     out = {}
     for d in sorted(p for p in Path(video_dir).iterdir() if p.is_dir()):
@@ -133,7 +137,7 @@ def check_recording(video_dir, fps, log=print, times=3):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", nargs="+"); ap.add_argument("--fps", type=float, default=0); ap.add_argument("--json")
-    ap.add_argument("--times", type=int, default=3, help="flashes at one place that make it a fault")
+    ap.add_argument("--times", type=int, default=4, help="flashes at one place within 15 s that make it a fault")
     ap.add_argument("--all", action="store_true", help="list single flashes too"); ap.add_argument("--ffmpeg", default="ffmpeg")
     a = ap.parse_args(argv)
     out, bad = {}, 0
