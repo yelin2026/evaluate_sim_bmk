@@ -185,7 +185,8 @@ from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
 w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
-w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
+if os.environ.get("BMK_PIPELINE_LINK", "1") != "0":      # 链路数据没收齐的批次（手工批跑）不放这个链接
+    w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
 
 # 按任务类别 / 场景（12-08 用户：要能按场景类别看哪里不足）+ 统计口径；总览的一屏摘要也用
 import scene_view  # noqa: E402
@@ -337,6 +338,10 @@ if META.get("conclusions"):
         f"<li><b>{E(c['title'])}</b><ul>" + "".join(f"<li>{E(p)}</li>" for p in c["points"]) + "</ul></li>"
         for c in META.get("conclusions", [])) + "</ol><p class='note'>以上是整份测评（五层）的结论，由评测代码按本轮数据自动写出；"
       "各条的明细见对应子页面。</p></div>")
+# 这一批的说明（人写的：样本怎么来的、判法、测评条件）：数据目录 notes.json 的 "_batch" 列表
+_bn = json.load(open(D / "notes.json", encoding="utf-8")).get("_batch") if (D / "notes.json").exists() else None
+if _bn:
+    w("<div class='callout'><h3>读这份报告前要知道的几点</h3><ol>" + "".join(f"<li>{E(x)}</li>" for x in _bn) + "</ol></div>")
 # 失败归属、可信度（12-08 用户：分清模型的问题和评测器 / 执行器的问题；成绩可不可信）
 _own, _ = insights.owners_html(VALID, TASK_ZH)
 w(_own)
@@ -659,7 +664,7 @@ w("</section>")
 import bmk_cards  # noqa: E402
 _bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill, split=SPLIT)
 w(head("bmks") + "<p class='note'>" + ("点一组只看这一组：" if SPLIT else "") + "每个 BMK 要做什么、参考解示范、"
-  "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像点播放才加载。</p>" + _bidx + "</section>")
+  "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像是原画，没有缩放，点全屏看得最清楚。</p>" + _bidx + "</section>")
 BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“逐个 BMK 看录像”下
 for f_, c_, body_ in _bpages:
     PAGES[f_] = [f"<section id='bmks-g'><h2>{E(c_)}</h2>", body_, "</section>"]

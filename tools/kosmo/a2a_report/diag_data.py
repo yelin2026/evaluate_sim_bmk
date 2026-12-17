@@ -377,7 +377,7 @@ def episode_diag(segs, raw, row, bindings):
             continue
         if e["type"] != "slip":
             continue
-        nx = dec_after(e["t"], 2)
+        nx = dec_after(e["t"] - 0.5, 2)       # 滑脱要连续几帧没接触才确认，时刻会晚于看到画面的那次决策
         txt = " ".join((d["reason"] + " " + d.get("evidence", "")) for d in nx)
         aware.append({"t": e["t"], "type": e["type"], "obj": e["obj"], "noticed": bool(AWARE_RE.search(txt) or (e["type"] == "slip" and BACK_RE.search(nx[0]["instruction"] or ""))) if nx else None,
                       "next_t": nx[0]["t"] if nx else None, "next_instruction": nx[0]["instruction"] if nx else None,
@@ -616,6 +616,8 @@ def _generic(row, S, rej_rate, viol, ev):
     reached_prev = ff is not None and list(sub).index(ff) > 0
     if S["first_fall_t"] is not None or "fallen" in viol:
         return stages, "whole_body", _fall_why(S["series"], S["first_fall_t"], S, S.get("objs") or [])
+    if "tipped" in viol:
+        return stages, "control", f"要求立着的物体倒了（倾斜 ≥ 30°），卡在「{lab}」"
     # 只有“滑脱后没再抓起来”才是失败的原因；抓住这一步都没判到的，按抓取那条规则判
     lastev = [e for e in S["events"] if e["type"] in ("pick", "slip", "release")]
     if slips and lastev[-1]["type"] == "slip" and kind not in ("grasp", "reach"):
@@ -637,7 +639,7 @@ def _generic(row, S, rej_rate, viol, ev):
         if unfinished:
             return stages, "efficiency", f"{'已经碰到 / 转动了，' if reached_prev else ''}时限内没做到「{lab}」"
         if reached_prev:
-            return stages, "control", f"碰到了但没拉开 / 拧够，卡在「{lab}」"
+            return stages, "control", (f"没关上，卡在「{lab}」" if str(ff).startswith(("shut", "closed")) else f"碰到了但没拉开 / 拧够，卡在「{lab}」")
         return stages, ("stance" if rej_rate > 0.3 else "grasp_plan"), f"没碰到把手 / 盖子，卡在「{lab}」"
     if kind == "nav":
         return stages, ("efficiency" if unfinished else "planning"), f"没走到 / 没停在目标处：卡在「{lab}」"
@@ -647,8 +649,6 @@ def _generic(row, S, rej_rate, viol, ev):
         return stages, ("efficiency" if unfinished else "control"), f"倒的量或方向不对：卡在「{lab}」"
     if kind == "handover":
         return stages, ("efficiency" if unfinished else "planning"), f"递交没完成：卡在「{lab}」"
-    if "tipped" in viol:
-        return stages, "control", f"要求立着的物体倒了（倾斜 ≥ 30°），卡在「{lab}」"
     if rels and ("drop_outside" in viol or not reached_prev):
         return stages, "planning", f"{rels[-1]['t']:.0f} s 在目标外张开夹爪：落点没对准，卡在「{lab}」"
     if "knock_over" in viol:

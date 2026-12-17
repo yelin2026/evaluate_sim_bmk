@@ -25,6 +25,11 @@ import cp_names                                # noqa: E402  检查点中文名�
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 RUNS = [Path(p) for p in sys.argv[2:]]
+# 人写的检查点短名（判定式自动翻译太长时用）：<数据目录>/notes.json 的 "_cp" = {任务: {检查点 id: 名字}}
+try:
+    CP_OVERRIDE = json.load(open(OUT / "notes.json", encoding="utf-8")).get("_cp") or {}
+except (OSError, ValueError):
+    CP_OVERRIDE = {}
 CONTRACT = AssetContract.load(CODE / "contracts/placeholder_geniesim.yaml") if hasattr(AssetContract, "load") \
     else AssetContract(CODE / "contracts/placeholder_geniesim.yaml")
 import os  # noqa: E402
@@ -458,6 +463,7 @@ for task, plist in sorted(parts.items()):
                 row["cp_zh"] = cp_names.labels(spec_d, m["bindings"], contract)
             except Exception:
                 row["cp_zh"] = {}
+            row["cp_zh"].update({c: z for c, z in (CP_OVERRIDE.get(m.get("task_id") or row.get("spec")) or {}).items() if c in row["cp_zh"]})
         # 本回合自己的规划调用（各段回合目录的 llm_usage.jsonl）：按推理强度计数。机器共用的 bridge_calls.jsonl 按时间窗取，
         # 同时跑的几批（如 high / low 两档并行）会混在一起，推理强度以这里为准（12-07）
         _eff = Counter()

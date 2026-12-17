@@ -158,25 +158,30 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
                "all": {e["task"]: (f"card_{e['task']}.mp4" if e["task"] in errs and not errs[e["task"]] else None) for e in es},
                "bmk": ({k: b.get(k) for k in ("code", "cat", "name", "task_id", "project", "instr_zh", "instr_en", "caps",
                                              "t_max", "t_hold", "fails", "violations", "ref", "ref_all")} if b else None)}
-        # 示范：和被测回合同布局的参考解；没有就取第一个验收通过的布局
+        # 示范：每个有参考解录像的布局都放（12-17 用户：参考解、被测模型都要有录像），代表回合的布局排前面
         if b:
             lays = {l["layout"]: l for l in b.get("layouts") or []}
             rec["ref_s"] = {L: l.get("ref_s") for L, l in lays.items() if l.get("ref_ok") and l.get("ref_s")}
             want = [x["layout"] for x in (s, f) if x] + sorted(lays)
-            lay = next((lays[L] for L in want if L in lays and lays[L].get("ref_ok") and lays[L].get("src")), None)
-            if lay:
+            rec["refs"], missing = [], []
+            for L in dict.fromkeys(want):
+                lay = lays.get(L)
+                if not (lay and lay.get("ref_ok") and lay.get("src")):
+                    continue
                 src = rd / lay["src"]
-                dst = clips / f"ref_{b.get('project', spec)}__{b.get('task_id', spec)}_{lay['layout']}.mp4"
-                if src.exists():
-                    err = _transcode(ffmpeg, src, dst, width, crf)
-                    if err:
-                        rec["ref_note"] = f"参考解录像转码失败：{err}"
-                    else:
-                        rec["ref"] = {"file": dst.name, "layout": lay["layout"], "ref_s": lay.get("ref_s")}
+                dst = clips / f"ref_{b.get('project', spec)}__{b.get('task_id', spec)}_{L}.mp4"
+                err = _transcode(ffmpeg, src, dst, width, crf) if src.exists() else f"文件不在：{src}"
+                if err:
+                    missing.append(f"{L}：{err}")
                 else:
-                    rec["ref_note"] = f"创建报告里登记了参考解录像，但文件不在：{src}"
-            else:
-                rec["ref_note"] = "创建报告里这个 BMK 没有验收通过的参考解录像"
+                    rec["refs"].append({"file": dst.name, "layout": L, "ref_s": lay.get("ref_s"), "note": lay.get("ref_note")})
+            rec["ref"] = rec["refs"][0] if rec["refs"] else None
+            if missing:
+                rec["ref_note"] = "创建报告里登记了参考解录像，但没放进来（" + "；".join(missing) + "）"
+            elif not rec["refs"]:
+                rec["ref_note"] = b.get("ref_note") or "创建报告里这个 BMK 没有验收通过的参考解录像"
+            elif b.get("ref_note"):
+                rec["ref_note"] = b["ref_note"]
         else:
             rec["ref_note"] = "本报告没有放参考解录像"
         for role, e in (("success", s), ("fail", f)):
@@ -197,6 +202,11 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
                                "video_note": err and f"录像转码失败：{err}", "duration": dur, "marks": marks})
         out["specs"][spec] = rec
         print(f"[bmk_cards] {spec}: 成功 {'有' if s else '无'} · 没成功 {'有' if f else '无'} · 示范 {'有' if rec['ref'] else '无'}", flush=True)
+    # 逐回合的“经过”（人看过录像和记录后写的一句话）：数据目录里放 notes.json {回合目录名: 文字}，显示在录像下面
+    if (D / "notes.json").exists():
+        notes = json.load(open(D / "notes.json", encoding="utf-8"))
+        for spec, es in by.items():
+            out["specs"][spec]["notes"] = {e["task"]: notes[e["task"]] for e in es if notes.get(e["task"])}
     json.dump(out, open(clips / "cards.json", "w"), ensure_ascii=False, indent=1)
     return out
 
@@ -209,9 +219,9 @@ CSS = """
 .bk .def{display:grid;grid-template-columns:7.5em 1fr;gap:4px 12px;font-size:14px;margin:6px 0 12px}.bk .def dt{color:var(--muted)}.bk .def dd{margin:0}
 .bk .def ol{margin:0;padding-left:1.3em}.bk .def .en{color:var(--muted);font-size:13px}.bk .def small{color:var(--muted);margin-left:6px}
 .bk h4.sec{margin:16px 0 8px;font-size:15.5px;padding-left:8px;border-left:4px solid var(--muted)}.bk h4.sec.ref{border-left-color:var(--accent)}.bk h4.sec small{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}.bk .refbox{max-width:480px}
-.bk .clips{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.bk .clips{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}
 .bk figure{margin:0;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg)}.bk figure.ref{border-color:var(--accent)}
-.bk video{width:100%;border-radius:6px;background:#000;display:block;aspect-ratio:4/3}
+.bk video{width:100%;border-radius:6px;background:#000;display:block;aspect-ratio:auto 8/3}
 .bk figcaption{font-size:13px;margin-top:6px;display:grid;gap:3px}.bk figcaption .pg{color:var(--muted);margin-left:4px}
 .bk figcaption .r2{line-height:1.6}.bk figcaption .y{color:var(--ok)}.bk figcaption .n{color:var(--bad);font-weight:600}.bk figcaption .g{color:var(--muted)}
 .bk figcaption .r3{color:var(--bad)}.bk figcaption .r4{color:var(--muted)}
@@ -335,7 +345,7 @@ def ordered_groups(specs, task_cat, code=None, split=True):
     return [(c, sorted(g[c], key=key)) for c in sorted(g, key=lambda c: min(key(k) for k in g[c]))]
 
 
-def _caption(x, ok_pill, ref_s):
+def _caption(x, ok_pill, ref_s, nth=None, note=None):
     """回合录像下面的文字：结果、进度（每个检查点达成时刻）、卡在哪、用时（12-15：沿用原“出错视频”页的视频 + 文字格式）。"""
     sub = x.get("subtasks") or {}
     g = sum(v is not None for v in sub.values())
@@ -347,11 +357,13 @@ def _caption(x, ok_pill, ref_s):
             steps.append(f"<span class='n'>✗ {E(cp_name(x, c))}</span>"); miss = True
         else:
             steps.append(f"<span class='g'>{E(cp_name(x, c))}</span>")
-    o = [f"<div class='r1'><b>布局 {E(x['layout'])}</b> {ok_pill(x)} <span class='pg'>进度 {g}/{len(sub)}</span></div>",
+    o = [f"<div class='r1'><b>布局 {E(x['layout'])}{f' · 第 {nth} 回合' if nth else ''}</b> {ok_pill(x)} <span class='pg'>进度 {g}/{len(sub)}</span></div>",
          "<div class='r2'>" + " → ".join(steps) + "</div>"]
     if not x["success"]:
         ff = first_failed(x)
         o.append(f"<div class='r3'>卡在：{E(cp_name(x, ff) if ff else '—')}（{E(fail_label(x))}）</div>")
+    if note:
+        o.append(f"<div class='r5'>经过：{E(note)}</div>")
     viol = [VIOL_ZH.get(v.get("type") if isinstance(v, dict) else str(v), str(v)) for v in x.get("violations") or []]
     o.append(f"<div class='r4'>仿真用时 {_s(x.get('sim_s'))}（时限 {_s(x.get('t_max_s'))}"
              + (f"，同布局参考解 {_s(ref_s)}" if ref_s else "") + "）" + (f" · 违规：{E('、'.join(viol))}" if viol else "") + "</div>")
@@ -380,19 +392,25 @@ def _card(k, es, rec, task_zh, ok_pill):
     refs = rec.get("ref_s") or {}
     allv = rec.get("all") or {}
     # 参考解示范单独一块，和被测模型的回合录像分开（12-15 用户：放一行里容易混）
-    ref = rec.get("ref")
+    refv = sorted(rec.get("refs") or ([rec["ref"]] if rec.get("ref") else []), key=lambda r: r["layout"])
     o.append("<h4 class='sec ref'>参考解示范 <small>创建 BMK 时验收用的参考动作，证明任务做得成；不是被测模型</small></h4>")
-    if ref:
-        o.append(f"<div class='refbox'><figure class='ref'><video src='clips/{E(ref['file'])}' controls muted playsinline preload='none'></video>"
-                 f"<figcaption><div class='r1'><b>布局 {E(ref['layout'])}</b></div><div class='r4'>用时 {_s(ref.get('ref_s'))}</div></figcaption></figure></div>")
-    else:
+    if refv:
+        o.append("<div class='clips'>" + "".join(
+            f"<figure class='ref'><video src='clips/{E(r['file'])}' controls muted playsinline preload='metadata'></video>"
+            f"<figcaption><div class='r1'><b>布局 {E(r['layout'])}</b></div><div class='r4'>用时 {_s(r.get('ref_s'))}</div></figcaption></figure>" for r in refv) + "</div>")
+    if not refv or rec.get("ref_note"):
         o.append(f"<div class='none'>{E(rec.get('ref_note') or '没有参考解录像')}</div>")
     o.append(f"<h4 class='sec'>被测模型的回合录像 <small>{len(es)} 个回合，成功 {ok} 个</small></h4><div class='clips'>")
-    for x in sorted(es, key=lambda x: (not x["success"], -progress(x), x["layout"])):
+    lays = defaultdict(list)            # 同一布局跑了几个回合：标第几回合（按回合目录名的顺序）
+    for x in sorted(es, key=lambda x: x["task"]):
+        lays[x["layout"]].append(x["task"])
+    notes = rec.get("notes") or {}
+    for x in sorted(es, key=lambda x: (not x["success"], -progress(x), x["layout"], x["task"])):
+        same = lays[x["layout"]]
         fv = allv.get(x["task"])
-        vid = (f"<video src='clips/{E(fv)}' controls muted playsinline preload='none'></video>" if fv
+        vid = (f"<video src='clips/{E(fv)}' controls muted playsinline preload='metadata'></video>" if fv
                else "<div class='none'>这个回合没有录像</div>")
-        o.append(f"<figure id='ep-{E(x['task'])}'>{vid}<figcaption>{_caption(x, ok_pill, refs.get(x['layout']))}</figcaption></figure>")
+        o.append(f"<figure id='ep-{E(x['task'])}'>{vid}<figcaption>{_caption(x, ok_pill, refs.get(x['layout']), same.index(x['task']) + 1 if len(same) > 1 else None, notes.get(x['task']))}</figcaption></figure>")
     o.append("</div></section>")
     return "".join(o)
 
