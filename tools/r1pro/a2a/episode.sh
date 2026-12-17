@@ -62,7 +62,7 @@ for _ in $(seq 60); do busy $((PB + 1)) && break; sleep 1; done
 busy $((PB + 1)) || { echo "bridge not listening" > "$W/preflight_failed"; tail -20 "$W/bridge.log" >> "$W/preflight_failed"; kill $SRV $BR; exit 3; }
 LEFT=86400; [ "$DEADLINE" -gt 0 ] && LEFT=$(( DEADLINE - $(date +%s) ))
 cd "$CODE"
-VID=(); [ "${VIDEO:-1}" = 1 ] && VID=(--video "$W/video")
+VID=(); [ "${VIDEO:-1}" = 1 ] && VID=(--video "$W/video" ${VIDEO_CAMS:+--video-cams "$VIDEO_CAMS"} ${VIDEO_SIZE:+--video-size "$VIDEO_SIZE"})
 RU=(); [ -n "$ROBOT_USD" ] && RU=(--robot-usd "$ROBOT_USD")
 [ -n "$CONTRACT" ] && export BMK_CONTRACT="$CONTRACT"
 [ -n "$BINDINGS_FILE" ] && export BMK_BINDINGS="$(cat "$BINDINGS_FILE")"

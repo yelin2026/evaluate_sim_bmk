@@ -89,13 +89,25 @@ if Path(args.interface).exists():
 POLICY_CAMS = [c for c in args.cams.split(",") if c]
 REC_CAMS = [c for c in args.video_cams.split(",") if c] if args.video else []
 REC_ROBOT = [c for c in REC_CAMS if c not in ("third", "hand") and c not in POLICY_CAMS]
+
+
+def cam_spec(name):
+    """spec of a robot camera; "<camera>_hd" = the same camera recorded at --video-size next to the policy's own image"""
+    return CAM_SPECS.get(name) or CAM_SPECS.get(name.removesuffix("_hd"))
+
+
 REC_SIZE = tuple(int(v) for v in args.video_size.lower().split("x"))
 # the hook's open / closed joint and its open end: Wuji index MCP flexion (open = lower limit side, the default) or the
 # R1 Pro gripper finger (configs/r1pro_gripper.json: open = upper limit 0.05 m)
 os.environ.setdefault("BMK_GRIP_OPEN", HAND_CFG.get("grip_open", "lower"))
 os.environ.setdefault("BMK_GRIP_DELTA", str(HAND_CFG.get("grip_delta", 0.45)))
+# configs/r1pro_gripper_both.json: the left gripper is driven and judged too (room_sweep: the left hand holds the dustpan)
+LEFT = HAND_CFG.get("left") or {}
+if LEFT:
+    os.environ.setdefault("BMK_R1_GRIP_JOINT_L", LEFT["grip_joint"])
 if HAND_CFG.get("ee_offset"):
-    os.environ.setdefault("BMK_EE_OFFSET", json.dumps({"right": HAND_CFG["ee_offset"]}))
+    os.environ.setdefault("BMK_EE_OFFSET", json.dumps({"right": HAND_CFG["ee_offset"],
+                                                       **({"left": LEFT["ee_offset"]} if LEFT else {})}))
 if HAND_CFG.get("ee_approach"):
     os.environ.setdefault("BMK_EE_APPROACH", HAND_CFG["ee_approach"])
 if HAND_CFG.get("grip_joint"):
@@ -161,6 +173,28 @@ task_info = dict(stage.GetPrimAtPath("/World/Task").GetCustomDataByKey("task") o
     if stage.GetPrimAtPath("/World/Task").IsValid() else {}
 instr = task_info.get("instruction_en") or args.task
 
+if LEFT.get("finger_kp"):
+    # the robot USD gives only the right gripper its tuned finger drives and friction (generative-sim-bmk
+    # tools/build_r1pro_wuji.py); the left one keeps OmniGibson's 1e7 N/m position drive, which shot the dustpan's handle
+    # out of the jaw (12-16 room_sweep v5). Same values on both
+    from pxr import UsdShade
+    mat = UsdShade.Material.Define(stage, "/World/PhysicsMaterials/left_gripper")
+    pm = UsdPhysics.MaterialAPI.Apply(mat.GetPrim())
+    pm.CreateStaticFrictionAttr().Set(LEFT["finger_mu"])
+    pm.CreateDynamicFrictionAttr().Set(LEFT["finger_mu"])
+    _n = [0, 0]
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT_ROOT)):
+        if prim.GetName().startswith("left_gripper_finger_joint"):
+            d = UsdPhysics.DriveAPI.Apply(prim, "linear")
+            d.CreateStiffnessAttr().Set(LEFT["finger_kp"])
+            d.CreateDampingAttr().Set(LEFT["finger_kd"])
+            d.CreateMaxForceAttr().Set(LEFT["finger_force"])
+            _n[0] += 1
+        elif prim.GetName().startswith("left_gripper_finger_link"):
+            UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat, UsdShade.Tokens.strongerThanDescendants, "physics")
+            _n[1] += 1
+    log(f"left gripper: finger drives {_n[0]}, friction on {_n[1]} links")
+
 # start pose = the /World/Robot Xform (the base joints are relative to it)
 _m = UsdGeom.Xformable(stage.GetPrimAtPath(ROBOT_ROOT)).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
 _t = _m.ExtractTranslation()
@@ -180,6 +214,21 @@ if art_root is None:
     sys.exit("no articulation root under /World/Robot (is r1pro_wuji.usda referenced?)")
 log(f"scene {usd}, start {np.round(START, 3).tolist()}, articulation {art_root}, contact reports on {n_contact} bodies")
 
+# liquid (bmkgen pour / liq_carry: a PhysxParticleSystem in the task USD). PBD particles only simulate with GPU dynamics,
+# and they go through their container's bottom unless (12-16 hotel lobby, cola bottle; generative-sim-bmk docs/FLUID.md):
+#   - the scene's solver iterations are capped at the particle system's own count: the GPU solver runs the whole scene at
+#     the largest count of any body (the robot's 32), 50 % of a standing bottle's cola leaked in 4 s;
+#   - physics runs at 240 Hz (genie's own pour tasks do): at 120 Hz a bottle held by this arm lost 25 % on the way to the
+#     cup, whatever the lift speed, iterations or CCD; 0 at 240 Hz;
+# The fingers keep the robot's own 60 N: at 20 N a filled cup held by its handle sagged from 5 to 17 deg on the way (12-16).
+# (At 120 Hz 60 N pressed the bottle 4 mm into the table; at 240 Hz it does not.) Cost of 240 Hz: 1.8 x the wall time of 120 Hz
+FLUID = [p for p in stage.Traverse() if p.GetTypeName() == "PhysxParticleSystem"]
+FLUID_HZ, FLUID_FINGER_N = 240.0, float(os.environ.get("BMK_R1_FINGER_N", "0"))      # > 0: override (N per finger)
+if FLUID and args.physics_hz < FLUID_HZ:
+    args.physics_hz = FLUID_HZ
+    if SIM_SETTINGS is not None:
+        SIM_SETTINGS["physics_dt"] = 1.0 / args.physics_hz
+
 dt = 1.0 / args.physics_hz
 per_ctrl = max(1, int(round(args.physics_hz / args.control_hz)))
 sim = SimulationContext(physics_dt=dt, rendering_dt=dt * per_ctrl, stage_units_in_meters=1.0)
@@ -188,6 +237,44 @@ if SIM_SETTINGS is not None:
 from bmk.adapters import liquid_visual  # noqa: E402
 LIQUIDS = liquid_visual.build_all(stage, OBJECTS_ROOT, ROBOT_ROOT, log) if need_render else []      # for the pictures only
 n_phys = 0
+if FLUID:
+    import carb
+    _it = min(int(p.GetAttribute("solverPositionIterationCount").Get() or 20) for p in FLUID)
+    for _sp in [p for p in stage.Traverse() if p.IsA(UsdPhysics.Scene)]:
+        _px = PhysxSchema.PhysxSceneAPI.Apply(_sp)
+        _px.CreateEnableGPUDynamicsAttr().Set(True)
+        _px.CreateBroadphaseTypeAttr().Set("GPU")
+        _px.CreateEnableEnhancedDeterminismAttr().Set(False)      # CPU-only option
+        _px.CreateTimeStepsPerSecondAttr().Set(int(round(args.physics_hz)))
+        _px.CreateMaxPositionIterationCountAttr().Set(_it)
+        _px.CreateGpuMaxParticleContactsAttr().Set(4194304)
+        _px.CreateGpuMaxRigidContactCountAttr().Set(8388608)
+        _px.CreateGpuMaxRigidPatchCountAttr().Set(163840)
+        _px.CreateGpuFoundLostPairsCapacityAttr().Set(2097152)
+        _px.CreateGpuFoundLostAggregatePairsCapacityAttr().Set(33554432)
+        _px.CreateGpuTotalAggregatePairsCapacityAttr().Set(2097152)
+    # a scanned room is one mesh: PhysX's automatic contact offset grows with its size, so every wall box of the bottle got
+    # contact points with the table scan below it, 2300 a step with no force in any (90 % of the episode time went into
+    # reading them, 12-16)
+    _n = 0
+    for _p in stage.Traverse():
+        if _p.HasAPI(UsdPhysics.CollisionAPI) and not str(_p.GetPath()).startswith((ROBOT_ROOT, OBJECTS_ROOT)):
+            _c = PhysxSchema.PhysxCollisionAPI.Apply(_p)
+            if not _c.GetContactOffsetAttr().HasAuthoredValue():
+                _c.CreateContactOffsetAttr().Set(0.004)
+                _c.CreateRestOffsetAttr().Set(0.0)
+                _n += 1
+    log(f"liquid: contact offset 4 mm on {_n} scene colliders")
+    for _p in Usd.PrimRange(stage.GetPrimAtPath(ROBOT_ROOT)):
+        if FLUID_FINGER_N > 0 and _p.GetName().startswith("right_gripper_finger_joint") and _p.IsA(UsdPhysics.Joint):
+            UsdPhysics.DriveAPI(_p, "linear").GetMaxForceAttr().Set(FLUID_FINGER_N)
+    _cs = carb.settings.get_settings()
+    _cs.set_bool("/physics/suppressReadback", False)              # the judge reads the particles from USD
+    _cs.set_bool("/physics/updateToUsd", True)
+    _cs.set_bool("/physics/updateParticlesToUsd", True)
+    if SIM_SETTINGS is not None:
+        SIM_SETTINGS.update(device="cpu+gpu_dynamics", enhanced_determinism=False, pos_iters=f"max {_it}")
+    log(f"liquid: GPU dynamics, {args.physics_hz:.0f} Hz, position iterations <= {_it}")
 sim.initialize_physics()
 sim.play()
 robot = SingleArticulation(art_root)
@@ -211,8 +298,17 @@ def _on_contacts(headers, data):
         other, link = (b, a) if ra else (a, b)
         if other.startswith(OBJECTS_ROOT) or "wheel" in link:
             continue
-        rec = ENV_CONTACTS.setdefault("/".join(other.split("/")[:5]), {"n": 0, "first_t": round(sim_time, 2), "links": []})
+        # a report also comes for a pair within the contact offset that does not touch: count a touch only with an impulse
+        cd_ = data[h.contact_data_offset:h.contact_data_offset + h.num_contact_data] if h.num_contact_data else ()
+        imp = max((math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) for v in (c.impulse for c in cd_)), default=0.0) / dt      # N
+        rec = ENV_CONTACTS.setdefault("/".join(other.split("/")[:5]), {"n": 0, "first_t": round(sim_time, 2), "links": [],
+                                                                      "touch_n": 0, "touch_t": None, "max_n": 0.0, "min_sep_m": 9.9})
         rec["n"] += 1
+        rec["min_sep_m"] = round(min(rec["min_sep_m"], min((float(c.separation) for c in cd_), default=9.9)), 4)
+        if imp > 0.5:
+            rec["touch_n"] += 1
+            rec["touch_t"] = rec["touch_t"] or [round(sim_time, 2), link.split("/")[-1]]
+            rec["max_n"] = round(max(rec["max_n"], imp), 1)
         ln = link.split("/")[-1]
         if ln not in rec["links"] and len(rec["links"]) < 6:
             rec["links"].append(ln)
@@ -414,7 +510,7 @@ if need_render:
     # robot cameras the policy sees (configs/r1pro_interface.yaml): head on the torso, one per wrist
     with Usd.EditContext(stage, stage.GetSessionLayer()):     # the task files stay untouched
         for name in POLICY_CAMS + REC_ROBOT:
-            cs = CAM_SPECS.get(name)
+            cs = cam_spec(name)
             if not cs:
                 log(f"WARNING: no camera {name} in {args.interface}")
                 continue
@@ -460,7 +556,7 @@ if need_render:
             op_.Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*c_["eye"]), Gf.Vec3d(*c_["tgt"]), Gf.Vec3d(0, 0, 1)).GetInverse())
         cams[name] = f"/World/EvalCams/{name}"
     for name, path in cams.items():
-        cs = CAM_SPECS.get(name, {})
+        cs = cam_spec(name) or {}
         if name not in POLICY_CAMS:           # recorded only: same field of view across, at the recording size
             cs = {**cs, "width": REC_SIZE[0], "height": REC_SIZE[1]}
         rp_ = rep.create.render_product(path, tuple(EXTRA_CAMS.get(name, {}).get("size") or (cs["width"], cs["height"])))

@@ -1,0 +1,46 @@
+{
+ "grip_joint": "right_gripper_finger_joint1",
+ "grip_delta": 0.01,
+ "grip_open": "upper",
+ "ee_offset": [
+  -0.0295,
+  0.0,
+  -0.22565
+ ],
+ "ee_approach": "-z",
+ "default_type": "power",
+ "end_effector": "gripper",
+ "types": {
+  "power": {
+   "open": {
+    "right_gripper_finger_joint1": 0.05,
+    "right_gripper_finger_joint2": 0.05,
+    "left_gripper_finger_joint1": 0.05,
+    "left_gripper_finger_joint2": 0.05
+   },
+   "closed": {
+    "right_gripper_finger_joint1": 0.0,
+    "right_gripper_finger_joint2": 0.0,
+    "left_gripper_finger_joint1": 0.0,
+    "left_gripper_finger_joint2": 0.0
+   }
+  }
+ },
+ "left": {
+  "link": "left_arm_link7",
+  "grip_joint": "left_gripper_finger_joint1",
+  "ee_offset": [
+   -0.0295,
+   0.0,
+   -0.22565
+  ],
+  "finger_kp": 10000.0,
+  "finger_kd": 100.0,
+  "finger_force": 60.0,
+  "finger_mu": 1.0
+ },
+ "grip_joints": {
+  "left": "left_gripper_finger_joint1",
+  "right": "right_gripper_finger_joint1"
+ }
+}
