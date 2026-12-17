@@ -1,5 +1,9 @@
 {
  "grip_joint": "right_gripper_finger_joint1",
+ "read_joints": {
+  "left": ["left_gripper_finger_joint1", "left_gripper_finger_joint2"],
+  "right": ["right_gripper_finger_joint1", "right_gripper_finger_joint2"]
+ },
  "grip_delta": 0.01,
  "grip_open": "upper",
  "ee_offset": [

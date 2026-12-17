@@ -112,6 +112,8 @@ if HAND_CFG.get("ee_approach"):
     os.environ.setdefault("BMK_EE_APPROACH", HAND_CFG["ee_approach"])
 if HAND_CFG.get("grip_joint"):
     os.environ.setdefault("BMK_R1_GRIP_JOINT", HAND_CFG["grip_joint"])
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hand_reading import closure  # noqa: E402
 from bmk.adapters.isaac_r1pro import (BASE_JOINTS, EE_LINKS, LOCKED_JOINTS, OBJECTS_ROOT, ROBOT_ROOT,  # noqa: E402
                                       R1Api, R1Env, yaw_of)
 os.environ.setdefault("BMK_EE_LINKS", json.dumps(EE_LINKS))
@@ -451,15 +453,14 @@ HAND_SIDES = sorted({_side_of(j) for t in (HAND_CFG.get("types") or {}).values()
 
 
 def hand_closure(q, gtype=None):
-    """measured closure 0..1 per hand, read back from the grip joint between the preset's open and closed value"""
+    """measured closure 0..1 per hand: from the config's `read_joints` (the gripper: both fingers), else its grip joint"""
     out = {}
+    pos = {n_: float(q[i_]) for n_, i_ in idx.items()}
     for side, j in GRIP_JOINTS.items():
         pre = _preset(gtype, side)
-        a_ = (pre.get("open") or {}).get(j)
-        b_ = (pre.get("closed") or {}).get(j)
-        if j not in idx or a_ is None or b_ is None or abs(float(b_) - float(a_)) < 1e-9:
-            continue
-        out[side] = float(np.clip((float(q[idx[j]]) - float(a_)) / (float(b_) - float(a_)), 0.0, 1.0))
+        c = closure((HAND_CFG.get("read_joints") or {}).get(side) or [j], pos, pre.get("open") or {}, pre.get("closed") or {})
+        if c is not None:
+            out[side] = c
     return out
 
 
@@ -752,7 +753,8 @@ def finish_video():
 
 step, done, end_reason, t_wall = 0, False, "max_s", time.time()
 TRACE = [n for n in names if n.startswith(("torso_joint", "left_arm_joint", "right_arm_joint", "base_footprint"))
-         or n in set(GRIP_JOINTS.values()) | {"r_thumb_mcp", "l_thumb_mcp"}]
+         or n in set(GRIP_JOINTS.values()) | {"r_thumb_mcp", "l_thumb_mcp"}
+         | {j for js in (HAND_CFG.get("read_joints") or {}).values() for j in js}]
 STATES = open(hook.out_dir / "r1_states.jsonl", "w", buffering=1) if os.environ.get("R1_STATES", "1") == "1" else None
 log(f"init targets: " + json.dumps({n: round(float(target[idx[n]]), 3) for n in TRACE if not n.startswith("base")}))
 n_ctrl_max = int(args.max_s * args.control_hz)
