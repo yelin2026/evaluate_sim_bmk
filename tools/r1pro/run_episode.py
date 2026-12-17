@@ -238,6 +238,11 @@ if SIM_SETTINGS is not None:
     log(f"physics settings canonical: {sim_settings.apply_physics_settings(stage, SIM_SETTINGS)}")
 from bmk.adapters import liquid_visual  # noqa: E402
 LIQUIDS = liquid_visual.build_all(stage, OBJECTS_ROOT, ROBOT_ROOT, log) if need_render else []      # for the pictures only
+from bmk.adapters import render_lights  # noqa: E402
+from bmk.adapters.render_hold import RenderHold  # noqa: E402
+if need_render:
+    render_lights.apply(stage, log)      # BMK_RENDER_LIGHTS: the room's real lights and mirror, pictures only
+HOLD = RenderHold(stage, OBJECTS_ROOT, log) if need_render else None      # an object at rest is drawn still (no flashing)
 n_phys = 0
 if FLUID:
     import carb
@@ -583,6 +588,8 @@ def render_frames():
 def _render_frames():
     import carb
     import omni.replicator.core as rep
+    if HOLD is not None:
+        HOLD.update()
     if "third" in annots:
         place_third_cam()
         place_link_cams()
@@ -849,6 +856,12 @@ finally:
     (hook.out_dir / "result.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     if video_dir:
         (video_dir / "frames.json").write_text(json.dumps({"t": frame_log, "fps": args.video_fps}), encoding="utf-8")
+        if os.environ.get("BMK_FLICKER_CHECK", "1") != "0":
+            try:
+                from tools.flicker_check import check_recording
+                check_recording(video_dir, args.video_fps, log)
+            except Exception as e:      # a check of the pictures never costs the episode's result
+                log(f"WARNING: flicker check failed: {type(e).__name__}: {e}")
     r = res.get("result") or {}
     log(f"done: {end_reason}, {step} control steps, sim {sim_time:.2f} s; judge success={r.get('success')} "
         f"end_reason={r.get('end_reason')} tags={r.get('failure_tags')}; env contacts {list(ENV_CONTACTS)[:5]}")

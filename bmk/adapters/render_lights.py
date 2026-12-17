@@ -1,0 +1,56 @@
+"""Lights for the pictures: replaces a scene's stand-in lights by lights where the real room has them.
+
+Hotel room (12-17): the scene's key light stands for the small ceiling spot over the round table. A scanned (Gaussian) table
+takes shadows but does not stop light, so everything on the table threw a second shadow on the floor under it, and on the
+table the shadows pointed outwards in all directions. With the LED strip along the top of the TV wall (the room's other
+real light near the table) as key light all shadows fall softly into the room and the spots on the floor are gone.
+
+BMK_RENDER_LIGHTS = path of a json file: {"set": {"/World/Key": {"inputs:intensity": 0}},
+  "rect": [{"name", "width", "height", "intensity", "color", "position", "target"}]}
+  "mirror": [{"name", "outline": [[x, y, z], ...], "tint": [r, g, b]}]: a real reflecting pane. A scanned mirror only shows what
+the scan saw in it (the reflected room, at the depth behind the glass), so nothing that moves ever appears in it.
+Session layer only, the scene file is not changed. Not set: nothing happens.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+
+def apply(stage, log=print, path=None) -> int:
+    path = path or os.environ.get("BMK_RENDER_LIGHTS")
+    if not path:
+        return 0
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
+    cfg, n = json.load(open(path)), 0
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        for p, attrs in (cfg.get("set") or {}).items():
+            prim = stage.GetPrimAtPath(p)
+            if not prim or not prim.IsValid():
+                raise ValueError(f"render lights: no {p} in this scene")
+            for k, v in attrs.items():
+                a = prim.GetAttribute(k)
+                a.Set(type(a.Get())(v) if a.Get() is not None else v)
+        for r in cfg.get("rect") or []:
+            q = f"/World/BmkRenderLights/{r['name']}"
+            L = UsdLux.RectLight.Define(stage, q)
+            L.CreateWidthAttr(float(r["width"])); L.CreateHeightAttr(float(r["height"]))
+            L.CreateIntensityAttr(float(r["intensity"])); L.CreateColorAttr(Gf.Vec3f(*r.get("color", (1, 1, 1))))
+            L.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*r["position"]), Gf.Vec3d(*r["target"]), Gf.Vec3d(0, 0, 1)).GetInverse())
+            L.GetPrim().CreateAttribute("visibleInPrimaryRay", Sdf.ValueTypeNames.Bool).Set(False)      # the strip itself sits in its cove
+            n += 1
+        for r in cfg.get("mirror") or []:
+            q = f"/World/BmkRenderLights/{r['name']}"
+            m = UsdGeom.Mesh.Define(stage, q)
+            P = [Gf.Vec3f(*p) for p in r["outline"]]
+            m.CreatePointsAttr(P); m.CreateFaceVertexCountsAttr([len(P)]); m.CreateFaceVertexIndicesAttr(list(range(len(P))))
+            m.CreateSubdivisionSchemeAttr("none"); m.CreateDoubleSidedAttr(True); m.CreateExtentAttr(UsdGeom.Mesh.ComputeExtent(P))
+            mat = UsdShade.Material.Define(stage, q + "_Look"); sh = UsdShade.Shader.Define(stage, q + "_Look/Surface")
+            sh.CreateIdAttr("UsdPreviewSurface")
+            sh.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*r.get("tint", (0.9, 0.9, 0.9))))
+            sh.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(1.0); sh.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.0)
+            mat.CreateSurfaceOutput().ConnectToSource(sh.ConnectableAPI(), "surface")
+            UsdShade.MaterialBindingAPI.Apply(m.GetPrim()).Bind(mat)
+            n += 1
+    log(f"render lights: {n} placed, {len(cfg.get('set') or {})} changed ({os.path.basename(path)})")
+    return n
