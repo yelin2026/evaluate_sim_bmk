@@ -147,8 +147,11 @@ def build_facts(D: Path) -> dict:
         f["难例集"] = {v.get("zh", k): _p(v) for k, v in (R.get("corner") or {}).items() if (v.get("pooled") or {}).get("n")}
     else:
         f["扰动集 / 难例集"] = "本轮没跑"
-    # C 轨（只看图答题）
+    # C 轨（只看图答题）：报告里暂不放（report_spec.SHOW_CTRACK），诊断结论也不拿它当素材
+    from report_spec import SHOW_CTRACK
     try:
+        if not SHOW_CTRACK:
+            raise LookupError
         import ctrack_report as _CR
         cs = _CR.summary(_CR.load(D))
         if cs:

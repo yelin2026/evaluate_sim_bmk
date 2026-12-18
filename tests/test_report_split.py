@@ -49,3 +49,8 @@ def test_why_link():
 def test_diag_cards_anchor_and_script():
     import diag_report as DR
     assert "dg-" in DR.DG_JS and "p.open=true" in DR.DG_JS and ".dg-hit" in DR.EXTRA_CSS
+
+
+def test_ctrack_off_by_default():
+    import report_spec
+    assert report_spec.SHOW_CTRACK is False     # 12-18 用户：C 轨暂不放进报告

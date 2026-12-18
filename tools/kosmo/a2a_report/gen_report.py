@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from report_style import CSS, generator_note  # noqa: E402
 import diag_report  # noqa: E402  07 节溯因（数据：episodes.jsonl 的 diag，由 diag_data.py 算）
-from report_spec import SECTION, check_conclusions  # noqa: E402
+from report_spec import SECTION, SHOW_CTRACK, check_conclusions  # noqa: E402
 from report_auto import (TASK_ZH, KIND_ZH, CP_ZH, CP_CAT, STAGE, END_ZH, END_DEF, progress as prog, first_failed, fail_label,  # noqa: E402
                          end_class, is_unfinished, class_counts, unfinished_txt, penalty_zh)
 
@@ -164,7 +164,7 @@ if _cerr:
 # 一屏看懂、封面、C 轨、组内对比、逐回合记录不再出（封面那段代码还要算 headline.json，内容写进不输出的 _drop）
 LAYERS = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
           ("capability", "capability.html"), ("diagnosis", "diagnosis.html")]
-DET_EXTRA = [("ctrack", "ctrack.html"), ("appendix", "episodes.html")]   # 详情下、五层之外的子页面（12-15 用户：这两页保留）
+DET_EXTRA = ([("ctrack", "ctrack.html")] if SHOW_CTRACK else []) + [("appendix", "episodes.html")]   # 详情下、五层之外的子页面（12-15 用户：这两页保留；12-18 C 轨暂不放）
 SUBPAGES = [("bmks", "bmks.html"), ("details", "details.html")] + LAYERS + DET_EXTRA
 LAYER_FILES = {f for _, f in LAYERS}
 DET_FILES = LAYER_FILES | {f for _, f in DET_EXTRA}
@@ -605,10 +605,11 @@ if nodata:
 w("</section>")
 
 # C 轨（离线推理题）：只看图答题，和 A 轨对照（详情下的子页面）
-import ctrack_report  # noqa: E402
-w(head("ctrack"))
-w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID, split=SPLIT))
-w("</section>")
+if SHOW_CTRACK:
+    import ctrack_report  # noqa: E402
+    w(head("ctrack"))
+    w(ctrack_report.render(D, TASK_ZH, TASK_CAT, VALID, split=SPLIT))
+    w("</section>")
 
 # 07 Diagnosis
 w(head("diagnosis"))
@@ -850,5 +851,7 @@ for sid, f, n, _ in NAV[1:]:
         _pj += [[a.replace(".html", ""), a, c] for a, _, c in DSUB]
     if f == "bmks.html":
         _pj += [[a.replace(".html", ""), a, c] for a, c in BSUB]
+if not SHOW_CTRACK:     # 上次出过的 C 轨页留在目录里会被打包、被链接到，删掉
+    (OUTF.parent / "ctrack.html").unlink(missing_ok=True)
 (OUTF.parent / "pages.json").write_text(json.dumps(_pj, ensure_ascii=False))
 print("wrote", OUTF, "+", len(SUBPAGES), "个子页面" + (f"（Diagnosis 另有 {len(DSUB)} 个小节页）" if DSUB else ""))
