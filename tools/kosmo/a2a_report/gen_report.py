@@ -160,7 +160,7 @@ if _cerr:
     sys.exit("conclusions.json 不符合 report_spec 的写法：\n  " + "\n  ".join(_cerr))
 
 # 页面：总览（index.html：封面、总览、时间、安全与版本）+ 子页面（一页太长，12-07 拆开）
-# 12-15 老板：首页 = 一句话结论 + 四项总分图；逐个 BMK 看录像；详情 = 五层结果，五层各层是详情下的子页面。
+# 12-15 老板：首页 = 一句话结论 + 四项总分图；任务与录像；详情 = 五层结果，五层各层是详情下的子页面。
 # 一屏看懂、封面、C 轨、组内对比、逐回合记录不再出（封面那段代码还要算 headline.json，内容写进不输出的 _drop）
 LAYERS = [("task", "task.html"), ("subtask", "subtask.html"), ("instruction", "instruction.html"),
           ("capability", "capability.html"), ("diagnosis", "diagnosis.html")]
@@ -298,7 +298,7 @@ def bmk_link(spec, e=None, text=None):
 PAGES["index"].append(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED),
                                          modes=tuple(os.environ.get("BMK_LB_MODES", "split").split(","))))
 PAGES["index"].append(
-    "<a class='bk-cta' href='bmks.html'><b>先看录像 →</b> 逐个 BMK：要做什么、参考解示范、被测模型每个布局的结果和录像</a>"
+    "<a class='bk-cta' href='bmks.html'><b>先看录像 →</b> 逐个任务：要做什么、参考解示范、被测模型每个布局的结果和录像</a>"
     "<a class='bk-cta sub' href='details.html'><b>详情 →</b> 五层测评结果：Task / Subtask / Instruction / Capability / Diagnosis，点每层看明细</a>"
     "<style>.bk-cta{display:block;margin:12px 0;padding:12px 16px;border-radius:8px;text-decoration:none;color:var(--fg);"
     "border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));font-size:15px}"
@@ -660,12 +660,12 @@ else:
     w("<div class='na-box'>本轮没有成功回合，任务用时对比无数据。遥操作人类基线本轮也没有。</div>")
 w("</section>")
 
-# B 逐个 BMK 看录像（bmk_cards.py 出素材 clips/cards.json）
+# B 任务与录像（bmk_cards.py 出素材 clips/cards.json）
 import bmk_cards  # noqa: E402
 _bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill, split=SPLIT)
 w(head("bmks") + "<p class='note'>" + ("点一组只看这一组：" if SPLIT else "") + "每个 BMK 要做什么、参考解示范、"
   "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像是原画，没有缩放，点全屏看得最清楚。</p>" + _bidx + "</section>")
-BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“逐个 BMK 看录像”下
+BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“任务与录像”下
 for f_, c_, body_ in _bpages:
     PAGES[f_] = [f"<section id='bmks-g'><h2>{E(c_)}</h2>", body_, "</section>"]
 
@@ -741,6 +741,18 @@ if _cuts:
             body_ = robust_report.STYLE + body_
         PAGES[f_] = [_dnav(f_), f"<section id='diag-7-{n_}'>", body_, "</section>"]
 DSUB_FILES = [f_ for f_, _, _ in DSUB]
+
+
+def resolve_why(pages):
+    """录像页“为什么没做成 →”的占位 @DIAG@ 换成 7.4 所在页面；诊断页里没有这个回合的溯因卡就去掉链接。"""
+    at = {m.group(1): f_ for f_, b_ in pages.items() if str(f_).startswith("diagnosis") for m in _re.finditer(r"id='dg-([^']+)'", "".join(b_))}
+    pat = _re.compile(r"<a class='why' href='@DIAG@#dg-([^']+)'>([^<]*)</a>")
+    fix = lambda m: f"<a class='why' href='{at[m.group(1)]}#dg-{m.group(1)}'>{m.group(2)}</a>" if m.group(1) in at else ""   # noqa: E731
+    for f_, b_ in pages.items():
+        pages[f_] = [pat.sub(fix, x) if "@DIAG@" in x else x for x in b_]
+
+
+resolve_why(PAGES)
 
 NAV_CSS = """.pnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;border-bottom:1px solid var(--line)}
 .pnav a{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:500;padding:7px 18px;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;background:var(--surface)}

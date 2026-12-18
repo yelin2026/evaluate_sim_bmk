@@ -224,7 +224,7 @@ CSS = """
 .bk video{width:100%;border-radius:6px;background:#000;display:block;aspect-ratio:auto 8/3}
 .bk figcaption{font-size:13px;margin-top:6px;display:grid;gap:3px}.bk figcaption .pg{color:var(--muted);margin-left:4px}
 .bk figcaption .r2{line-height:1.6}.bk figcaption .y{color:var(--ok)}.bk figcaption .n{color:var(--bad);font-weight:600}.bk figcaption .g{color:var(--muted)}
-.bk figcaption .r3{color:var(--bad)}.bk figcaption .r4{color:var(--muted)}
+.bk figcaption .r3{color:var(--bad)}.bk figcaption .r3 .why{color:var(--accent);font-weight:600;white-space:nowrap;margin-left:10px;text-underline-offset:3px}.bk figcaption .r4{color:var(--muted)}
 .bk .none{color:var(--muted);font-size:13.5px;padding:24px 8px;text-align:center}
 .bg-h{margin:28px 0 0;font-size:21px;border-bottom:2px solid var(--line);padding-bottom:4px}.bg-h span{font-size:14px;color:var(--muted);font-weight:500;margin-left:8px}
 .bk,.bgrp,.bk figure{scroll-margin-top:76px}.bk figure.hit{outline:3px solid var(--accent);outline-offset:1px}
@@ -345,6 +345,12 @@ def ordered_groups(specs, task_cat, code=None, split=True):
     return [(c, sorted(g[c], key=key)) for c in sorted(g, key=lambda c: min(key(k) for k in g[c]))]
 
 
+# 没成功的回合：“卡在”后面链到诊断页 7.4 这个回合的溯因卡（12-18 用户）。7.4 在哪一页、有没有这张卡要等诊断页排好才知道，
+# 先写占位 @DIAG@，gen_report.resolve_why 换成真实页面；没有卡的回合整个链接去掉
+def why_link(x):
+    return f"<a class='why' href='@DIAG@#dg-{E(x['task'])}'>为什么没做成 →</a>"
+
+
 def _caption(x, ok_pill, ref_s, nth=None, note=None):
     """回合录像下面的文字：结果、进度（每个检查点达成时刻）、卡在哪、用时（12-15：沿用原“出错视频”页的视频 + 文字格式）。"""
     sub = x.get("subtasks") or {}
@@ -361,7 +367,7 @@ def _caption(x, ok_pill, ref_s, nth=None, note=None):
          "<div class='r2'>" + " → ".join(steps) + "</div>"]
     if not x["success"]:
         ff = first_failed(x)
-        o.append(f"<div class='r3'>卡在：{E(cp_name(x, ff) if ff else '—')}（{E(fail_label(x))}）</div>")
+        o.append(f"<div class='r3'>卡在：{E(cp_name(x, ff) if ff else '—')}（{E(fail_label(x))}）{why_link(x)}</div>")
     if note:
         o.append(f"<div class='r5'>经过：{E(note)}</div>")
     viol = [VIOL_ZH.get(v.get("type") if isinstance(v, dict) else str(v), str(v)) for v in x.get("violations") or []]
@@ -416,7 +422,7 @@ def _card(k, es, rec, task_zh, ok_pill):
 
 
 def render(D, valid, task_zh, task_cat, ok_pill, split=True):
-    """逐个 BMK 看录像（12-15 按任务组拆子页面，一页太长加载不动）。
+    """任务与录像（12-15 按任务组拆子页面，一页太长加载不动）。
     返回 (bmks.html 正文 = 任务组目录, [(文件, 任务组, 正文)])。ok_pill(e) → 结束类别标签 HTML（gen_report.pill）。"""
     from leaderboard import strip_code
     D = Path(D)

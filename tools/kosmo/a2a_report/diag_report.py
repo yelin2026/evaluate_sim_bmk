@@ -83,6 +83,7 @@ h5{margin:14px 0 6px;font-size:14px}
 .dgrp[open]>summary{border-bottom:1px solid var(--line)}.dgrp>.dcards{padding:4px 14px 14px}.dgrp>.tbl{margin:0;border:0;border-radius:0 0 10px 10px}.dgrp{scroll-margin-top:76px}
 .dbmk{margin:12px 0 0;font-size:15px}.dbmk small{font-weight:400;color:var(--muted);margin-left:8px}
 a.bl{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 60%,transparent);text-underline-offset:3px}a.bl:hover{color:var(--accent)}
+.dcard,.na-box[id^="dg-"]{scroll-margin-top:76px}.dcard.dg-hit,.na-box.dg-hit{outline:3px solid var(--l-dia);outline-offset:2px}
 .dcards{display:grid;gap:10px}.dcard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0}
 .dcard>summary{cursor:pointer;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;list-style:none}
 .dcard>summary::-webkit-details-marker{display:none}.dcard>summary::before{content:"▸";color:var(--muted);font-size:12px}
@@ -241,6 +242,13 @@ def door_chart(k01):
     return f"<div class='tl'>{''.join(o)}</div><div class='lg'>{''.join(leg)}</div>"
 
 
+# 从录像页“为什么没做成 →”跳来（#dg-<回合>）：展开所在的组和卡片，滚过去，描边几秒（12-18 用户）
+DG_JS = """<script>(()=>{const go=()=>{const h=decodeURIComponent(location.hash.slice(1)),el=h.startsWith('dg-')&&document.getElementById(h);if(!el)return;
+for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+document.querySelectorAll('.dg-hit').forEach(x=>x.classList.remove('dg-hit'));el.classList.add('dg-hit');el.scrollIntoView({block:'start'});
+setTimeout(()=>el.classList.remove('dg-hit'),3000);};addEventListener('hashchange',go);go();})();</script>"""
+
+
 def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d3=None, concl=None, robust=None, d2d3_why=None,
            link=None, groups=None, split=True):
     """link(spec, e=None, text=None) → 链到录像页的名字（e 给了就链到这个回合的录像）；groups = [(任务组, [spec…])]，7.4 / 7.5 按它分组折叠；split=False（任务少）：不分组，全部直接展开。"""
@@ -388,9 +396,9 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         e = val
         d = D[e["task"]]
         if not d or d.get("error"):
-            w(f"<div class='na-box'>{lab(e)}：溯因数据缺失 {E(str(d.get('error', '')))}</div>"); continue
+            w(f"<div class='na-box' id='dg-{E(e['task'])}'>{lab(e)}：溯因数据缺失 {E(str(d.get('error', '')))}</div>"); continue
         m = d.get("module")
-        w(f"<details class='dcard'{'' if split else ' open'}><summary><b>{lab(e)}</b>{pill(e)}"
+        w(f"<details class='dcard' id='dg-{E(e['task'])}'{'' if split else ' open'}><summary><b>{lab(e)}</b>{pill(e)}"
           + (f"<span class='mtag' style='--mc:{MOD_COLOR[m]}'>{MOD_ZH[m]}</span>" if m else "")
           + "".join(f"<span class='mtag' style='--mc:{MOD_COLOR[s]}'>次要：{MOD_ZH[s]}</span>" for s in d.get("secondary") or [])
           + f"<span class='note'>{E(planner_tag(e) or '')}</span></summary><div class='body'>")
@@ -413,6 +421,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         w("</div></details>")
     if opened:
         w("</div></details>" if split else "</div>")
+    w(DG_JS)
 
     # 7.5 跨回合行为指标
     w("<h3>7.5 跨回合行为指标（全部回合） <span class='hmean'>——「不论成败的做事习惯，解释为什么反复犯错」</span></h3>")

@@ -290,7 +290,7 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
     o.append(four_html(rows))
     if part == "home":
         return "".join(o)
-    o = [f"<style>{CSS}</style><h3 style='margin-top:6px'>各参评方对比：{'按任务类别' if split else '逐个 BMK'}</h3>"
+    o = [f"<style>{CSS}</style><h3 style='margin-top:6px'>各参评方对比：{'按任务类别' if split else '逐个任务'}</h3>"
          "<p class='note'>成功率 = 严格成功 / 有效回合；过程分 = 平均做到了判定步骤的百分之几（成功算 100%，"
              "所以过程分不会低于成功率，两者差得越多说明常常做了一半）。颜色越深越高；★ = 这一列参评方里最高。"
              f"鼠标停在格子上看 95% 区间：{'每组只有十几个回合' if split else '每个 BMK 只有几个回合'}，两方区间重叠就是差距在误差内。名次按总计成功率，相同时按过程分。"
@@ -307,7 +307,7 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
             o.append(f"<h3 class='lbmode'>方案{'一二三'[mi]}：" + ("一格两行（成功率在上，过程分小字在下）" if mode == "stack" else "一格两栏（成功率 | 过程分）") + "</h3>")
         o.append(_table(rows, ref_row, cols, g, title, mode=mode))
     # 每个任务组展开到逐个 BMK
-    o.append("<h3 style='margin-top:16px'>按任务组展开到逐个 BMK</h3><div>")
+    o.append("<h3 style='margin-top:16px'>按任务组展开到逐个任务</h3><div>")
     for c in order:
         specs = sorted({s for r in rows for s in r["tasks"] if task_cat.get(s, "其他") == c},
                        key=lambda s: ((bmk_code or {}).get(s) or "", s))

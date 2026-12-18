@@ -25,7 +25,7 @@ def _rows():
 def test_leaderboard_table():
     cat, zh = {"a": "抓取", "b": "放置"}, {"a": "抓杯子", "b": "放杯子"}
     flat = L.render(_rows(), cat, zh, part="cat", split=False)
-    assert "逐个 BMK" in flat and "<details" not in flat and "抓杯子" in flat and "按任务类别" not in flat
+    assert "逐个任务" in flat and "<details" not in flat and "抓杯子" in flat and "按任务类别" not in flat
     assert "<details" in L.render(_rows(), cat, zh, part="cat")
 
 
@@ -35,3 +35,17 @@ def test_cards_page(tmp_path):
     h, _ = B.render(tmp_path, ev, {"a": "抓杯子", "b": "放杯子"}, cat, lambda e: "", split=False)
     assert "class='bgrp'" not in h and "hidden" not in h and "id='bk-a'" in h and "id='bk-b'" in h
     assert "class='bgrp'" in B.render(tmp_path, ev, {}, cat, lambda e: "")[0]
+
+
+def test_why_link():
+    """没成功的回合“卡在”后面有到 7.4 溯因卡的链接（占位 @DIAG@，gen_report 换成真实页面）；成功的没有。"""
+    ok = {"spec": "x", "task": "t_ok", "layout": "L0", "success": True, "subtasks": {"a": 1.0}}
+    bad = {"spec": "x", "task": "t_bad", "layout": "L1", "success": False, "subtasks": {"a": None}, "first_failed_step": "a"}
+    pill = lambda e: ""   # noqa: E731
+    assert "class='why'" not in B._caption(ok, pill, None)
+    assert "href='@DIAG@#dg-t_bad'" in B._caption(bad, pill, None) and "为什么没做成" in B._caption(bad, pill, None)
+
+
+def test_diag_cards_anchor_and_script():
+    import diag_report as DR
+    assert "dg-" in DR.DG_JS and "p.open=true" in DR.DG_JS and ".dg-hit" in DR.EXTRA_CSS
