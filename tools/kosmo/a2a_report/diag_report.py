@@ -324,7 +324,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         w(f"<p class='note'>另有 {sum(sec.values())} 个回合同时记了次要责任“执行监控”：东西滑脱后，模型接下来的决策没有提到，按原计划继续。</p>")
     specs = sorted({e["spec"] for e in fails})
     ms = [m for m, _ in mods.most_common()]
-    w("<p class='note'>按任务拆开（没成功多的任务排前面）：格子里大数字是判给该模块的没成功回合数（个），小字是这些回合的布局；颜色越深回合越多，空格 = 0。点任务名看这个 BMK 的任务说明和录像，点布局号看那个回合的录像。</p>")
+    w("<p class='note'>按任务拆开（没成功多的任务排前面）：格子里大数字是判给该模块的没成功回合数（个），小字是这些回合的布局；颜色越深回合越多，空格 = 0。点任务名看这个 Task 的任务说明和录像，点布局号看那个回合的录像。</p>")
     w("<div class='tbl'><table class='hm'><thead><tr><th>任务</th>" + "".join(f"<th class='m'>{MOD_ZH[m]}</th>" for m in ms) + "<th>没成功（个）</th></tr></thead><tbody>")
     for k in sorted(specs, key=lambda k: (-sum(1 for e in fails if e["spec"] == k), _tn(k, task_zh))):
         fk = [e for e in fails if e["spec"] == k]
@@ -367,7 +367,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
     w(legend(["decision", "reject", "hold", "empty", "slip", "release", "fall", "checkpoint", "door"]))
     w("<p class='note'>门角度曲线只在开微波炉的回合出现；鼠标停在标记上能看到时刻。</p>")
     # 一百多张卡平铺没法看（12-16 用户）：任务组 → BMK → 回合，默认全部收起
-    w("<p class='note'>" + ("按任务组折叠：点开一组看组内各 BMK，再点开一个回合看它的时间线和证据。" if split else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+    w("<p class='note'>" + ("按任务组折叠：点开一组看组内各 Task，再点开一个回合看它的时间线和证据。" if split else "") + "点 Task 名看任务说明和录像，点布局号看那个回合的录像。</p>")
     seq = []
     for c, ks in (groups or [("", sorted({e["spec"] for e in fails}))]):
         ges = [e for e in fails if e["spec"] in ks]
@@ -425,7 +425,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
 
     # 7.5 跨回合行为指标
     w("<h3>7.5 跨回合行为指标（全部回合） <span class='hmean'>——「不论成败的做事习惯，解释为什么反复犯错」</span></h3>")
-    w("<p class='note'>" + ("按任务组折叠，点开一组看组内每个回合；标题行是这一组的合计。" if split else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+    w("<p class='note'>" + ("按任务组折叠，点开一组看组内每个回合；标题行是这一组的合计。" if split else "") + "点 Task 名看任务说明和录像，点布局号看那个回合的录像。</p>")
     T = Counter()
     for c, ks in (groups or [("", sorted({e["spec"] for e in ok_diag}))]):
         rows, G = [], Counter()
@@ -453,7 +453,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         w("" if not split else f"<details class='dgrp'{'' if groups and len(groups) > 1 else ' open'}><summary><b>{E(c or '全部任务')}</b><span class='note'>{G['n']} 个回合 · 规划决策 {G['dec']} 次 · 执行器拒绝 {G['rej']} 次"
           + (" · 布料没有夹爪接触记录" if G["norec"] else f" · 合爪 {G['close']} 次，抓空 {G['empty']} 次{'（' + _pct(G['empty'] / G['close']) + '）' if G['close'] else ''}")
           + (f" · 滑脱 {G['slip']} 次" + (f"，之后还有决策的 {G['chk']} 次里察觉 {G['noticed']} 次" if G["chk"] else "") if G["hold"] else "") + "</span></summary>")
-        w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
+        w("<div class='tbl'><table class='rec'><thead><tr><th>Task</th><th>布局</th><th>结束</th><th>规划决策</th><th>执行器拒绝</th><th>合爪 / 抓空</th><th>误判抓空松手</th>"
           "<th>滑脱 / 之后察觉</th><th>带物移动</th><th>底盘决策</th><th>每次决策推进（仿真 s）</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>" + ("</details>" if split else ""))
     if T["close"]:
         w(f"<ul><li>合爪 {T['close']} 次里抓空 {T['empty']} 次（{_pct(T['empty'] / T['close'])}）：抓取位姿对不准是普遍问题，不只出现在失败回合。</li>"
@@ -510,7 +510,7 @@ def render(valid, task_zh, planner_tag, pill, bar, attr, attr_unf, n_unsucc, d2d
         ("O3 真值接触位姿", "参考解的抓法、接触位姿写进提示（Agent2Act 执行器只执行模型给的位姿，所以是提示版）", f"抓空 {n_empty} 次（没成功回合里）", "抓取规划的缺口"),
         ("O4 真值子目标序列", "提示里给参考步骤", f"任务规划 / 决策效率：{'、'.join(eff_eps) or '无'}", "步骤拆分和每步推进量是不是瓶颈"),
         ("O5 特权控制器", ("不调模型，直接跑读真值的参考解（tools/kosmo/g2m/ref_*.py）" if _kosmo else
-                           "不调模型，直接跑读真值的参考解（创建 BMK 时验收用的那份，见版本信息里的创建报告）"),
+                           "不调模型，直接跑读真值的参考解（创建 Task 时验收用的那份，见版本信息里的创建报告）"),
          "全部布局", "场景可行性上界：O5 都做不到的布局不算模型的错"),
         ("D3 难度扫描", "开局位姿在参考站位和原始开局之间按 alpha 插值，逐档跑", f"全身协调类：{'、'.join(wb_eps) or '无'}", "成功率跌到 50% 的位置 = 能力边界（米）"),
     ]

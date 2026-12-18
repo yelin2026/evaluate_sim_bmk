@@ -72,7 +72,7 @@ def overrides(data_dir):
         cover["被测方"] = DUT_A
         cover.pop("接入条件", None)
         cover["观测与真值"] = OBS_A
-        return {"COVER": cover, "EYEBROW": "商超具身 BMK · kosmo 家电店 · A 技能轨", "SUITE_SHORT": "kosmo"}
+        return {"COVER": cover, "EYEBROW": "商超具身测评 · kosmo 家电店 · A 技能轨", "SUITE_SHORT": "kosmo"}
     try:
         summ = json.load(open(Path(data_dir) / "summary.json", encoding="utf-8"))
     except Exception:
@@ -167,6 +167,6 @@ def overrides(data_dir):
            f"本轮批次：{'、'.join(run.get('runs') or []) or '—'}；评测代码 {run.get('code_version') or '—'}。"]
     return {
         "ROBOT_SHORT": robot_short, "COVER": cover, "VERSIONS": versions, "CHAIN": chain, "BATCH": batch, "P110_ENV": env,
-        "SUITE_SHORT": "商超 BMK" if store else "BMK",
-        "EYEBROW": ("商超具身 BMK · " if store else "具身 BMK · ") + ("宇树 G1 · " + ("A 技能轨" if track_a else "motion 模式") if g1 else "A 技能轨" if track_a else "motion 模式"),
+        "SUITE_SHORT": "商超" if store else "具身",
+        "EYEBROW": ("商超具身测评 · " if store else "具身测评 · ") + ("宇树 G1 · " + ("A 技能轨" if track_a else "motion 模式") if g1 else "A 技能轨" if track_a else "motion 模式"),
     }

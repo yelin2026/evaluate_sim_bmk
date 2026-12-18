@@ -197,13 +197,13 @@ def end_class(ep, run, task, rep, online, sim_s, t_max_s, wd_events):
             return "unfinished_planner", f"桥连续收到 Agent2Act 错误后结束（{dict(codes)}；最后一次：{msg}）"
         m_end = re.search(r"\[g1\] done: ([^,]+)", sl)
         if m_end and m_end.group(1).strip() == "wall_deadline":
-            return "unfinished_wall", "到回合墙钟上限（BMK_WALL_DEADLINE，运行器正常收尾）"
+            return "unfinished_wall", "到回合墙钟上限（运行器正常收尾）"
         return "unfinished_other", f"运行器结束：{m_end.group(1) if m_end else '—'}，判定 {er or '—'}"
     srv = (ep / "server.log").read_text(encoding="utf-8", errors="ignore") if (ep / "server.log").exists() else ""
     if re.search(r"\bplanning_exhausted\b", srv):
         return "unfinished_planner", "Agent2Act planning_exhausted"
     if "[bmk] 墙钟到 BMK_WALL_DEADLINE" in sl:
-        return "unfinished_wall", "墙钟到 BMK_WALL_DEADLINE"
+        return "unfinished_wall", "到墙钟上限"
     if "回合长度交给判定卡" not in sl:
         return "unfinished_segment", "Genie Sim 分段 StepOut 到期（没开 BMK_CARD_END）" + (f"，控制步 {su}/{tm}" if su and tm else "")
     return "unfinished_other", f"判定 {er or '—'}，没找到截断原因"
@@ -530,7 +530,7 @@ try:
     cap = capability.capability_report(records, tc={**capability.task_caps(), **EXTRA_TC})
     summary["capability_layer"] = cap
     _robot = "R1 Pro" if any(str(r.get("platform") or "").startswith("r1pro") for r in valid) else os.environ.get("A2A_ROBOT", "G2").upper()
-    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"{'BMK' if EXTRA_TC else 'kosmo'} {_robot} 能力雷达"))
+    (OUT / "capability.svg").write_text(capability.radar_svg(cap, title=f"{'' if EXTRA_TC else 'kosmo '}{_robot} 能力雷达"))
 except Exception as e:
     summary["capability_layer_error"] = repr(e)
 # Diagnosis 层

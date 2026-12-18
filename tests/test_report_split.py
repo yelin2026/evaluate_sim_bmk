@@ -54,3 +54,10 @@ def test_diag_cards_anchor_and_script():
 def test_ctrack_off_by_default():
     import report_spec
     assert report_spec.SHOW_CTRACK is False     # 12-18 用户：C 轨暂不放进报告
+
+
+
+def test_no_bmk_wording():
+    from report_style import no_bmk
+    h = no_bmk("<p title='看这个 BMK'>3 个 BMK，墙钟到 BMK_WALL_DEADLINE；BMK G2 能力雷达</p><a href='bmks.html#bk-BMK_x'>x</a><script>var BMK=1</script>")
+    assert "3 个 Task" in h and "看这个 Task" in h and "到墙钟上限" in h and ">x<" in h and "bk-BMK_x" in h and "var BMK=1" in h and "；G2 能力雷达" in h

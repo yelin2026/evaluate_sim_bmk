@@ -1,15 +1,15 @@
-"""逐个 BMK 的卡片页（12-15，老板反馈：五层报告看不出每个 BMK 要做什么、成功的录像怎么成功的、录像后面要跟指标）。
+"""逐个 Task 的卡片页（12-15，老板反馈：五层报告看不出每个 Task 要做什么、成功的录像怎么成功的、录像后面要跟指标）。
 
-每个 BMK 一张卡：
+每个 Task 一张卡：
   1. 任务定义：编号、名称、给模型的原话指令、怎样算成功（判定卡检查点按顺序）、常见失败判定、违规项、时限
-  2. 示范：创建 BMK 时验收用的参考解录像（bmk_report.json 的 layouts[].src），没有就说明
+  2. 示范：创建 Task 时验收用的参考解录像（bmk_report.json 的 layouts[].src），没有就说明
   3. 本次被测方：一个成功回合 + 一个没成功的回合的全长录像；录像下面是时间轴（检查点达成时刻 + 模型每次下发的指令，
      点一下跳到那一刻）和指标表（结果、用时 / 时限 / 参考解用时、进度、各检查点时刻、违规、规划次数、推理耗时）
-  4. 这个 BMK 本轮的汇总：成功 k/n（按布局）、平均进度、各检查点达成率
+  4. 这个 Task 本轮的汇总：成功 k/n（按布局）、平均进度、各检查点达成率
 
 两步：
   python3 bmk_cards.py <数据目录> [--ffmpeg "<命令>"] [--width 0（原画，默认）] [--crf 28]
-      挑代表回合、转码录像到 clips/card_*.mp4 和 clips/ref_*.mp4、写 clips/cards.json（要能读到回合目录和 BMK 创建报告）
+      挑代表回合、转码录像到 clips/card_*.mp4 和 clips/ref_*.mp4、写 clips/cards.json（要能读到回合目录和 Task 创建报告）
   gen_report.py 调 render(...) 出 bmks.html（只读 cards.json + episodes.jsonl，不碰视频）
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ E = html.escape
 
 # ---------------------------------------------------------------- 数据准备
 def _bmk_index(meta):
-    """genie_task（= 回合的 task）→ (BMK 条目, 布局条目, 创建报告目录)。"""
+    """genie_task（= 回合的 task）→ (Task 条目, 布局条目, 创建报告目录)。"""
     rd = meta.get("bmk_create_report_dir")
     if not rd or not (Path(rd) / "bmk_report.json").exists():
         return {}, None
@@ -179,7 +179,7 @@ def prepare(D, ffmpeg="ffmpeg", width=0, crf=28):
             if missing:
                 rec["ref_note"] = "创建报告里登记了参考解录像，但没放进来（" + "；".join(missing) + "）"
             elif not rec["refs"]:
-                rec["ref_note"] = b.get("ref_note") or "创建报告里这个 BMK 没有验收通过的参考解录像"
+                rec["ref_note"] = b.get("ref_note") or "创建报告里这个 Task 没有验收通过的参考解录像"
             elif b.get("ref_note"):
                 rec["ref_note"] = b["ref_note"]
         else:
@@ -288,7 +288,7 @@ def cat_file(cat):
 
 
 def spec_href(spec, cat=None):
-    """某个 BMK 的录像卡片地址。各页里出现 BMK 名字都链到这里（12-16 用户）。"""
+    """某个 Task 的录像卡片地址。各页里出现 Task 名字都链到这里（12-16 用户）。"""
     return f"{cat_file(cat)}#bk-{spec}"
 
 
@@ -298,7 +298,7 @@ def ep_href(e, cat=None):
 
 
 def autolink(html, eps, task_zh, code=None):
-    """页面里凡是出现 BMK 名（后面跟布局号的也算）都链到录像页（12-16 用户：各页的 BMK 名都要能点）。已经在链接 / 图 / 脚本里的不动。"""
+    """页面里凡是出现 Task 名（后面跟布局号的也算）都链到录像页（12-16 用户：各页的 Task 名都要能点）。已经在链接 / 图 / 脚本里的不动。"""
     code = code or {}
     names, ep_of = {}, {}
     for e in eps:
@@ -316,7 +316,7 @@ def autolink(html, eps, task_zh, code=None):
 
     def one(m):
         k, lay = names[m.group(1)], (m.group(2) or "").strip()
-        o = f"<a class='bl' href='{E(spec_href(k))}' title='看这个 BMK 的任务说明和录像'>{m.group(1)}</a>"
+        o = f"<a class='bl' href='{E(spec_href(k))}' title='看这个 Task 的任务说明和录像'>{m.group(1)}</a>"
         if lay:
             e = ep_of.get((k, lay))
             o += " " + (f"<a class='bl' href='{E(ep_href(e))}' title='看这个回合的录像'>{lay}</a>" if e else lay)
@@ -334,7 +334,7 @@ def autolink(html, eps, task_zh, code=None):
 
 
 def ordered_groups(specs, task_cat, code=None, split=True):
-    """[(任务组, [spec…])]：录像页、逐回合溯因、判定记录用同一个顺序（按 BMK 编号）。split=False（任务少，不分类）→ 一组，组名空。"""
+    """[(任务组, [spec…])]：录像页、逐回合溯因、判定记录用同一个顺序（按 Task 编号）。split=False（任务少，不分类）→ 一组，组名空。"""
     code = code or {}
     if not split:
         return [("", sorted(specs, key=lambda k: (code.get(k) or k, k)))] if specs else []
@@ -399,7 +399,7 @@ def _card(k, es, rec, task_zh, ok_pill):
     allv = rec.get("all") or {}
     # 参考解示范单独一块，和被测模型的回合录像分开（12-15 用户：放一行里容易混）
     refv = sorted(rec.get("refs") or ([rec["ref"]] if rec.get("ref") else []), key=lambda r: r["layout"])
-    o.append("<h4 class='sec ref'>参考解示范 <small>创建 BMK 时验收用的参考动作，证明任务做得成；不是被测模型</small></h4>")
+    o.append("<h4 class='sec ref'>参考解示范 <small>创建 Task 时验收用的参考动作，证明任务做得成；不是被测模型</small></h4>")
     if refv:
         o.append("<div class='clips'>" + "".join(
             f"<figure class='ref'><video src='clips/{E(r['file'])}' controls muted playsinline preload='metadata'></video>"
@@ -459,7 +459,7 @@ def render(D, valid, task_zh, task_cat, ok_pill, split=True):
     idx.append("</div>")
     if all(fn == "bmks.html" for fn, _, _ in pages):      # 不拆子页面：目录 + 各组卡片都在本页
         # 一整页，但只显示选中的一组（12-15 用户：点“铰链 / 按键”下面应只有这组）；地址 #g1 / #bk-<BMK> 决定显示哪组
-        return ("".join(idx) + "<p class='bg-tip'>点上面一组，下面只显示这一组的 BMK 和录像。</p>"
+        return ("".join(idx) + "<p class='bg-tip'>点上面一组，下面只显示这一组的 Task 和录像。</p>"
                 + "".join(b + "</div>" for _, _, b in pages) + GROUP_JS), []
     return "".join(idx), pages
 

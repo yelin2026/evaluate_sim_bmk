@@ -81,7 +81,7 @@ def trust_html(all_eps, valid, refs, mdd_task, mdd_all):
              "两套判定口径相同；不一致的回合在“没成功的回合归谁”里标为判定存疑", agree >= 0.97 * n)]
     if refs:
         ok = sum(int(str(x).split("/")[0]) for x in refs.values() if "/" in str(x)); tot = sum(int(str(x).split("/")[1]) for x in refs.values() if "/" in str(x))
-        rows.append(("参考解能做成（任务本身可行）", f"{ok}/{tot}", "创建 BMK 时读真值的参考解在参评布局上的验收结果", tot and ok == tot))
+        rows.append(("参考解能做成（任务本身可行）", f"{ok}/{tot}", "创建 Task 时读真值的参考解在参评布局上的验收结果", tot and ok == tot))
     rows += [("没做完被截断（不是做错）", f"{unf}/{n} = {_pct(unf / n if n else None)}",
               "截断多时，成功率是下限：给更多时间可能还能做成", unf / max(1, n) < 0.15),
              ("执行器拒绝占比 ≥ 30% 的回合", f"{heavy}/{n}", "这些回合的成绩混进了接口问题（坐标系、超限等），不全是模型能力", heavy / max(1, n) < 0.1),

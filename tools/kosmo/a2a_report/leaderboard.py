@@ -1,9 +1,9 @@
 """首页排行榜（12-15，老板：报告要有排行榜——一张表，行是模型，列是任务组）。
 
 行 = 参评方（同组几次评测，peers.json 列成员，各自 headline.json 的 tasks {spec: [成功, 回合]}；没有 peers.json 时只有本报告一行），
-     最上面固定一行“参考解”（创建 BMK 时验收参考动作的成功次数，bmk_report.json 的 ref_all），说明任务本身做得成；
+     最上面固定一行“参考解”（创建 Task 时验收参考动作的成功次数，bmk_report.json 的 ref_all），说明任务本身做得成；
 列 = 任务组（scene_view.task_cat 的类别）+ 总计；格子 = 严格成功 / 有效回合，颜色深浅 = 成功率，每列模型里最高的加粗。
-点任务组展开组内逐个 BMK 的同样一张表。名次按总计严格成功率；95% 区间（Wilson）重叠的标“误差内”。
+点任务组展开组内逐个 Task 的同样一张表。名次按总计严格成功率；95% 区间（Wilson）重叠的标“误差内”。
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _pct(x):
 
 
 def bmk_meta(meta, valid):
-    """(参考解每个 BMK 的验收成功 / 次数, BMK 编号)：bmk_report.json 的 ref_all（如 “8/8”）和 code，
+    """(参考解每个 Task 的验收成功 / 次数, Task 编号)：bmk_report.json 的 ref_all（如 “8/8”）和 code，
     按回合的 task（= layouts[].genie_task）对到 spec。没有创建报告时两个都是空。"""
     rd = meta.get("bmk_create_report_dir")
     if not rd or not (Path(rd) / "bmk_report.json").exists():
@@ -123,7 +123,7 @@ def _table(rows, ref_row, cols, getter, col_title, first="参评方", mode="stac
         pv = [x[2] / x[1] for x in rs if x[1] and x[2] is not None]
         pbest[c] = max(pv) if pv and len(rows) > 1 else None
     if ref_row:
-        o.append("<tr class='refrow'><td class='rk'>—</td><td>参考解（天花板）<small>创建 BMK 时验收用的参考动作</small></td>"
+        o.append("<tr class='refrow'><td class='rk'>—</td><td>参考解（天花板）<small>创建 Task 时验收用的参考动作</small></td>"
                  + "".join(_cell(*getter(ref_row, c)[:2], False, (None, None), ref=True, prog=None, mode=mode) for c in cols) + "</tr>")
     for i, r in enumerate(rows):
         cells = []
@@ -262,9 +262,9 @@ def four_html(rows):
 
 
 def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n_bmk=None, modes=("split",), part="home", split=True):
-    """part：home = 首页（一句话结论 + 四项总分）；cat = Task 明细页的按任务类别对比表（12-16 起从首页挪过去）。split=False（任务少）：不分类，列直接是各 BMK。"""
+    """part：home = 首页（一句话结论 + 四项总分）；cat = Task 明细页的按任务类别对比表（12-16 起从首页挪过去）。split=False（任务少）：不分类，列直接是各 Task。"""
     """modes：格子样式，12-15 选定 split（一格两栏：成功率 | 过程分）；stack = 一格两行。"""
-    """首页：一句话结论 + 排行榜 + 每个任务组可展开的逐 BMK 表。"""
+    """首页：一句话结论 + 排行榜 + 每个任务组可展开的逐个 Task 表。"""
     order = build(rows, task_cat)
     me = next((r for r in rows if r.get("me")), rows[0])
     cols = order + ["__total__"]
@@ -281,7 +281,7 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
     title = lambda c: "总计" if c == "__total__" else E(c)   # noqa: E731
     o = [f"<style>{CSS}</style>"]
     rank = rows.index(me) + 1
-    sent = (f"<b>{E(me['label'])}</b> 在 {n_bmk or len(me['tasks'])} 个 BMK、{me['n']} 个有效回合上完成 "
+    sent = (f"<b>{E(me['label'])}</b> 在 {n_bmk or len(me['tasks'])} 个 Task、{me['n']} 个有效回合上完成 "
             f"<b>{me['k']}/{me['n']}（{_pct(me['rate'])}）</b>"
             + (f"，过程分 <b>{_pct(me['p'])}</b>（平均做到判定步骤的 {_pct(me['p'])}）" if me.get("p") is not None else ""))
     if len(rows) > 1:      # 12-16 用户：只留到名次；误差说明在四项总分图下面，强弱项在详情页
@@ -293,8 +293,8 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
     o = [f"<style>{CSS}</style><h3 style='margin-top:6px'>各参评方对比：{'按任务类别' if split else '逐个任务'}</h3>"
          "<p class='note'>成功率 = 严格成功 / 有效回合；过程分 = 平均做到了判定步骤的百分之几（成功算 100%，"
              "所以过程分不会低于成功率，两者差得越多说明常常做了一半）。颜色越深越高；★ = 这一列参评方里最高。"
-             f"鼠标停在格子上看 95% 区间：{'每组只有十几个回合' if split else '每个 BMK 只有几个回合'}，两方区间重叠就是差距在误差内。名次按总计成功率，相同时按过程分。"
-             "各 BMK 判定步骤数不同，过程分适合同一" + ("组内" if split else "个 BMK 内") + "比较。参考解只记了成败，没有过程分。</p>"]
+             f"鼠标停在格子上看 95% 区间：{'每组只有十几个回合' if split else '每个 Task 只有几个回合'}，两方区间重叠就是差距在误差内。名次按总计成功率，相同时按过程分。"
+             "各 Task 判定步骤数不同，过程分适合同一" + ("组内" if split else "个 Task 内") + "比较。参考解只记了成败，没有过程分。</p>"]
     gt = lambda r, s: (*r["tasks"].get(s, [0, 0]), (None if (r.get("prog") or {}).get(s) is None else r["prog"][s] * r["tasks"].get(s, [0, 0])[1]))   # noqa: E731
     ttl = lambda s: (f"<a href='{__import__('bmk_cards').cat_file(task_cat.get(s, '其他'))}#bk-{E(s)}'>{E((bmk_code or {}).get(s) or '')}<br>{E(strip_code(task_zh.get(s, s), (bmk_code or {}).get(s)))}</a>")   # noqa: E731
     if not split:
@@ -314,6 +314,6 @@ def render(rows, task_cat, task_zh, ref_tasks=None, bmk_code=None, group=None, n
         if not specs:
             continue
         k_, n_ = me["by_cat"].get(c, [0, 0])[:2]
-        o.append(f"<details class='lbd'><summary><b>{E(c)}</b>：{len(specs)} 个 BMK，本报告 {k_}/{n_}</summary>"
+        o.append(f"<details class='lbd'><summary><b>{E(c)}</b>：{len(specs)} 个 Task，本报告 {k_}/{n_}</summary>"
                  + _table(rows, ref_row, specs, gt, ttl, first="参评方", mode=modes[0]) + "</details>")
     return "".join(o) + "</div>"

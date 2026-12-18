@@ -3,7 +3,7 @@
 任务类别：卡名编码（“NAV-1 …”“GRASP.X …”）的第一段；没有编码的按判定卡 id 前缀认（open_articulated → 铰链，dfm_ → 柔性，pour → 液体）；
           K01–K03 茶水间卡沿用 基础 / 长程。
 场景：回合记录的 scene_bg（判定卡场景引用的背景资产），按 SCENE_ZH 译成中文，没收录的显示资产目录名。
-参考解：创建这批 BMK 时的验收结果（bmk_report.json 的 ref，如 5/5），有创建报告时才有，用来区分“任务本身做不成”和“模型做不成”。
+参考解：创建这批 Task 时的验收结果（bmk_report.json 的 ref，如 5/5），有创建报告时才有，用来区分“任务本身做不成”和“模型做不成”。
 """
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ def render(valid, task_zh, kind_zh, bar, fail_label, progress, module_short, ref
     w("括号里是 95% 区间，回合少时区间很宽，差距落在区间里就不能当成真有差别。</p>")
     if split:
         table("按任务类别", "类别取判定卡编码（NAV、GRS…）；每类几个任务、每任务 4–8 个回合。“最常卡在”是没成功回合首个没达成的步骤，“主要责任模块”见 Diagnosis 7.2。"
-              + (" “参考解验收”是创建 BMK 时用读真值的参考解在参评布局上跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
+              + (" “参考解验收”是创建 Task 时用读真值的参考解在参评布局上跑的结果：参考解能做成，说明任务本身可行，失败算被测方的。" if refs else ""), lambda k: cat[k])
     table("按场景", "场景是判定卡引用的背景资产（同一场景里布置了不同任务）。", lambda k: scn[k])
     cats = sorted({cat[k] for k in by_t}); scs = sorted({scn[k] for k in by_t})
     if split and len(scs) > 1 and len(cats) > 1:

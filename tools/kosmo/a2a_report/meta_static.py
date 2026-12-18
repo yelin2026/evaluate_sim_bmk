@@ -13,7 +13,7 @@ COVER = {
     "评测模式": "同步步进：推理期间物理暂停（pause_physics_during_inference）",
 }
 VERSIONS = {
-    "评测集": "kosmo BMK 3 任务 × 5 布局（kosmo/layouts.py），G2 版 genie_sim 任务 g2op_manip_kosmo_*_l0–l4",
+    "评测集": "kosmo 3 任务 × 5 布局（kosmo/layouts.py），G2 版 genie_sim 任务 g2op_manip_kosmo_*_l0–l4",
     "判定卡": "specs/tasks/K01–K03，绑定 configs/kosmo_g2/manifest.json",
     "仿真平台": "genie_sim a3995e9（geniesim4 镜像：Isaac Sim 6.2 + ROS2 Jazzy），物理 60 Hz、控制 30 Hz",
     "资产": "kosmo_20261122_150152_appliances 场景 + genie_sim_assets（ModelScope dfa5864）",
@@ -51,7 +51,7 @@ if "kosmo_g2m" in _os_m.environ.get("MANIFEST", "") or _os_m.environ.get("A2A_RO
              "接入条件": "动作档：末端位姿 + 夹爪 + 底盘平移 / 转向；观测：头部 / 两腕 RGB + 深度；不给真值",
              "本体": "智元 G2 移动版（genie_sim g2crsb90d：crsB 底盘 + 90d 夹爪），开局站在过道，要自己走到操作位"}
     VERSIONS = {**VERSIONS,
-                "评测集": "kosmo BMK × 5 布局，移动版 G2 genie_sim 任务 g2m_manip_kosmo_*_l0–l4（微波炉在水吧台、柜体固定）",
+                "评测集": "kosmo 任务 × 5 布局，移动版 G2 genie_sim 任务 g2m_manip_kosmo_*_l0–l4（微波炉在水吧台、柜体固定）",
                 "判定卡": "specs/tasks/K01–K03，绑定 configs/kosmo_g2m/*.json",
                 "资产": "kosmo_5_tea_room_20261125_1 茶水间美化版（FP32 3DGS 背景 + 电器材质 / 灯光层）+ genie_sim_assets；渲染档位 rt2（bmk/render_profiles.py）",
                 "复现": "Mac 上：MANIFEST=configs/kosmo_g2m/<任务>.json A2A_CONFIG=g2crsb90d_opus55.json bash tools/kosmo/p110_a2a_launch.sh '<截止>' '<任务过滤>'"}
@@ -107,7 +107,7 @@ if _os.environ.get("A2A_ROBOT", "").lower() == "g1":
 
 # 12-04：本轮数据是 generative-sim-bmk 评测包或 A 技能轨时，上面的固定说明换成按数据算的（meta_dynamic.py），
 # 别的评测包 / 别人的机器上自动出报告也不会写错。数据目录由 bmk_report.py 经 BMK_REPORT_DATA 传入
-EYEBROW = "商超具身 BMK · kosmo 家电店"
+EYEBROW = "商超具身测评 · kosmo 家电店"
 SUITE_SHORT = "kosmo"
 try:
     import meta_dynamic as _md

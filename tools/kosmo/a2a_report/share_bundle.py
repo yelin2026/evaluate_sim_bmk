@@ -5,7 +5,7 @@
 - 复制各页面（index.html + 子页面 + pages.json）和页面引用的视频。视频缺省原样复制、不压缩（12-08 用户：要高质量视频；
   页面里视频是 preload='none'，点了才下载，不影响打开速度）；--reencode 才重新编码到 ≤ max-height（有 H.264 用 H.264，否则 VP9）。
 - 报告目录外的链接改成包内能打开的：仿真链路报告（../pipeline/index.html）拷成 pipeline.html；
-  “评测集”链到的 BMK 创建报告（bmk_report/index.html）有 --create-report-url 时改成该地址，没有就去掉链接、留文字说明。
+  “评测集”链到的 Task 创建报告（bmk_report/index.html）有 --create-report-url 时改成该地址，没有就去掉链接、留文字说明。
 - 输出目录里写 manifest.json：每个文件的大小，发布时按单次上传上限分批用。
 不改原报告。"""
 from __future__ import annotations

@@ -224,7 +224,7 @@ def short(k):
 
 def category(k):
     """任务大类：卡名编码的第一段（NAV-1 / GRASP.X …），没有编码的按判定卡 id 前缀认（见 scene_view.task_cat）；
-    K01–K03 归“基础 / 长程”。12-08：原来只认“NAV.”这种写法，九类 BMK 的“NAV-1”全落到“基础”。"""
+    K01–K03 归“基础 / 长程”。12-08：原来只认“NAV.”这种写法，九类任务的“NAV-1”全落到“基础”。"""
     from scene_view import task_cat
     return task_cat(k, TASK_ZH[k], KIND_ZH[k])
 

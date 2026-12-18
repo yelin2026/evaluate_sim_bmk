@@ -1,4 +1,5 @@
 """两份报告（五层测评、仿真链路测试）共用的样式。"""
+import re
 CSS = """
 :root{--bg:#f5f7f6;--surface:#fff;--sunk:#eceff0;--fg:#18201f;--muted:#5b6866;--line:#d7dddc;--accent:#0f6e64;--accent-soft:#dcefeb;
 --ok:#2f8a52;--bad:#be123c;--warn:#a16207;--l-task:#9a3412;--l-sub:#a16207;--l-ins:#0f6e64;--l-cap:#4338ca;--l-dia:#be123c;
@@ -69,3 +70,21 @@ def generator_note(script):
         ver = (repo / "CODE_VERSION").read_text().strip()
     return (f"<div class='wrap'><p class='note'>本页由评测代码自动生成：maxinsights_sim_self/tools/kosmo/a2a_report/{script}"
             f"（代码版本 {ver or '未记录'}）。改报告请改这份代码再重新生成，不要直接改页面。</p></div>")
+
+def no_bmk(h):
+    """报告里不说 BMK，说 Task（12-18 用户：两者不是一种东西）。代码里的文字已改；这里兜底数据带进来的字样
+    （结束原因、诊断结论、能力雷达标题、旧 meta.json）。只改看得见的文字和 title 提示，不动标签、链接和脚本。"""
+    def txt(t):
+        t = t.replace("墙钟到 BMK_WALL_DEADLINE", "到墙钟上限").replace("（BMK_WALL_DEADLINE，", "（").replace("BMK_WALL_DEADLINE", "墙钟上限")
+        t = re.sub(r"BMK ((?:\w+ )?能力雷达)", r"\1", t)
+        t = t.replace("商超具身 BMK", "商超具身测评").replace("具身 BMK", "具身测评")
+        return re.sub(r"(?<![A-Za-z_])BMK(?![A-Za-z0-9_])", "Task", t)
+    out = []
+    for part in re.split(r"(<script\b.*?</script>|<style\b.*?</style>|<[^>]+>)", h, flags=re.S | re.I):
+        if not part.startswith("<"):
+            out.append(txt(part))
+        elif part[:7].lower() in ("<script", "<style>", "<style ") or "BMK" not in part:
+            out.append(part)
+        else:
+            out.append(re.sub(r"(title|aria-label)='([^']*)'", lambda m: f"{m.group(1)}='{txt(m.group(2))}'", part))
+    return "".join(out)

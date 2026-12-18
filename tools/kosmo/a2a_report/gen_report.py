@@ -3,6 +3,7 @@
 章节与写作规则见 report_spec.py（说明：docs/five_layer_report.md）；仿真链路测试另见 gen_pipeline_report.py。"""
 import html
 import json
+import re
 import os
 import math
 import random
@@ -181,9 +182,13 @@ def w(x):
 
 
 DUT = META.get("dut_short", "被测方")
+
+from report_style import no_bmk  # noqa: E402,F811  报告里不说 BMK（12-18 用户）
 from report_auto import planner_tag  # noqa: E402
 MIXED = len({(e.get("planner") or {}).get("model") for e in VALID if (e.get("planner") or {}).get("model")}) > 1
-w(f"<h1>{E(DUT)} × {E(META.get('robot_short', ''))}：{E(META.get('suite_short', 'kosmo'))} 五层测评</h1>")
+# 报告名只写模型名（12-18 用户：去掉 Agent2Act 这类执行框架名）
+REPORT_NAME = re.sub(r"\s*\+\s*Agent2\w*", "", DUT).strip() + " 五层测评报告"
+w(f"<h1>{E(REPORT_NAME)}</h1>")
 w(f"<p class='muted'>{E(META.get('subtitle', ''))}</p>")
 if os.environ.get("BMK_PIPELINE_LINK", "1") != "0":      # 链路数据没收齐的批次（手工批跑）不放这个链接
     w(f"<p class='note'>仿真链路（接入、批跑、额度、运行环境）单独成报告：<a href='{E(META.get('pipeline_report_url') or '../pipeline/index.html')}'>仿真链路测试报告</a></p>")
@@ -288,13 +293,13 @@ _HAS = {e["spec"] for e in VALID}
 
 
 def bmk_link(spec, e=None, text=None):
-    """BMK 名 → 录像页对应卡片；给了 e → 这个回合的那段录像。"""
+    """Task 名 → 录像页对应卡片；给了 e → 这个回合的那段录像。"""
     code = _codes.get(spec) or ""
     if spec not in _HAS:      # 没有有效回合 → 录像页没有它的卡片
         return E(text or TASK_ZH.get(spec, spec))
     t = text or (code + " " + leaderboard.strip_code(TASK_ZH.get(spec, spec), code)).strip()
     href = bmk_cards.ep_href(e) if e else bmk_cards.spec_href(spec)
-    return f"<a class='bl' href='{E(href)}' title='{'看这个回合的录像' if e else '看这个 BMK 的任务说明和录像'}'>{E(t)}</a>"
+    return f"<a class='bl' href='{E(href)}' title='{'看这个回合的录像' if e else '看这个 Task 的任务说明和录像'}'>{E(t)}</a>"
 PAGES["index"].append(leaderboard.render(_lb_rows, TASK_CAT, TASK_ZH, _ref_t, _codes, (PEERS or {}).get("group"), len(TESTED),
                                          modes=tuple(os.environ.get("BMK_LB_MODES", "split").split(","))))
 PAGES["index"].append(
@@ -518,14 +523,14 @@ _sg = [(c, ks) for c, ks in _sg if ks]
 _gp = lambda ks: [e["progress"] or 0 for e in VALID if e["spec"] in ks]   # noqa: E731
 _gps = lambda ks: pct(sum(_gp(ks)) / len(_gp(ks))) if _gp(ks) else "—"   # noqa: E731
 if _sg and not SPLIT:
-    w("<p class='note'>点 BMK 名看任务说明和录像。</p>")
+    w("<p class='note'>点 Task 名看任务说明和录像。</p>")
 elif _sg:
-    w("<p class='note'>各任务组默认收起，点标题或下面的目录展开；小字是这一组的过程分（平均做到判定步骤的百分之几）。点 BMK 名看任务说明和录像。</p>")
+    w("<p class='note'>各任务组默认收起，点标题或下面的目录展开；小字是这一组的过程分（平均做到判定步骤的百分之几）。点 Task 名看任务说明和录像。</p>")
     w(bmk_cards.group_nav("sub", [(c, _gps(ks)) for c, ks in _sg]))
 for i, (c, ks) in enumerate(_sg, 1):
-    w("" if not SPLIT else f"<details class='dgrp' id='sub-{i}'{' open' if len(_sg) == 1 else ''}><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK · 过程分 {_gps(ks)} · "
+    w("" if not SPLIT else f"<details class='dgrp' id='sub-{i}'{' open' if len(_sg) == 1 else ''}><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 Task · 过程分 {_gps(ks)} · "
       + "、".join(f"{E(_codes.get(k) or TASK_ZH.get(k, k))} {_gps([k])}" for k in ks) + "</span></summary>")
-    w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
+    w("<div class='tbl'><table class='rec'><thead><tr><th>Task</th><th>检查点</th><th>链式达成</th><th>达成率</th><th>链式条件成功率</th>"
       + ("<th>隔离成功率（Wilson 95%）</th><th>误差累积（Newcombe 95%）</th>" if ISO else "") + "</tr></thead><tbody>"
       + "".join(f"<tr{' class=first' if j == 0 else ''}>" + (f"<td rowspan='{len(_sub_rows[k])}' class='bn'>{bmk_link(k)}</td>" if j == 0 else "") + r_ + "</tr>"
                 for k in ks for j, r_ in enumerate(_sub_rows[k]))
@@ -638,7 +643,7 @@ succ = [e for e in VALID if e["success"]]
 if succ:
     # 时限按控制步计（判定卡 clock = control_steps，30 Hz）；推理期间物理暂停、执行时实测控制频率低于 30 Hz，
     # 仿真秒会比“控制步 ÷ 30”长，不能拿仿真秒和时限比（11-27 前的版本写成了 607 s 对 300 s）
-    w("<div class='tbl'><table><thead><tr><th>BMK</th><th>布局</th><th>用掉的控制步 / 时限</th><th>折合用时 / 时限</th><th>仿真时钟</th></tr></thead><tbody>")
+    w("<div class='tbl'><table><thead><tr><th>Task</th><th>布局</th><th>用掉的控制步 / 时限</th><th>折合用时 / 时限</th><th>仿真时钟</th></tr></thead><tbody>")
     _sb = defaultdict(list)
     for e in succ:
         _sb[e["spec"]].append(e)
@@ -664,7 +669,7 @@ w("</section>")
 # B 任务与录像（bmk_cards.py 出素材 clips/cards.json）
 import bmk_cards  # noqa: E402
 _bidx, _bpages = bmk_cards.render(D, VALID, TASK_ZH, TASK_CAT, pill, split=SPLIT)
-w(head("bmks") + "<p class='note'>" + ("点一组只看这一组：" if SPLIT else "") + "每个 BMK 要做什么、参考解示范、"
+w(head("bmks") + "<p class='note'>" + ("点一组只看这一组：" if SPLIT else "") + "每个 Task 要做什么、参考解示范、"
   "被测模型每个布局的录像，录像下面是这个回合做到了哪一步。录像是原画，没有缩放，点全屏看得最清楚。</p>" + _bidx + "</section>")
 BSUB = [(f_, c_) for f_, c_, _ in _bpages]      # 任务组子页面，挂在“任务与录像”下
 for f_, c_, body_ in _bpages:
@@ -674,7 +679,7 @@ for f_, c_, body_ in _bpages:
 w("<section id='glossary'><h2><span class='sec-n'>11</span>术语与指标口径</h2><p class='note'>报告里用到的指标和缩写；样本能分辨多大差距见 <a href='task.html'>Task 页</a>“统计口径”。</p>" + scene_view.glossary_html() + "</section>")
 # 附 逐回合判定记录（详情下的子页面）：每个汇总数字都能追到具体回合；按任务组分表（12-16 用户：好查找）
 w(head("appendix") + "<p class='note'>每个有效回合一行。报告里的所有汇总数字都由这些回合算出来；要核对某个数、"
-  "找某个布局的情况、或拿回合编号去复现，从这里查。" + ("各任务组默认收起，点标题或下面的目录展开。" if SPLIT else "") + "点 BMK 名看任务说明和录像，点布局号看那个回合的录像。</p>")
+  "找某个布局的情况、或拿回合编号去复现，从这里查。" + ("各任务组默认收起，点标题或下面的目录展开。" if SPLIT else "") + "点 Task 名看任务说明和录像，点布局号看那个回合的录像。</p>")
 _rec = lambda ks: [e for e in VALID if e["spec"] in ks]   # noqa: E731
 if SPLIT:
     w(bmk_cards.group_nav("rec", [(c, f"{sum(e['success'] for e in _rec(ks))}/{len(_rec(ks))}") for c, ks in _GROUPS]))
@@ -682,9 +687,9 @@ for i, (c, ks) in enumerate(_GROUPS, 1):
     ge = _rec(ks)
     _nf = sum(1 for e in ge if not e["success"] and not str(e.get("end_class") or "").startswith("unfinished"))
     _ns = sum(e["success"] for e in ge)
-    w("" if not SPLIT else f"<details class='dgrp' id='rec-{i}'><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 BMK，{len(ge)} 个回合：成功 {_ns}、失败 {_nf}、未完成 {len(ge) - _ns - _nf}"
+    w("" if not SPLIT else f"<details class='dgrp' id='rec-{i}'><summary><b>{E(c)}</b><span class='note'>{len(ks)} 个 Task，{len(ge)} 个回合：成功 {_ns}、失败 {_nf}、未完成 {len(ge) - _ns - _nf}"
       f" · {E('、'.join((_codes.get(k) or TASK_ZH.get(k, k)) for k in ks))}</span></summary>")
-    w("<div class='tbl'><table class='rec'><thead><tr><th>BMK</th><th>布局</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th><th>规划模型</th></tr></thead><tbody>")
+    w("<div class='tbl'><table class='rec'><thead><tr><th>Task</th><th>布局</th><th>结束类别</th><th>结束原因</th><th>进度</th><th>首个失败检查点</th><th>仿真 s</th><th>墙钟 h</th><th>规划次数</th><th>扣分标签</th><th>规划模型</th></tr></thead><tbody>")
     for k in ks:
         kes = sorted((e for e in ge if e["spec"] == k), key=lambda e: e["layout"])
         for j, e in enumerate(kes):
@@ -779,7 +784,7 @@ color:var(--fg);text-decoration:none;background:color-mix(in srgb,var(--l-dia) 9
 .tlist b{min-width:5.5em;color:var(--fg)}.tlist span{background:var(--sunk);border-radius:4px;padding:0 6px;color:var(--fg)}"""
 NAV = [("index", "index.html", "总览", None)] + [
     (sid, f, SECTION[sid][3] or SECTION[sid][4], SECTION[sid][2]) for sid, f in SUBPAGES]
-EYEBROW = f"{E(META.get('eyebrow', '商超具身 BMK · kosmo 家电店'))} · 五层测评报告"
+EYEBROW = f"{E(META.get('eyebrow', '商超具身测评 · kosmo 家电店'))} · 五层测评报告"
 
 
 def frame(page):
@@ -802,7 +807,7 @@ def frame(page):
                 + "".join(_a(f2, n2, lv2, f2 == f) for _, f2, n2, lv2 in NAV if f2 in LAYER_FILES)
                 + "<span class='lsep'>│ 其他：</span>"
                 + "".join(_a(f2, n2, lv2, f2 == f) for _, f2, n2, lv2 in NAV if f2 in DET_FILES - LAYER_FILES) + "</nav>")
-    title = (f"{E(DUT)} 五层测评" + ("" if page == "index" else f" · {E(SECTION[sid][4])}") + (f" · {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else "")
+    title = (f"{E(REPORT_NAME)}" + ("" if page == "index" else f" · {E(SECTION[sid][4])}") + (f" · {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub else "")
              + (f" · {E(BF[page])}" if bsub else ""))
     top = [f'<title>{title}</title><meta name="claude:viewport-fit-sides" content="cover">',
            '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;600&display=swap">',
@@ -811,7 +816,7 @@ def frame(page):
     if page == "index":
         body = PAGES["index"][:3] + [nav] + PAGES["index"][3:]     # 大标题、副标题、链路报告链接之后放导航
     else:
-        top.append(f"<p class='note'><a href='index.html'>{E(DUT)} 五层测评</a> / "
+        top.append(f"<p class='note'><a href='index.html'>{E(REPORT_NAME)}</a> / "
                    + ("<a href='details.html'>详情</a> / " if (dsub or page in DET_FILES) else "")
                    + (f"<a href='diagnosis.html'>{E(name)}</a> / {E(dict((a, c) for a, _, c in DSUB)[page])}" if dsub
                       else f"<a href='bmks.html'>{E(name)}</a> / {E(BF[page])}" if bsub else E(name)) + "</p>")
@@ -842,7 +847,7 @@ for page in PAGES:
     pre = ("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
            "<style>body{margin:0}</style>")
     _h = frame(page)
-    f.write_text(pre + (_h if page.startswith("bmks") else bmk_cards.autolink(_h, VALID, TASK_ZH, _codes)), encoding="utf-8")
+    f.write_text(no_bmk(pre + (_h if page.startswith("bmks") else bmk_cards.autolink(_h, VALID, TASK_ZH, _codes))), encoding="utf-8")
 # 单文件版（standalone.py）按这个顺序把子页面合成一个文件
 _pj = [["index", OUTF.name, "总览"]]
 for sid, f, n, _ in NAV[1:]:
