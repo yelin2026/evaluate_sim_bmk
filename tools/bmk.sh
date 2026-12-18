@@ -356,6 +356,11 @@ do_report() {   # <数据目录名> <run_id>... [--diag <run_id>...] [--no-video
     ${diag[@]:+--diag "${diag[@]}"} ${iso[@]:+--isolation "${iso[@]}"} ${fplan:+--followup-plan "$fplan"} \
     ${rplan:+--robust-plan "$rplan"} ${rob[@]:+--robust "${rob[@]}"} ${lplan:+--lang-plan "$lplan"} ${lang[@]:+--lang "${lang[@]}"} "${nv[@]}" || { echo "报告没出成（看上面的输出）"; return 1; }
   echo "五层测评报告：$D/report/five_layer/index.html；单文件版 $D/report/five_layer_standalone.html"
+  # 同组自动对比（12-18）：同一批 Task、同机器人、同测评轨、同仿真和技能版本的其他被测方，自动写 peers.json 并重出组里各份报告，
+  # 排名两边都更新。AUTO_PEERS=0 关掉；调试批次在数据目录放 NO_PEERS 或用 EVAL_DEBUG=1 跑，不进组
+  if [ "${AUTO_PEERS:-1}" != 0 ]; then
+    site_py "$REPO/tools/kosmo/a2a_report/auto_peers.py" "$D" --root "$SIM_ROOT/report" --refresh || echo "同组对比没更新完（报告本身已出，看上面的输出）"
+  fi
 }
 
 do_install_bmk() {   # <generative-sim-bmk 评测包 .tar.gz 或解开的目录>
